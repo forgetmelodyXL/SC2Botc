@@ -98,6 +98,11 @@
       "kind": "custom",
       "id": "self_drunk",
       "notes": "选酒鬼（14）时 BOTC_PhiloDrunkSelf 区分「这份醉酒是自身身份」。"
+    },
+    {
+      "kind": "custom",
+      "id": "lost_fake_ability_state_driven",
+      "notes": "g_philoLostRole / g_philoLostNight 只记录假角色；BOTC_NightOrderOf 与 BOTC_WakeApply 按 BOTC_SeatImpaired 现算，BOTC_SkillWorks 判不生效，BOTC_HasAbility 不认这份记录。"
     }
   ],
   "randomness": {
@@ -125,12 +130,16 @@
     "每局限一次，选择一名善良角色后获得其能力。",
     "所选角色在场时该玩家醉酒。",
     "选酒鬼时按 BOTC_PhiloDrunkSelf 区分自身醉酒。",
-    "哲学家离场或第二局开始时清理借用能力与醉酒。"
+    "哲学家离场或第二局开始时清理借用能力与醉酒。",
+    "中毒/醉酒浪费能力后，状态异常期间持续按所选善良角色的夜序被唤醒（面板照开、效果不生效），解除后停止。",
+    "解除后不补发真实能力；之后再中毒/醉酒会重新按假角色行动（不再有一次性永久失效记账）。"
   ],
   "acceptance": [
     "每局限一次，选择一名善良角色后获得其能力。",
     "所选角色在场时该玩家醉酒。",
     "选酒鬼时按 BOTC_PhiloDrunkSelf 区分自身醉酒。",
-    "哲学家离场或第二局开始时清理借用能力与醉酒。"
+    "哲学家离场或第二局开始时清理借用能力与醉酒。",
+    "中毒/醉酒浪费能力后，状态异常期间持续按所选善良角色的夜序被唤醒（面板照开、效果不生效），解除后停止。",
+    "解除后不补发真实能力；之后再中毒/醉酒会重新按假角色行动（不再有一次性永久失效记账）。"
   ]
 }

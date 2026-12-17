@@ -79,6 +79,11 @@
       "kind": "custom",
       "id": "no_effect_others",
       "notes": "目标不是恶魔时没有其他效果，也不会暴露驱魔人。"
+    },
+    {
+      "kind": "custom",
+      "id": "block_current_night_only",
+      "notes": "BOTC_ExoBlockedNow 只比较 g_exoBlock / g_exoNight / g_nightNum，并接入 BOTC_SkillOpen；不并入 BOTC_AbilityWorks。"
     }
   ],
   "randomness": {
@@ -100,12 +105,16 @@
     "每晚选择一名玩家，不能与上一晚相同。",
     "命中恶魔时恶魔得知驱魔人身份，且当晚不被唤醒。",
     "目标不是恶魔时无事发生。",
-    "驱魔人中毒或醉酒时既不阻止恶魔也不暴露身份。"
+    "驱魔人中毒或醉酒时既不阻止恶魔也不暴露身份。",
+    "被点名只当夜有效：g_exoBlock / g_exoNight / g_nightNum 匹配 BOTC_ExoBlockedNow；天亮、换夜、驱魔人离场都自动解除。",
+    "只拦「因自身能力被唤醒 / 开面板」，不关闭痢蛭宿主中毒、普卡上一目标毒发、涡流 / 诺-达鲺的常驻光环。"
   ],
   "acceptance": [
     "每晚选择一名玩家，不能与上一晚相同。",
     "命中恶魔时恶魔得知驱魔人身份，且当晚不被唤醒。",
     "目标不是恶魔时无事发生。",
-    "驱魔人中毒或醉酒时既不阻止恶魔也不暴露身份。"
+    "驱魔人中毒或醉酒时既不阻止恶魔也不暴露身份。",
+    "被点名只当夜有效：g_exoBlock / g_exoNight / g_nightNum 匹配 BOTC_ExoBlockedNow；天亮、换夜、驱魔人离场都自动解除。",
+    "只拦「因自身能力被唤醒 / 开面板」，不关闭痢蛭宿主中毒、普卡上一目标毒发、涡流 / 诺-达鲺的常驻光环。"
   ]
 }

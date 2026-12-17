@@ -1945,13 +1945,13 @@ int[14]     g_pixieSeatBy;     // 小精灵得知的镇民当时所在座位（�
 bool[14]    g_pixieDone;       // 小精灵是否已经用掉这次获得能力的机会
 bool[14]    g_pixieAsked;      // 借到小精灵能力的座位是否已经弹过「选一个在场的镇民玩家」
 bool[14]    g_philoUsed;       // 哲学家的一次性能力是否已经用掉（含被中毒 / 醉酒浪费）
-// 【中毒 / 醉酒浪费能力的哲学家】（用户 2026-11-23）：他其实没有获得能力，一次性机会也已用掉；
-//   但在中毒 / 醉酒解除之前，仍按他选的那个角色的夜序被唤醒（面板照开、效果一律不生效），
-//   一旦恢复清醒就不再唤醒。
+// 【中毒 / 醉酒浪费能力的哲学家】（用户 2026-11-23；2026-12-17 改成状态驱动）：他其实没有获得能力，
+//   一次性机会也已用掉；**状态异常（中毒 / 醉酒）持续期间**一直按他选的那个角色的夜序被唤醒
+//   （面板照开、效果一律不生效），解除后立即停止唤醒，之后再中毒 / 醉酒又会重新按假角色行动。
+//   任何时候都不会补发真实能力（BOTC_HasAbility 不认这条记录）。
 int[14]     g_philoLostRole;    // 那次浪费时选的角色（索引 + 1，0 = 没有这种情况）
 int[14]     g_philoLostNight;   // 那次选择发生在第几夜（决定首夜 / 其他夜顺序）
 bool[14]    g_philoFakeAct;     // 这个座位今晚正在按「没获得的能力」假行动（面板照开、效果不生效）
-bool[14]    g_philoLostSpent;   // 【中毒/醉酒解除过一次就永久失效】之后再次中毒/醉酒也不再唤醒
 // 【异教领袖（106）· 教派投票】（用户 2026-10-10）
 int         g_cultDlg;
 int         g_cultTitle;
@@ -4234,6 +4234,9 @@ int    BOTC_PhiloDrunkTargetFor (int ph);   // 某个哲学家座位让谁醉酒
 bool   BOTC_PhiloDrunkTargetOf (int q);     // 这一格是不是任意一名哲学家让人醉酒的座位
 bool   BOTC_PhiloDrunkSelf (int q);   // 【哲学家×酒鬼】（用户 2026-10-13）：这一格的「醉酒」是他自己的身份（token 70 + 选的是酒鬼 14）
 bool   BOTC_SkillWorks (int q);       // 【技能生不生效】（用户 2026-10-13）：中毒 / 酒鬼 / 醉酒 + 提线木偶(93)
+bool   BOTC_AbilityLost (int q, int role);   // 【失去能力 / 一次性已用】（用户 2026-12-17）：token 224 与该角色一次性已用标记
+bool   BOTC_SeatAbilityLost (int q);         // 这个座位自身当前那份能力是否已经失效（技能面板 / 技能效果统一入口）
+bool   BOTC_ExoBlockedNow (int q);           // 【驱魔人（25）】今晚被点名的座位（只当夜有效，不是永久失效）
 int    BOTC_RealLunaticSeat ();
 int    BOTC_LunaticActingSeat ();
 string BOTC_RoleDisguiseStr (int idx);
@@ -22532,7 +22535,6 @@ void BOTC_ResetGameVars () {
         g_philoLostRole[i] = 0;
         g_philoLostNight[i] = 0;
         g_philoFakeAct[i] = false;
-        g_philoLostSpent[i] = false;
         g_faceDone[i] = 0;
         g_faceFail[i] = false;
         g_faceShow[i] = 0;
@@ -42672,7 +42674,6 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
             g_philoLostRole[seat] = 0;
             g_philoLostNight[seat] = 0;
             g_philoFakeAct[seat] = false;
-            g_philoLostSpent[seat] = false;
         }
         BOTC_BoffinClearSource(seat);
         g_levJinxWake[seat] = false;
@@ -48358,6 +48359,70 @@ int BOTC_SeatRealRole (int q) {
 int BOTC_SeatTeam (int q) {
     return BOTC_RoleTeam(BOTC_SeatTrueRole(q));
 }
+// 【驱魔人（25）今晚点名】（用户 2026-12-17）：被点名的座位当晚不能因自身能力被唤醒 / 开面板。
+//   只当夜有效：g_exoBlock 记座位、g_exoNight 记第几夜，天亮 / 换夜 / 驱魔人离场都会归零，
+//   绝不能改成永久失效。
+bool BOTC_ExoBlockedNow (int q) {
+    if (q < 2 || q > 13) {
+        return false;
+    }
+    return (g_exoBlock >= 2 && q == g_exoBlock && g_nightNum == g_exoNight);
+}
+
+// 【能力失效统一判定】（用户 2026-12-17）：这个座位此刻还能不能用「role」这份能力。
+//   · 通用「失去能力」token 224：无论原本是哪个角色、是不是自定义角色，一律失效；
+//   · 一次性能力用过之后留下的「失去能力 / 已使用」标记，按角色精确匹配：
+//       29 侍臣 47 / 30 教授 44 / 34 弄臣 46 / 41 刺客 45 / 55 女裁缝 68 /
+//       77 巡山人 98 / 78 工程师 99 / 85 灵言师 104 / 109 解谜大师 130 /
+//       124 鸩 145 / 128 守夜人 147；
+//   · 哲学家 70「是哲学家」、炼金术士 123「是炼金术士」这类**借到能力**的标记不算失效。
+//   中毒 / 醉酒 / 活尸 / 天使 / 传教士 / 梼杌仍由 BOTC_SeatImpaired 处理，这里不重复。
+//   驱魔人今晚点名由 BOTC_ExoBlockedNow 单独处理，不并进来 —— 官方口径只拦「因自身能力被唤醒」，
+//   痢蛭宿主中毒 / 普卡上一目标毒发 / 涡流 · 诺-达鲺 的常驻光环当晚仍要照常生效。
+bool BOTC_AbilityLost (int q, int role) {
+    if (q < 1 || q > 13) {
+        return false;
+    }
+    if (g_tokOn[(((g_teller * 14) + q) * 256) + 224]) {
+        return true;
+    }
+    if (role < 0 || role > 1000) {
+        return false;
+    }
+    if (role == 29) { return g_courtUsed[q] || g_tokOn[(((g_teller * 14) + q) * 256) + 47]; }
+    if (role == 30) { return g_profUsed[q] || g_tokOn[(((g_teller * 14) + q) * 256) + 44]; }
+    if (role == 34) { return g_foolUsed[q] || g_tokOn[(((g_teller * 14) + q) * 256) + 46]; }
+    if (role == 41) { return g_assiUsed[q] || g_tokOn[(((g_teller * 14) + q) * 256) + 45]; }
+    if (role == 55) { return g_tokOn[(((g_teller * 14) + q) * 256) + 68]; }
+    if (role == 77) { return g_tokOn[(((g_teller * 14) + q) * 256) + 98]; }
+    if (role == 78) { return g_tokOn[(((g_teller * 14) + q) * 256) + 99]; }
+    if (role == 85) { return g_tokOn[(((g_teller * 14) + q) * 256) + 104]; }
+    if (role == 109) { return g_tokOn[(((g_teller * 14) + q) * 256) + 130]; }
+    if (role == 124) { return g_tokOn[(((g_teller * 14) + q) * 256) + 145]; }
+    if (role == 128) { return g_tokOn[(((g_teller * 14) + q) * 256) + 147]; }
+    return false;
+}
+
+// 这个座位「自身当前那份能力」是否已经失效（技能面板 / 技能效果共同入口）。
+//   当前能力取 BOTC_ActRoleOf()（含哲学家 / 食人族 / 炼金术士 / 科学怪人 / 赋予能力借到的），
+//   取不到时再退回魔典上写的身份，避免借来的能力绕过「一次性已用」。
+bool BOTC_SeatAbilityLost (int q) {
+    int r;
+    int mk;
+    if (q < 2 || q > 13) {
+        return false;
+    }
+    r = BOTC_ActRoleOf(q);
+    if (BOTC_AbilityLost(q, r)) {
+        return true;
+    }
+    mk = g_mark[(g_teller * 14) + q] - 1;
+    if (mk != r && BOTC_AbilityLost(q, mk)) {
+        return true;
+    }
+    return false;
+}
+
 // 【他到底有没有 X 这个能力】（用户 2026-10-03）：
 //   · 真身就是它；
 //   · 哲学家(70) 借的（g_philoRoleBy[座位]）；
@@ -48374,6 +48439,11 @@ bool BOTC_HasAbility (int q, int role) {
     int tr;
     // 【自定义角色放行】（用户 2026-12-13）：能力判定总入口，放行 301..500 自定义角色。
     if (q < 1 || q > 13 || !BOTC_RoleIdValid(role)) {
+        return false;
+    }
+    // 【通用「失去能力」token 224】（用户 2026-12-17）：打上之后不再拥有任何能力，
+    //   被动 / 唤醒 / 面板 / 结算全部由这一条统一拦掉。
+    if (g_tokOn[(((g_teller * 14) + q) * 256) + 224]) {
         return false;
     }
     // 【戏子（改）× 麻脸巫婆】她创造的邪恶玩家不能获得戏子能力（含真身以外的借用途径）。
@@ -48698,6 +48768,12 @@ bool BOTC_SkillWorks (int q) {
     // 【中毒 / 醉酒浪费能力的哲学家】（用户 2026-11-23）：这只是演给玩家看的假能力，
     //   无论中途是否恢复清醒，这一次行动都不产生任何效果。
     if (q >= 2 && q <= 13 && g_philoFakeAct[q]) {
+        return false;
+    }
+    // 【通用「失去能力」token 224】（用户 2026-12-17）：这一次技能不生效。
+    //   一次性已用标记不在这里判：各角色都是先打标记、再走 BOTC_SkillWorks 结算这一次，
+    //   放进来会把「正在使用的这一次」自己也判成失效（教授 / 刺客 / 侍臣 / 女裁缝）。
+    if (q >= 2 && q <= 13 && g_tokOn[(((g_teller * 14) + q) * 256) + 224]) {
         return false;
     }
     // 科学怪人给恶魔的能力：只看科学怪人是否存活且清醒健康，恶魔自身中毒不影响
@@ -53555,19 +53631,15 @@ int BOTC_NightOrderOf (int q) {
         return BOTC_NoFirstOf(64);
     }
     r = g_mark[(g_teller * 14) + q] - 1;
-    // 【中毒 / 醉酒浪费能力的哲学家】（用户 2026-11-23）：他没有真的获得能力，一次性机会也已经用掉；
-    //   但中毒 / 醉酒解除之前，仍按他选的那个角色的夜序被唤醒（有该夜行动才醒），
-    //   一旦恢复清醒就返回 0 —— 他并没有这份能力，不该再被唤醒。
-    //   【解除过一次就永久失效】：之后再中毒 / 醉酒也不会重新唤醒（g_philoLostSpent）。
+    // 【中毒 / 醉酒浪费能力的哲学家】（用户 2026-11-23；2026-12-17 改成状态驱动）：他没有真的获得能力，
+    //   一次性机会也已经用掉；**状态异常持续期间**一直按他选的那个角色的夜序被唤醒（有该夜行动才醒），
+    //   解除后返回 0 —— 他并没有这份能力，不该再被唤醒；之后再中毒 / 醉酒又会重新按假角色行动，
+    //   且永远不会补发真实能力（BOTC_HasAbility 不认 g_philoLostRole）。
     if (r == 56 && q >= 2 && q <= 13 && g_philoLostRole[q] > 0) {
         if (BOTC_SeatDead(q)) {
             return 0;
         }
         if (!BOTC_SeatImpaired(q)) {
-            g_philoLostSpent[q] = true;
-            return 0;
-        }
-        if (g_philoLostSpent[q]) {
             return 0;
         }
         role = g_philoLostRole[q] - 1;
@@ -53788,7 +53860,7 @@ void BOTC_WakeListHint () {
             }
             // 【中毒 / 醉酒浪费能力的哲学家】（用户 2026-11-23）：提示里直接写清他按哪个角色唤醒。
             base = IntToString(q - 1) + " " + BOTC_SeatRoleStr(q);
-            if (r == 56 && g_philoLostRole[q] > 0 && BOTC_SeatImpaired(q) && !g_philoLostSpent[q]) {
+            if (r == 56 && g_philoLostRole[q] > 0 && BOTC_SeatImpaired(q)) {
                 base = IntToString(q - 1) + " 哲学家·" + BOTC_RoleNameSafe(g_philoLostRole[q] - 1);
             }
             item = base;
@@ -61135,7 +61207,7 @@ void BOTC_PhiloPick (int p, int role) {
             g_seatFirstNight[p] = g_nightNum;      // 这次选择所在的夜算这份「假能力」的首夜
             g_autoWoke[p] = false;                 // 今晚还能按所选角色的夜序再醒一次
         }
-        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 在获得能力前中毒/醉酒 → 这次不获得能力，一次性机会已浪费。中毒/醉酒期间仍会按「" + g_roleName[role] + "」的夜序被唤醒（效果不生效），恢复清醒后不再唤醒。");
+        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 在获得能力前中毒/醉酒 → 这次不获得能力，一次性机会已浪费。状态异常期间会一直按「" + g_roleName[role] + "」的夜序被唤醒（效果不生效）；解除后停止唤醒，之后再中毒/醉酒又会按假角色行动，但永远不会补发真实能力。");
         BOTC_GrimRender(g_teller);
         return;
     }
@@ -65232,6 +65304,12 @@ bool BOTC_AbilityWorksCore (int q, int role) {
     if (!BOTC_HasAbility(q, role)) {
         return false;
     }
+    // 【通用「失去能力」token 224】（用户 2026-12-17）：被动跟着失效。
+    //   一次性已用标记不在这里判 —— 教授 / 刺客 / 侍臣 / 女裁缝 都是先打标记再结算，
+    //   放进这里会把它们自己的那一次结算也判掉；「不能再用」由面板与限次入口统一拦。
+    if (g_tokOn[(((g_teller * 14) + q) * 256) + 224]) {
+        return false;
+    }
     if (q == 1 && g_pdRole == role + 1) {
         return true;                       // 获得后不再受瘟疫医生之后的醉酒 / 中毒影响
     }
@@ -67889,6 +67967,10 @@ bool BOTC_NightLimitRole (int r) {
 }
 
 bool BOTC_NightLimitUsed (int p, int r) {
+    // 【通用「失去能力」token 224】（用户 2026-12-17）：任何角色都不能再发动一次。
+    if (g_tokOn[(((g_teller * 14) + p) * 256) + 224]) {
+        return true;
+    }
     // 【自定义一次性角色】（用户 2026-12-12）：打过通用「失去能力」token 224 就算用过。
     if (BOTC_RoleIsCustom(r)) {
         return g_tokOn[(((g_teller * 14) + p) * 256) + 224];
@@ -73202,10 +73284,11 @@ void BOTC_WakeApply (int q, bool manual) {
         BOTC_SkillOpen(q);
         return;
     }
-    // 【中毒 / 醉酒浪费能力的哲学家】（用户 2026-11-23）：他其实没有获得能力、一次性机会也已用掉，
-    //   但在中毒 / 醉酒解除之前仍按他选的那个角色的夜序被唤醒 —— 面板照常打开、选择照常记录，
-    //   效果一律不生效（BOTC_SkillWorks / BOTC_SkillConfirmCore 统一拦截）。
-    if (q >= 2 && q <= 13 && g_philoLostRole[q] > 0 && !g_philoLostSpent[q] && BOTC_SeatImpaired(q) && !BOTC_SeatDead(q) && !g_grantActing[q] && !g_boffinActing[q] && !g_bnestActing[q] && g_mark[(g_teller * 14) + q] - 1 == 56) {
+    // 【中毒 / 醉酒浪费能力的哲学家】（用户 2026-11-23；2026-12-17 状态驱动）：他其实没有获得能力、
+    //   一次性机会也已用掉，但在状态异常持续期间一直按他选的那个角色的夜序被唤醒 ——
+    //   面板照常打开、选择照常记录，效果一律不生效（BOTC_SkillWorks / BOTC_SkillConfirmCore 统一拦截）；
+    //   解除后不再唤醒，之后再中毒 / 醉酒又会重新按假角色行动。
+    if (q >= 2 && q <= 13 && g_philoLostRole[q] > 0 && BOTC_SeatImpaired(q) && !BOTC_SeatDead(q) && !g_grantActing[q] && !g_boffinActing[q] && !g_bnestActing[q] && g_mark[(g_teller * 14) + q] - 1 == 56) {
         g_philoFakeAct[q] = true;
         g_awake[q] = true;
         g_wakeCurrentOrd = BOTC_NightOrderOf(q);
@@ -73934,6 +74017,7 @@ void BOTC_SkillBtnRender () {
 
 void BOTC_SkillOpen (int p) {
     int r;
+    bool blocked;
     // 【测试·代理座位】假座位没有客户端：记下说书人正在代理这一格。
     if (p >= 2 && p <= 13 && BOTC_TestSoloOn() && !BOTC_SeatHasHuman(p)) {
         g_proxySeat = p;
@@ -73951,6 +74035,34 @@ void BOTC_SkillOpen (int p) {
         g_choiceSaid[p] = false;
     }
     r = BOTC_ActRoleOf(p);
+    // 【失去能力 / 一次性已用 / 驱魔人今晚点名】（用户 2026-12-17）：
+    //   这些状态下技能面板一律不再打开。中毒 / 醉酒 / 活尸仍照旧开面板（只让效果失效），不在这里拦；
+    //   驱魔人只当夜有效（BOTC_ExoBlockedNow），天亮自动恢复，而且只拦「因自身能力」的面板 ——
+    //   被理发师 / 科学怪人 / 食人族 / 嵌套借能力叫醒时仍照常打开（官方：仍会因其他角色的能力被唤醒）。
+    blocked = false;
+    if (p >= 2 && p <= 13) {
+        blocked = BOTC_SeatAbilityLost(p);
+        if (!blocked && BOTC_ExoBlockedNow(p) && !g_grantActing[p] && !g_boffinActing[p] && !g_bnestActing[p] && p != g_barberFrom) {
+            blocked = true;
+        }
+    }
+    if (blocked) {
+        g_skillPicking[p] = false;
+        g_limitedAsk[p] = false;
+        g_skillRoleSel[p] = 0;
+        g_skillT1[p] = 0;
+        g_skillT2[p] = 0;
+        g_skillT3[p] = 0;
+        DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), false);
+        BOTC_SkillBtnRender();
+        if (BOTC_ExoBlockedNow(p)) {
+            BOTC_PmStore(g_teller, "【驱魔人】" + BOTC_NameStr(p) + " 今晚被点名：不能因自身能力行动，这次不打开技能面板（只当夜有效，天亮恢复）。");
+        }
+        else {
+            BOTC_PmStore(g_teller, "【失去能力】" + BOTC_NameStr(p) + " 当前能力已经失效（失去能力 / 一次性已用），这次不打开技能面板。");
+        }
+        return;
+    }
     // 【中毒 / 醉酒浪费能力的哲学家】（用户 2026-11-23）：照所选角色的通用目标面板打开，
     //   让玩家以为自己的能力还在；确认后由 BOTC_SkillConfirmCore 统一按「不生效」收尾。
     if (g_philoFakeAct[p]) {
@@ -116773,13 +116885,8 @@ bool BOTC_Tick_Func (bool testConds, bool runActions) {
     BOTC_OgreFriendSync();         // 【食人魔（148）· 挚友】阵营跟随被标记玩家（用户 2026-11-11）
     BOTC_HolySoulMarkSync();       // 【圣洁之魂（89）】「禁止邪恶」提示标记自动放置 / 移除（用户 2026-11-11）
     BOTC_DxeMuteSync();            // 【店小二（115）】136 醉酒标记开始延迟 / 恢复生效时私聊提醒说书人（用户 2026-11-21）
-    // 【哲学家 · 中毒/醉酒浪费掉的假能力】（用户 2026-11-23）：这段中毒 / 醉酒一旦解除就永久失效，
-    //   之后再次中毒 / 醉酒也不再按所选角色唤醒。0.5 秒兜一次，避免解除后立刻又中毒导致漏判。
-    for (p = 2; p <= 13; p += 1) {
-        if (g_philoLostRole[p] > 0 && !g_philoLostSpent[p] && !BOTC_SeatImpaired(p)) {
-            g_philoLostSpent[p] = true;
-        }
-    }
+    // 【哲学家 · 中毒/醉酒浪费掉的假能力】（用户 2026-12-17）：不再用「解除过一次就永久失效」的记账，
+    //   是否按假角色唤醒完全由 BOTC_SeatImpaired 现算：状态异常期间持续唤醒，解除即停，之后再中毒 / 醉酒重新生效。
     // 【界面自愈】（用户 2026-10-07 报「换位之后有时候渲染不对、第二遍才对」）：每 0.5 秒重画一次
     //   说书人那份魔典（只 1 个客户端）—— 哪怕哪一步漏刷，最多半个 tick 就自己补上。
     BOTC_GrimRender(g_teller);
