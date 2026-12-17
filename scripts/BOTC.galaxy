@@ -3867,6 +3867,8 @@ int    BOTC_JugglerHits (int q);             // 杂耍艺人：按白天公开�
 void   BOTC_ManInfoOk ();
 void   BOTC_ManInfoYesNo (int yes);
 int    BOTC_TextNum (string s);
+int    BOTC_NumCountText (string s);          // 计数题：只收 0~12 的纯整数，非法返回 -1
+int    BOTC_SageSeatCheck (int sage, int a, int b);   // 贤者（59）：两名玩家的座位校验
 void   BOTC_CourtierOpen (int p);       // 侍臣：直接弹身份网格选角色
 void   BOTC_CourtierPick (int p, int role);
 void   BOTC_CourtierApply (int p, int seat, int role);
@@ -44806,6 +44808,11 @@ void BOTC_BrewerSubmit (int p) {
             BOTC_Notice(p, "侍女的信息只能是 0 到 2。");
             return;
         }
+        // 【共情者（4）】（用户 2026-12-17）：邪恶邻居数只可能是 0 / 1 / 2。
+        if (g_brewerRole == 4 && n1 > 2) {
+            BOTC_Notice(p, "共情者的信息只能是 0 到 2。");
+            return;
+        }
         if (g_brewerRole == 58 && n1 > 5) {
             BOTC_Notice(p, "杂耍艺人的信息只能是 0 到 5。");
             return;
@@ -63396,6 +63403,27 @@ void BOTC_ManInfoOk () {
             g_lgPend = false;
             return;
         }
+        // 【贤者（59）· 两名玩家校验】（用户 2026-12-17）：两个座位都必须填、互不相同、
+        //   在场且存活，并且不能是贤者自己；不合格留在面板里提示重填，不再静默发送。
+        if (kind == 2) {
+            n = BOTC_SageSeatCheck(seat, g_evilA, g_evilB);
+            if (n == 1) {
+                BOTC_NoticeSub(g_teller, "贤者要得知两名玩家：两个框都要填 1~12 的座位号。");
+                return;
+            }
+            if (n == 2) {
+                BOTC_NoticeSub(g_teller, "贤者得知的两名玩家不能是同一人，请重新填写。");
+                return;
+            }
+            if (n == 3) {
+                BOTC_NoticeSub(g_teller, "贤者不能把自己算进得知的两名玩家，请重新填写。");
+                return;
+            }
+            if (n == 4) {
+                BOTC_NoticeSub(g_teller, "贤者得知的两名玩家必须都在场且存活，请重新填写。");
+                return;
+            }
+        }
         if (g_evilA < 2 && g_evilB < 2 && g_evilC < 2 && g_evilD < 2) {
             return;
         }
@@ -63403,21 +63431,12 @@ void BOTC_ManInfoOk () {
         s2 = "";
         if (kind == 2) {
             // 贤者（59）：两个玩家，其中一个是杀死他的那只恶魔（用户 2026-09-21）
-            if (g_evilA >= 2 && g_evilB >= 2) {
-                s2 = "【信息】你得知" + BOTC_NameStr(g_evilA) + "," + BOTC_NameStr(g_evilB) + "。";
-            }
-            else {
-                if (g_evilA >= 2) {
-                    s2 = "【信息】你得知" + BOTC_NameStr(g_evilA) + "。";
-                }
-                else {
-                    s2 = "【信息】你得知" + BOTC_NameStr(g_evilB) + "。";
-                }
-            }
+            //   【两座校验】（用户 2026-12-17）：BOTC_SageSeatCheck 已保证两个座位都有效。
+            s2 = "【信息】你得知" + BOTC_NameStr(g_evilA) + "," + BOTC_NameStr(g_evilB) + "。";
             BOTC_InfoSend(seat, s2, "贤者");
             // 【数学家】核对（用户 2026-09-21）：说书人填的这两个座位里**真身**都没有恶魔 → 记一格「未正常生效」
             //   （按说书人填的座位判，不看 token）
-            if (BOTC_RoleEffInPlay(50) && g_evilA >= 2 && g_evilB >= 2) {
+            if (BOTC_RoleEffInPlay(50)) {
                 if (BOTC_RoleTeam(BOTC_SeatTrueRole(g_evilA)) != 3 && BOTC_RoleTeam(BOTC_SeatTrueRole(g_evilB)) != 3) {
                     BOTC_MalfNote(seat, "贤者指的两个人都不是恶魔（按说书人填的座位判）");
                 }
@@ -63502,14 +63521,26 @@ void BOTC_ManInfoOk () {
     }
     seat = g_miSeat;
     role = g_miRole;
-    // ⚠ 空框读出来是空字符串：先拦掉，再交给 BOTC_TextNum 认数字
+    // 【计数题输入校验】（用户 2026-12-17）：厨师 3 / 共情者 4 / 钟表匠 47 / 数学家 50 /
+    //   神谕者 53 只收 0~12 的纯整数。空值、非数字（如 abc）、负数、越界、带空格 / 符号
+    //   一律留在面板里提示重填：不再把空值静默返回、把 abc 当 0 发出去、把 13 静默改成 9。
     s = libNtve_gf_DialogItemEditValue(g_miEdit, g_teller);
-    if (StringLength(s) == 0) {
-        return;
+    if (role == 3 || role == 4 || role == 47 || role == 50 || role == 53) {
+        n = BOTC_NumCountText(s);
+        if (n < 0) {
+            BOTC_NoticeSub(g_teller, "请填写 0~12 的整数，不能留空，也不能带文字、空格或符号。");
+            return;
+        }
     }
-    n = BOTC_TextNum(s);
-    if (n < 0) {
-        return;
+    else {
+        // ⚠ 空框读出来是空字符串：先拦掉，再交给 BOTC_TextNum 认数字
+        if (StringLength(s) == 0) {
+            return;
+        }
+        n = BOTC_TextNum(s);
+        if (n < 0) {
+            return;
+        }
     }
     // 【杂耍艺人】（用户 2026-11-13）：白天最多猜 5 组，猜对个数只能是 0~5，超出范围不收。
     if (role == 58 && n > 5) {
@@ -63521,12 +63552,19 @@ void BOTC_ManInfoOk () {
         BOTC_NoticeSub(g_teller, "侍女查询的是选中两人中今晚被唤醒的人数：只能填 0、1 或 2。");
         return;
     }
+    // 【共情者（4）】（用户 2026-12-17）：只统计身边两名存活邻居中的邪恶人数，结果只能是 0 / 1 / 2。
+    if (role == 4 && n > 2) {
+        BOTC_NoticeSub(g_teller, "共情者得知的是身边存活邻居中的邪恶人数：只能填 0、1 或 2。");
+        return;
+    }
     // 【女祭司（125）】（用户 2026-11-13）：填的是座位号（1~12），不是计数：超范围要当场拒绝，
     //   不能走下面的 n>12→9 兜底，否则填 13 会被静默当成 9 号座位发出去。
     if (role == 125 && (n < 1 || n > 12)) {
         BOTC_NoticeSub(g_teller, "女祭司要给一个 1~12 的玩家座位号。");
         return;
     }
+    // 其它数字题角色保留原有兜底；计数题（3 / 4 / 47 / 50 / 53）已在上面严格校验，
+    //   不会再走到这里被静默改成 9。
     if (n > 12) {
         n = 9;
     }
@@ -63590,6 +63628,43 @@ int BOTC_TextNum (string s) {
         return -1;
     }
     return StringToInt(s);
+}
+
+// 计数题输入框（厨师 3 / 共情者 4 / 钟表匠 47 / 数学家 50 / 神谕者 53）：
+//   只接受 0~12 的纯整数。空值、非数字、负数、越界、带空格 / 符号 / 前导零都返回 -1，
+//   由调用方留在面板里提示重填；不能像旧逻辑那样把空值静默返回、把 abc 当成 0、把 13 改成 9。
+int BOTC_NumCountText (string s) {
+    int n;
+    if (StringLength(s) <= 0) {
+        return -1;
+    }
+    n = StringToInt(s);
+    if (n < 0 || n > 12) {
+        return -1;
+    }
+    if (!StringEqual(s, IntToString(n), c_stringCase)) {
+        return -1;
+    }
+    return n;
+}
+
+// 【贤者（59）】两名玩家的座位校验：0 = 通过，1 = 没填 / 越界，2 = 重复，
+//   3 = 选到贤者自己，4 = 不在场或已死亡。返回码由 BOTC_ManInfoOk() 换成提示文案，
+//   留在面板里重填，不再静默发送或只发一名玩家。
+int BOTC_SageSeatCheck (int sage, int a, int b) {
+    if (a < 2 || a > 13 || b < 2 || b > 13) {
+        return 1;
+    }
+    if (a == b) {
+        return 2;
+    }
+    if (a == sage || b == sage) {
+        return 3;
+    }
+    if (!BOTC_SeatAliveQ(a) || !BOTC_SeatAliveQ(b)) {
+        return 4;
+    }
+    return 0;
 }
 
 // 占卜师：说书人点【有恶魔】/【没有恶魔】，点完立刻私聊发给占卜师本人
