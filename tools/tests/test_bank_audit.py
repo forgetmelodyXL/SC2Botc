@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import re
 import sys
 import tempfile
 import unittest
@@ -418,6 +419,169 @@ class ScriptSealGuardTests(unittest.TestCase):
                 continue
             unsealed.append(f"{current or '?'}:{index + 1} {stripped}")
         self.assertEqual(unsealed, [], "以下 BankSave 没有先调用 BOTC_AcctSeal")
+
+
+class MatchAndTrustTests(BankFixture):
+    """P2 本地部分的审计侧：match 记录、可信门控、以及脚本接线守卫。"""
+
+    def sealed(self, **kwargs) -> Path:
+        return seal(self.make(**kwargs))
+
+    def with_match(self, path: Path, mids: list[str], n: int | None = None, seq: int = 1) -> Path:
+        bank = Bank.load(path)
+        for index, mid in enumerate(mids):
+            bank.entries[("match", f"r{index}")] = BankEntry(
+                "string", f"{mid}|{index + 1}|{index + 1}|0"
+            )
+        bank.set_int("match", "n", len(mids) if n is None else n)
+        bank.set_int("match", "seq", seq)
+        bank.entries[("match", "mid")] = BankEntry("string", mids[-1] if mids else "")
+        bank.set_int("match", "rx", len(mids) % 8)
+        path.write_bytes(bank.to_xml())
+        return path
+
+    def test_match_section_reported(self) -> None:
+        path = self.sealed()
+        self.with_match(path, ["3-2-9-123456", "4-2-9-654321"])
+        report = audit_bank(Bank.load(path))
+        self.assertEqual(report.match_n, 2)
+        self.assertEqual(report.match_seq, 1)
+        self.assertEqual(report.match_mid, "4-2-9-654321")
+        self.assertEqual(len(report.match_records), 2)
+        text = format_report(report)
+        self.assertIn("match", text)
+        self.assertIn("4-2-9-654321", text)
+        self.assertIn('"match"', report.to_json())
+
+    def test_match_count_cannot_exceed_total(self) -> None:
+        path = self.sealed()
+        self.with_match(path, ["1-1-9-111111", "2-1-9-222222"], n=9)
+        report = audit_bank(Bank.load(path))
+        self.assertFalse(
+            [item for item in report.invariants if item[0] == "match/n <= stats/t"][0][1]
+        )
+
+    def test_trusted_account_uses_real_t(self) -> None:
+        report = audit_bank(Bank.load(self.sealed(t=12)))
+        self.assertTrue(report.trusted)
+        self.assertEqual(report.trusted_t, 12)
+
+    def test_unverified_account_falls_back_to_backup(self) -> None:
+        path = seal(self.make(t=99), bq=3, bt=7, bp=100)
+        bank = Bank.load(path)
+        bank.set_int("acct", "vfy", 0)
+        path.write_bytes(bank.to_xml())
+        report = audit_bank(Bank.load(path))
+        self.assertFalse(report.trusted)
+        self.assertEqual(report.trusted_t, 7, "不可信时判定必须退到 acct/bt 备份")
+        self.assertTrue(any("可信门控" in note for note in report.notes))
+
+    def test_legacy_tolerance_account_is_gated(self) -> None:
+        path = self.sealed(t=12)
+        bank = Bank.load(path)
+        bank.set_int("acct", "leg", 1)
+        bank.set_int("acct", "bt", 4)
+        path.write_bytes(bank.to_xml())
+        report = audit_bank(Bank.load(path))
+        self.assertFalse(report.trusted)
+        self.assertEqual(report.trusted_t, 4)
+
+    def test_tampered_t_does_not_reach_judgment(self) -> None:
+        # 把 t 改到 999 后 sig 不符 → 判 L2 且不可信 → 判定只用备份 5。
+        path = seal(self.make(), bq=1, bt=5, bp=100)
+        write_bank(path, {**core_sections(t=999), **acct_section(path)})
+        report = audit_bank(Bank.load(path))
+        self.assertEqual(report.verdict, "L2")
+        self.assertFalse(report.trusted)
+        self.assertEqual(report.trusted_t, 5)
+
+    def test_backup_cannot_exceed_current_value(self) -> None:
+        # bt 比现值还大时不能把备份当成「加成」：取现值。
+        path = seal(self.make(t=3), bq=1, bt=50, bp=0)
+        bank = Bank.load(path)
+        bank.set_int("acct", "vfy", 0)
+        path.write_bytes(bank.to_xml())
+        report = audit_bank(Bank.load(path))
+        self.assertEqual(report.trusted_t, 3)
+
+    def test_legacy_bank_has_no_match_section(self) -> None:
+        report = audit_bank(Bank.load(self.make()))
+        self.assertEqual(report.match_n, 0)
+        self.assertEqual(report.match_records, [])
+        self.assertFalse(report.trusted)
+        text = format_report(report)
+        self.assertIn("老档没有 match 记录", text)
+
+    def test_fix_does_not_touch_match_or_fabricate(self) -> None:
+        # 手改 t（sig 随之不符）→ L2；--fix 只对齐 t/sig，不替玩家宣布可信、不动 match。
+        path = seal(self.make(t=9))
+        write_bank(path, {**core_sections(t=10, g=3, e=3, s=3, pt=100), **acct_section(path)})
+        self.with_match(path, ["9-3-9-777777"])
+        before = Bank.load(path).entries[("match", "r0")].raw
+        with contextlib.redirect_stdout(io.StringIO()):
+            bank_audit_main([str(path), "--fix"])
+        fixed = Bank.load(path)
+        self.assertEqual(fixed.entries[("match", "r0")].raw, before)
+        self.assertEqual(fixed.get_int("match", "n"), 1)
+        self.assertEqual(fixed.get_int("stats", "t"), 9, "只按 g+e+s 重算，不伪造场次")
+        # 有 L2 信号时不替玩家宣布可信。
+        self.assertEqual(fixed.get_int("acct", "vfy"), 0)
+
+    def test_tool_imports_no_network(self) -> None:
+        source = (TOOL_ROOT / "bank_audit.py").read_text(encoding="utf-8")
+        for module in ("socket", "urllib", "http", "requests", "ftplib"):
+            self.assertNotIn(f"import {module}", source)
+            self.assertNotIn(f"from {module}", source)
+
+
+class ScriptMatchGuardTests(unittest.TestCase):
+    """脚本接线守卫：判定读点必须走 helper，结算必须先查 match id。"""
+
+    @staticmethod
+    def _body(name: str) -> str:
+        text = SCRIPT_PATH.read_text(encoding="utf-8-sig")
+        match = re.search(
+            rf"^(?:void|int|string|bool|bank|fixed)\s+{re.escape(name)}\s*\([^;{{]*\)\s*\{{",
+            text,
+            re.MULTILINE,
+        )
+        assert match, name
+        start = match.end() - 1
+        depth = 0
+        for index in range(start, len(text)):
+            if text[index] == "{":
+                depth += 1
+            elif text[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    return text[start : index + 1]
+        raise AssertionError(name)
+
+    def test_judgment_reads_use_trust_helper(self) -> None:
+        for name in (
+            "BOTC_AnnounceGameCounts",
+            "BOTC_PickTellerByStats",
+            "BOTC_DealLoadPlayers",
+            "BOTC_TellerLeftHandover",
+            "BOTC_AngelNewbieInfo",
+        ):
+            body = self._body(name)
+            self.assertIn("BOTC_TrustStat", body, f"{name} 没有走可信场次 helper")
+            self.assertNotIn("BOTC_StatsOwnGet", body, f"{name} 仍直接读 stats")
+            self.assertNotIn("g_statSnapT[", body, f"{name} 仍读未门控的场次快照")
+
+    def test_stats_record_checks_match_id(self) -> None:
+        body = self._body("BOTC_StatsRecord")
+        self.assertEqual(body.count("BOTC_MatchSeen("), 2, "玩家与说书人都要查重")
+        self.assertEqual(body.count("BOTC_MatchAppend("), 2, "玩家与说书人都要落最近场次")
+        self.assertIn("g_matchMid = BOTC_MatchNewId();", body)
+        # 查重必须在加场之前。
+        self.assertLess(
+            body.index("BOTC_MatchSeen("),
+            body.index('BOTC_StatsOwnBump(bk, "t")'),
+        )
+        self.assertIn("dup_mid", body)
+        self.assertIn("g_pointPendP[pid] = 0;", body)
 
 
 if __name__ == "__main__":

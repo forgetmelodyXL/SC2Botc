@@ -28,7 +28,7 @@
 ## 2. 当前事实（会随开发变化）
 
 - 主脚本约 12.1 万行、7.7 MB；
-  2026-12-17 统计为 121,603 行、7,712,937 字节。需要精确值时重新统计。
+  2026-12-17 统计为 121,781 行、7,721,790 字节。需要精确值时重新统计。
 - 基础地图为 `base/BOTC.map`；
   当前包成员、依赖、UI 和资源以 `inspect` 的实际结果为准。
 - 角色初始化已定义到 `178`（革命者）；各系统边界不同。
@@ -52,6 +52,10 @@
   进图快照由 `BOTC_AcctCheck()` 校验一次，不一致只降 `vfy` 并写审计，不毁档、不扣积分、不回收商品；
   离线审计用 `python tools/bank_audit.py "<BOTCSave2.SC2Bank>"`，细节见
   [game-flow.md](docs/agents/game-flow.md) 第 4.1 节。
+- `match` 章节是 P2 本地部分（最近 8 场 + 场次计数）：封盘用 `BOTC_MatchSeen()` 按 match id 查重，
+  重复不加场、不发积分；判定类读点（发牌权重、说书人继任、麻脸巫婆 / 提线木偶 / 失忆者门槛、萌新提醒）
+  一律走 `BOTC_TrustStat()` / `BOTC_TrustStatOf()`，不可信档用 `acct/bt` 备份或钳到 0，
+  细节见 [game-flow.md](docs/agents/game-flow.md) 第 4.2 节。
 
 座位和能力模型见 [architecture.md](docs/agents/architecture.md)，
 完整角色表见 [role-index.md](docs/agents/role-index.md)。

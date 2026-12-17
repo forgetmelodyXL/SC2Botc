@@ -93,6 +93,9 @@ KNOWN_KEYS: dict[str, frozenset[str]] = {
         {"ver", "seq", "sig", "vfy", "leg", "bk", "bq", "bt", "bp", "as", "ax"}
         | {f"a{slot}" for slot in range(8)}
     ),
+    "match": frozenset(
+        {"mid", "n", "seq", "rx"} | {f"r{slot}" for slot in range(8)}
+    ),
 }
 
 CUSTOM_SECTION_PREFIX = "custom"
@@ -110,6 +113,7 @@ RECORD_DETAIL_HINTS = {
     "rs/rc": "评分区间异常",
     "jump_t": "单次进场场次暴增",
     "jump_pt": "单次进场积分暴增",
+    "dup_mid": "重复局 ID（复制存档 / 回放）",
 }
 
 RECORD_FIX_HINTS = {
@@ -120,6 +124,7 @@ RECORD_FIX_HINTS = {
     "check_rating": "人工核对评分记录",
     "offline_audit": "离线核对后按需 --fix",
     "upgrade_map": "升级到与该档匹配的地图版本",
+    "none": "已跳过重复计场，无需处理",
 }
 
 
@@ -268,6 +273,12 @@ class AuditReport:
     audit_records: list[str]
     stat: dict[str, int]
     invariants: list[tuple[str, bool, str]]
+    match_n: int = 0
+    match_seq: int = 0
+    match_mid: str = ""
+    match_records: list[str] = field(default_factory=list)
+    trusted: bool = False
+    trusted_t: int = 0
     signals: list[str] = field(default_factory=list)
     suggestions: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -308,6 +319,21 @@ class AuditReport:
                 "bp": self.bp,
                 "audit_count": self.audit_count,
                 "audit_records": self.audit_records,
+            },
+            "match": {
+                "n": self.match_n,
+                "seq": self.match_seq,
+                "mid": self.match_mid,
+                "records": self.match_records,
+            },
+            "trust": {
+                "trusted": self.trusted,
+                "trusted_t": self.trusted_t,
+                "gate": (
+                    "stats/t 参与发牌 / 继任 / 门槛判定"
+                    if self.trusted
+                    else "不可信：判定改用 acct/bt（且不超过现值），stats/s 钳到 0"
+                ),
             },
             "stats": self.stat,
             "invariants": [
@@ -362,6 +388,21 @@ def audit_bank(bank: Bank) -> AuditReport:
         for (section, key), entry in bank.entries.items()
         if section == "acct" and key.startswith("a") and key[1:].isdigit()
     ]
+    match_records = [
+        entry.raw
+        for (section, key), entry in bank.entries.items()
+        if section == "match" and key.startswith("r") and key[1:].isdigit()
+    ]
+    trusted = (
+        ver == ACCT_VER
+        and bank.get_int("acct", "vfy") == 1
+        and bank.get_int("acct", "leg") != 1
+        and sig == calc
+    )
+    trusted_t = stat["t"]
+    if not trusted:
+        # 与 BOTC_TrustStatOf 同口径：不可信时 t 退到备份且不超过现值。
+        trusted_t = min(stat["t"], max(0, bt))
     report = AuditReport(
         path=bank.path,
         section_count=len({section for section, _ in bank.entries}),
@@ -380,6 +421,14 @@ def audit_bank(bank: Bank) -> AuditReport:
         stat=stat,
         invariants=[],
         unknown_keys=_unknown_keys(bank),
+        match_n=bank.get_int("match", "n"),
+        match_seq=bank.get_int("match", "seq"),
+        match_mid=(
+            bank.entries[("match", "mid")].raw if bank.has("match", "mid") else ""
+        ),
+        match_records=match_records,
+        trusted=trusted,
+        trusted_t=trusted_t,
     )
 
     # -- 不变式（老档收养时同样要体检）-------------------------------------
@@ -412,6 +461,26 @@ def audit_bank(bank: Bank) -> AuditReport:
             "P0 无 earn/spend 流水字段，余额只能标记、无法对账（P1 服务端账本后启用）",
         )
     )
+    # match 计数与总场次同口径：match/n 只增不减，不可能超过 stats/t。
+    counts_match_ok = report.match_n <= stat["t"]
+    report.invariants.append(
+        (
+            "match/n <= stats/t",
+            counts_match_ok,
+            f"match/n={report.match_n} stats/t={stat['t']}"
+            + ("" if report.match_n else "（老档没有 match 记录，属正常）"),
+        )
+    )
+
+    if not report.trusted:
+        report.notes.append(
+            "可信门控：该档不可信（ver / vfy / leg），发牌权重改用 acct/bt 备份（不超过现值）、"
+            "说书人继任的 stats/s 钳到 0"
+        )
+    if not counts_match_ok:
+        report.notes.append(
+            "match/n 大于 stats/t：场次可能被下调过，只提示、不改数据"
+        )
 
     if ver <= 0:
         report.verdict = "legacy" if counts_ok and rating_ok and points_ok else "legacy_inconsistent"
@@ -492,8 +561,12 @@ def audit_bank(bank: Bank) -> AuditReport:
     return report
 
 
-def apply_fix(bank: Bank) -> list[str]:
-    """把存档对齐回自洽状态：只补 ver、重算 t、重算 sig，不动余额与权益。"""
+def apply_fix(bank: Bank, report: AuditReport | None = None) -> list[str]:
+    """把存档对齐回自洽状态：只补 ver、重算 t、重算 sig，不动余额、权益与 match 记录。
+
+    有不一致信号（L1 / L2）时不把 `acct/vfy` 归 1：那是「工具替玩家宣布可信」，
+    交给下次进图由脚本自己判定。
+    """
     changes: list[str] = []
     t = bank.own_stat("t")
     g = bank.own_stat("g")
@@ -513,10 +586,16 @@ def apply_fix(bank: Bank) -> list[str]:
     if bank.get_int("acct", "sig") != calc:
         changes.append(f"acct/sig: {bank.get_int('acct', 'sig')} -> {calc}")
         bank.set_int("acct", "sig", calc)
-    if bank.get_int("acct", "vfy") != 1:
+    suspicious = report is not None and report.verdict == "L2"
+    current_vfy = bank.get_int("acct", "vfy")
+    if suspicious:
+        if current_vfy != 0:
+            changes.append("acct/vfy: 1 -> 0（有不一致信号，需人工确认后再信）")
+            bank.set_int("acct", "vfy", 0)
+    elif current_vfy != 1:
         changes.append("acct/vfy: 归 1")
         bank.set_int("acct", "vfy", 1)
-    if bank.get_int("acct", "leg") == 1:
+    if bank.get_int("acct", "leg") == 1 and t == g + e + s:
         bank.set_int("acct", "leg", 0)
         changes.append("acct/leg: 不变式已对齐，清除老档标记")
     return changes
@@ -532,6 +611,19 @@ def format_report(report: AuditReport) -> str:
             f"（重算 {report.calc}）vfy={report.vfy} leg={report.leg}"
         ),
         f"备份摘要  : bq={report.bq} bt={report.bt} bp={report.bp} 异常条数={report.audit_count}",
+        (
+            "match     : "
+            f"n={report.match_n} seq={report.match_seq} mid={report.match_mid or '（无）'}"
+            f" 环形记录 {len(report.match_records)} 条"
+        ),
+        (
+            "可信门控  : "
+            + (
+                f"可信，判定用 stats/t={report.trusted_t}"
+                if report.trusted
+                else f"不可信，判定改用备份 t={report.trusted_t}（stats/s 视为 0）"
+            )
+        ),
         (
             "场次      : "
             f"t={report.stat['t']} g={report.stat['g']} e={report.stat['e']} s={report.stat['s']}"
@@ -564,6 +656,10 @@ def format_report(report: AuditReport) -> str:
         for record in report.audit_records:
             lines.append(f"  - {record}")
             lines.append(f"      {describe_record(record)}")
+    if report.match_records:
+        lines.append("最近场次  :")
+        for record in report.match_records:
+            lines.append(f"  - {record}")
     lines.append(f"结论      : {report.verdict}（{report.summary}）")
     return "\n".join(lines)
 
@@ -601,7 +697,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(report.to_json() if args.json else format_report(report))
 
     if args.fix:
-        changes = apply_fix(bank)
+        changes = apply_fix(bank, report)
         target = args.out or args.bank
         bank.save(target, backup=args.out is None)
         if changes:

@@ -221,3 +221,37 @@
   `--fix` 只做「补齐与对齐」（重算 `t`、补 `ver`、重算 `sig`、`vfy` 归 1），不动余额与权益，原档先备份为 `*.orig`。
 - **能力边界**：`stats/pt` 与 `shop/color` 在本机明文可改；P0 只提高门槛并留痕，**不能根治**。
   余额与流水自洽要等 P1（`wallet` / `ledger` / `rcpt`），场次可信要等 P2；离线、编辑器、断网始终可玩。
+
+### 4.2 场次 match 与可信门控（P2 本地部分）
+
+在同一份 `BOTCSave2` 内新增 `match` 章节，`stats/t/g/e/s` 的语义与写入逻辑不变；
+入口：`BOTC_MatchNewId()`、`BOTC_MatchSeen()`、`BOTC_MatchAppend()`、
+`BOTC_AcctTrusted()`、`BOTC_TrustStatOf()`、`BOTC_TrustStat()`。
+
+| 键 | 含义 |
+| --- | --- |
+| `match/mid` | 本账号最后一次入账的 match id |
+| `match/n` | 已入账场次计数（只增不减，和 `stats/t` 同口径，不参与判定） |
+| `match/seq` | `match` 章节写盘序号 |
+| `match/rx` | 环形写指针 `0..7` |
+| `match/r0..r7` | 最近 8 场：`<mid>|<序号>|<当时 t>|<阵营 0 善良 / 1 邪恶 / 2 说书人>` |
+
+- **mid 生成**：`BOTC_StatsRecord()` 封盘时调用 `BOTC_MatchNewId()` 生成一次（局序号 + 板号 + 人数 +
+  `RandomInt(1000..999999)`），同一局所有参与者共用同一个 id。只用本地可得的因子，不引入时间戳服务或网络。
+- **幂等**：玩家与说书人入账前都用 `BOTC_MatchSeen()` 在最近 8 场里按前缀查重；命中即视为
+  「复制存档 / 回放同一局」→ **不加场次、不发本局积分**，写一条 `dup_mid` 审计并把该账号 `acct/vfy` 降 0，
+  结算结束时只私聊说书人一句「有 N 个账号的局 ID 已记过」，不点名、不阻断。
+- **可信门控**：所有判定类读点统一走 helper，不得直接读 `stats/t`、`stats/s` 或未门控的 `g_statSnapT`。
+  已接入：`BOTC_AnnounceGameCounts()`（萌新 <10 播报）、`BOTC_PickTellerByStats()` 与
+  `BOTC_TellerLeftHandover()`（按说书人场次继任 / 交接）、`BOTC_DealLoadPlayers()`（发牌权重，
+  下游含麻脸巫婆 ≥20、提线木偶 ≥10、失忆者 ≥20 与善良档位）、`BOTC_AngelNewbieInfo()`（萌新提醒）。
+- **不可信判定**：`ver != 1` 或 `vfy != 1` 或 `leg == 1` 或 `sig != BOTC_AcctHash()` 时为不可信：
+  `t` 退到最近自洽备份 `acct/bt`，且**不超过现值**（备份只用来「减」，不用来「加」）；
+  `s` / `g` / `e` 没有自洽备份 → 保守钳到 0（不抢说书人、不升级善良档位）。
+  校验和在 helper 里现算，所以判定不依赖进图快照的先后顺序。
+- **只降级不阻断**：不删档、不扣积分、不回收商品、不公开点名；离线 / 编辑器 / 断网始终可玩。
+- **工具**：`tools/bank_audit.py` 新增 `match` 段与「可信门控」输出（`trusted` / `trusted_t`），
+  校验 `match/n <= stats/t`；`--fix` 不写 `match`，有 L2 信号时也不把 `vfy` 归 1。
+- **残余风险（必须写进口径）**：没有 P1 服务端时，会算校验和的人可以自己伪造 `vfy = 1` 与自洽的 `match` 记录，
+  P2 本地部分**只能保证「不可信 / 异常快照不生效」**，不能证明「这份档是真的」；
+  复制他人存档、换机刷号、伪造场次仍只能靠社会层与人工审计。真正的权威账本要等地图外的服务端 / 伴生程序。

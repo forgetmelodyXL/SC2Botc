@@ -93,7 +93,8 @@ galaxy-checker 的语法、类型与语义检查。需要只跑项目规则时�
 
 `bank_audit.py`（独立脚本，不属于 `botc.cmd` 子命令）离线读取玩家本机的
 `BOTCSave2.SC2Bank` 明文 XML，输出键值、不变式（`stats/t == stats/g + stats/e + stats/s`、
-评分区间、积分非负）、`acct` 版本 / 序号 / 校验状态、异常项与修复建议：
+评分区间、积分非负、`match/n <= stats/t`）、`acct` 版本 / 序号 / 校验状态、`match` 最近场次、
+「可信门控」结论（`trusted` / `trusted_t`）、异常项与修复建议：
 
 ```powershell
 py -3 tools\bank_audit.py "%USERPROFILE%\Documents\StarCraft II\Banks\BOTCSave2.SC2Bank"
@@ -102,7 +103,8 @@ py -3 tools\bank_audit.py <存档> --fix --out <另存路径>
 ```
 
 `--fix` 只做补齐与对齐（重算 `stats/t`、补 `acct/ver`、重算 `acct/sig`、`vfy` 归 1），
-不动积分余额与商品权益，原档先备份为 `*.orig`。退出码 0 = 通过 / 老档，1 = 有不一致，
+不动积分余额与商品权益，原档先备份为 `*.orig`。有 L2 不一致信号时不会把 `acct/vfy` 归 1，
+也从不写 `match` 章节、不新增场次。退出码 0 = 通过 / 老档，1 = 有不一致，
 2 = 读档失败。校验和算法与 `scripts\BOTC.galaxy` 的 `BOTC_AcctHash()` 必须逐位一致，
 改动一侧时另一侧要同步并跑 `tools\tests\test_bank_audit.py`。
 

@@ -2906,6 +2906,10 @@ int[14]     g_acctSnapT;          // 上一次自洽总场次（写盘前落到 
 int[14]     g_acctSnapPt;         // 上一次自洽积分（写盘前落到 acct/bp）
 bool        g_acctNotePend;       // 有异常待私聊说书人（私聊频道开放时才发）
 int         g_acctBadN;           // 本次进图判过不一致的账号数
+// 【场次 match · P2 本地部分】（2026-12-17）：只做本地幂等与可信门控，不做服务端聚合。
+string      g_matchMid;           // 本局 match id（同一局对所有参与者相同）
+int         g_matchSerial;        // 本次进图的局序号（每封盘一局 +1，用于拼 mid）
+int         g_matchDupN;          // 本局判定为「重复 mid」的账号数
 int         g_boardCount;
 int         g_boardPage;          // 选板页一级分类：1 = 官方剧本，2 = 民间剧本，3 = 华灯初上，4 = DLC剧本
 int         g_boardTabOfficial;    // 【官方剧本】分类按钮
@@ -5109,6 +5113,13 @@ void   BOTC_AcctSeal (bank bk, int pid);                  // 写盘前重算 ver
 void   BOTC_AcctCheck (int pid);                          // 进图快照时校验一次（异常只标记）
 void   BOTC_AcctAuditPush (bank bk, string rec);          // 异常写入 acct/a0..a7 环形 8 条
 void   BOTC_AcctNoteFlush ();                             // 私聊提醒说书人（不点名、不阻断）
+// 【场次 match · P2 本地部分】（2026-12-17）：match 章节与「可信场次」门控。
+bool   BOTC_AcctTrusted (bank bk);                        // 该档的 stats 是否可用于判定
+int    BOTC_TrustStatOf (bank bk, int pid, string pre);   // 判定用的场次 / 说书人场次（不可信走备份）
+int    BOTC_TrustStat (int pid, string pre);              // 同上，自动补读句柄
+string BOTC_MatchNewId ();                                // 生成本局唯一 match id
+bool   BOTC_MatchSeen (bank bk, string mid);              // 这个 mid 是否已入过账（重放 / 复制）
+void   BOTC_MatchAppend (bank bk, string mid, int side);  // 记一条最近场次（环形 8 条）
 bool   BOTC_CMgrNameDup (string nm, int skipSlot);  // 【自定义角色名查重】（用户 2026-12-07）
 void   BOTC_CustomStart ();
 void   BOTC_BootleggerCapture ();
@@ -22220,7 +22231,7 @@ void BOTC_AnnounceGameCounts () {
     pid = g_who[1];
     if (pid >= 1 && pid <= 13 && PlayerType(pid) == 1) {
         BOTC_BankEnsure(pid);            // 【兜底补加载】句柄缺失时先补，避免播报成 0 场
-        t = BOTC_StatsOwnGet(g_bank[pid], "t");
+        t = BOTC_TrustStat(pid, "t");                            // 【可信场次】不可信走备份 / 钳制（2026-12-17）
         if (t < 10) {
             BOTC_PubAnnouncePlain("<c val=\"FFD700\">【场次】</c>" + BOTC_FixedSeatNameColor(1) + " 已进行 <c val=\"00BFFF\">" + IntToString(t) + "</c> 场（<c val=\"FFA500\">萌新</c>）");
         }
@@ -22237,7 +22248,7 @@ void BOTC_AnnounceGameCounts () {
         }
         pid = g_who[i];
         BOTC_BankEnsure(pid);            // 【兜底补加载】同上，避免把老玩家播报成萌新
-        t = BOTC_StatsOwnGet(g_bank[pid], "t");
+        t = BOTC_TrustStat(pid, "t");                            // 【可信场次】不可信走备份 / 钳制（2026-12-17）
         if (t < 10) {
             BOTC_PubAnnouncePlain("<c val=\"FFD700\">【场次】</c>" + BOTC_FixedSeatNameColor(i) + " 已进行 <c val=\"00BFFF\">" + IntToString(t) + "</c> 场（<c val=\"FFA500\">萌新</c>）");
         }
@@ -53365,7 +53376,7 @@ int BOTC_PickTellerByStats () {
         //   直接给每个真人座位按需 Load 一次，避免对电脑座位 BankWait 卡死。
         g_bank[i] = BankLoad("BOTCSave2", i);
         BankWait(g_bank[i]);
-        s = BOTC_StatsOwnGet(g_bank[i], "s");
+        s = BOTC_TrustStatOf(g_bank[i], i, "s");                // 【可信说书人场次】不可信钳到 0（2026-12-17）
         if (best == 0 || s > bestS) {
             best = i;
             bestS = s;
@@ -70413,7 +70424,7 @@ void BOTC_AngelNewbieInfo () {
         if (!g_seatOn[q] || BOTC_SeatIsComputer(q)) {
             continue;
         }
-        t = g_statSnapT[g_who[q]];
+        t = BOTC_TrustStat(g_who[q], "t");                      // 【可信场次】萌新提醒用可信值（2026-12-17）
         if (t < 10) {
             n += 1;
             if (names != "") {
@@ -107362,6 +107373,7 @@ void BOTC_StatsRecord (int winSide) {
     int q;
     int pid;
     int al;
+    bool dup;
     // 【只在结算时累计一次】（用户 2026-11-04）：总场次 +1 只在胜负封盘时发生；
     //   同一次结算重复进入直接跳过，避免同一局被记两次。
     if (!g_gameOver || g_statsDone) {
@@ -107373,6 +107385,9 @@ void BOTC_StatsRecord (int winSide) {
         BOTC_PmStore(g_teller, "【测试模式】本局人数不足 6 人，已跳过场次统计与积分记录。");
         return;
     }
+    // 【本局 match id】（2026-12-17）：同一局所有参与者共用一个 id；重复 mid 只计一次场次。
+    g_matchMid = BOTC_MatchNewId();
+    g_matchDupN = 0;
     // 【场次统计按玩家自己的 bank 保存】（用户 2026-10-20）：
     //   以前统一写当前说书人的 bank，导致「只有自己换到说书人座位时才会累计」。
     //   现在每名真人只把自己的场次写进 `g_bank[物理玩家号]`，统计页也逐人读取自己的 bank。
@@ -107397,6 +107412,18 @@ void BOTC_StatsRecord (int winSide) {
         BOTC_BankEnsure(pid);
         bk = g_bank[pid];
         al = BOTC_SeatAlign(q);
+        // 【重复局不重复计场】（2026-12-17）：本局 match id 在该账号最近 8 场里已经记过
+        //    → 视为复制存档 / 回放，跳过场次与积分，只留一条 dup_mid 审计并降为未验证。
+        dup = BOTC_MatchSeen(bk, g_matchMid);
+        if (dup) {
+            BOTC_AcctAuditPush(bk, "dup_mid|" + g_matchMid + "|fix=none");
+            BankValueSetFromInt(bk, "acct", "vfy", 0);
+            g_acctBad[pid] = true;
+            g_matchDupN = g_matchDupN + 1;
+            g_pointPendP[pid] = 0;
+            g_statSavePend[pid] = true;
+            continue;
+        }
         BOTC_StatsOwnBump(bk, "t");
         if (al == 0) {
             BOTC_StatsOwnBump(bk, "g");
@@ -107406,6 +107433,7 @@ void BOTC_StatsRecord (int winSide) {
             BOTC_StatsOwnBump(bk, "e");
             BankValueSetFromInt(bk, "stats", "la", 1);   // 上一场阵营（仅留档，不再参与随机配板权重）
         }
+        BOTC_MatchAppend(bk, g_matchMid, al);            // 最近场次记录（环形 8 条）
         // 【评分后发积分】（用户 2026-11-26）：先按物理座位暂存本局应得的 100 / 50 积分，
         //   只有该玩家在 BOTC_RateSubmit 成功给说书人评分后才写入自己的 stats/pt；未评分不发放。
         // 【说书人胜】（用户 2026-12-04 改口径）：无神论者对局说书人胜只算说书人本人获胜，
@@ -107428,12 +107456,26 @@ void BOTC_StatsRecord (int winSide) {
     if (pid >= 1 && pid <= 13 && PlayerType(pid) == 1 && PlayerStatus(pid) != 2) {
         BOTC_BankEnsure(pid);                            // 【兜底补加载】说书人座位开局可能是空的
         bk = g_bank[pid];
-        BOTC_StatsOwnBump(bk, "t");
-        BOTC_StatsOwnBump(bk, "s");
-        BankValueSetFromInt(bk, "stats", "la", 0);       // 说书人记善良；仅留档，不再参与随机配板权重
+        // 【重复局不重复计场】（2026-12-17）：说书人账号同样按 match id 查重。
+        if (BOTC_MatchSeen(bk, g_matchMid)) {
+            BOTC_AcctAuditPush(bk, "dup_mid|" + g_matchMid + "|fix=none");
+            BankValueSetFromInt(bk, "acct", "vfy", 0);
+            g_acctBad[pid] = true;
+            g_matchDupN = g_matchDupN + 1;
+        }
+        else {
+            BOTC_StatsOwnBump(bk, "t");
+            BOTC_StatsOwnBump(bk, "s");
+            BankValueSetFromInt(bk, "stats", "la", 0);   // 说书人记善良；仅留档，不再参与随机配板权重
+            BOTC_MatchAppend(bk, g_matchMid, 2);         // 最近场次记录（side = 2 说书人）
+        }
         g_statSavePend[pid] = true;                      // 【延后保存】与玩家一样交给心跳写盘
     }
     BOTC_PmStore(g_teller, "【场次统计】本局已按每名玩家的本地 bank 记录。");
+    // 【重复局提示】（2026-12-17）：只私聊说书人，不点名、不阻断。
+    if (g_matchDupN > 0) {
+        BOTC_PmStore(g_teller, "【场次统计】本局有 " + IntToString(g_matchDupN) + " 个账号的局 ID 已记过（疑似复制存档 / 回放），已跳过重复计场与积分，数据保留。");
+    }
 }
 
 // 【延后保存 · 心跳分批】（用户 2026-11-11）：每拍最多给 2 个账号 BankSave，
@@ -107820,6 +107862,142 @@ void BOTC_AcctNoteFlush () {
     }
     g_acctNotePend = false;
     BOTC_PmStorePlain(g_teller, "【存档】本次进图有 " + IntToString(g_acctBadN) + " 个账号的本地存档与记录不一致（已标记为「未验证」，数据全部保留、不影响本局）。原因与修复建议已写入各自 bank 的 acct/a0..a7；如需核对，可离线运行 tools/bank_audit.py 读该存档。");
+}
+
+//==================================================================================================
+// 【场次 match 与可信门控】（2026-12-17 · P2 本地部分）
+//
+// 范围：只做「本地幂等 + 不可信快照不生效」，不做服务端聚合、不做排行。
+//   `stats/t/g/e/s` 语义与写入逻辑保持不变；新增 `match` 章节作为可核对的最近场次记录：
+//     match/mid   本账号最后一次入账的 match id
+//     match/n     已入账场次计数（只增不减，和 stats/t 同口径但不参与判定）
+//     match/seq   match 章节的写盘序号
+//     match/rx    环形写指针 0..7
+//     match/r0..r7  最近 8 场："<mid>|<序号>|<当时 t>|<阵营 0 善良 / 1 邪恶 / 2 说书人>"
+//
+// 幂等：每局封盘时生成一个全局 match id，参与者在自己的 `match/r0..r7` 里查重；
+//   命中即视为「复制存档 / 回放同一局」，**不重复加场、不发本局积分**，只写一条 dup_mid 审计。
+//
+// 可信门控：判定类读点（发牌权重、说书人继任、麻脸巫婆 ≥20、提线木偶 ≥10、失忆者 ≥20、
+//   萌新提醒）一律走 `BOTC_TrustStat()` / `BOTC_TrustStatOf()`，不得直接读 `stats/t`、`stats/s`。
+//   `acct/ver != 1` 或 `acct/vfy != 1` 或 `acct/leg == 1` 视为不可信：
+//     · `t` 退到最近自洽备份 `acct/bt`，且不超过现值（备份只用来「减」，不用来「加」）；
+//     · `s` / `g` / `e` 没有自洽备份 → 保守钳到 0（不抢说书人、不升级善良档位）。
+//   没有 P1 服务端时，会改签名的人仍能把 `vfy` 写成 1；P2 只保证「不可信 / 异常快照不生效」。
+//==================================================================================================
+
+// 该档的 stats 是否可用于判定：必须是本脚本写过的版本（ver = 1）、本地校验通过、
+//   不是老档容差档，并且校验和与当前值仍然一致（不依赖进图快照的先后顺序）。
+bool BOTC_AcctTrusted (bank bk) {
+    if (BOTC_AcctKeyInt(bk, "acct", "ver") != 1) {
+        return false;
+    }
+    if (BOTC_AcctKeyInt(bk, "acct", "vfy") != 1) {
+        return false;
+    }
+    if (BOTC_AcctKeyInt(bk, "acct", "leg") == 1) {
+        return false;
+    }
+    if (BOTC_AcctKeyInt(bk, "acct", "sig") != BOTC_AcctHash(bk)) {
+        return false;
+    }
+    return true;
+}
+
+// 判定用的账号场次：可信 → 原值；不可信 → 备份 / 钳制。
+int BOTC_TrustStatOf (bank bk, int pid, string pre) {
+    int v;
+    int bt;
+    if (pid < 1 || pid > 13) {
+        return 0;
+    }
+    v = BOTC_StatsOwnGet(bk, pre);
+    if (BOTC_AcctTrusted(bk)) {
+        return v;
+    }
+    if (pre != "t") {
+        // s / g / e 没有自洽备份：钳到 0，宁可当新人，也不让不可信的档抢说书人或高档位。
+        return 0;
+    }
+    bt = BOTC_AcctKeyInt(bk, "acct", "bt");
+    if (bt < 0) {
+        bt = 0;
+    }
+    if (bt > v) {
+        bt = v;
+    }
+    return bt;
+}
+
+// 同上，自动补读句柄（给已经拿到 bank 的调用点用 BOTC_TrustStatOf，避免重复 BankLoad）。
+int BOTC_TrustStat (int pid, string pre) {
+    if (pid < 1 || pid > 13 || PlayerType(pid) != 1) {
+        return 0;
+    }
+    BOTC_BankEnsure(pid);
+    return BOTC_TrustStatOf(g_bank[pid], pid, pre);
+}
+
+// 【本局 match id】（2026-12-17）：局序号 + 板号 + 人数 + 随机因子，本地唯一即可。
+//   同一局对所有参与者是同一个 id，所以「把别人的档复制过来再打同一局」也会命中 dup_mid。
+string BOTC_MatchNewId () {
+    int r;
+    g_matchSerial = g_matchSerial + 1;
+    r = RandomInt(1000, 999999);
+    return IntToString(g_matchSerial) + "-" + IntToString(g_board) + "-" + IntToString(g_seatN) + "-" + IntToString(r);
+}
+
+// 这个 mid 是否已经在这个账号的最近 8 场里（记录格式以 mid 开头，按前缀比较）。
+bool BOTC_MatchSeen (bank bk, string mid) {
+    int i;
+    int n;
+    string k;
+    string v;
+    n = StringLength(mid);
+    if (n <= 0) {
+        return false;
+    }
+    for (i = 0; i < 8; i += 1) {
+        k = "r" + IntToString(i);
+        if (!BankKeyExists(bk, "match", k)) {
+            continue;
+        }
+        v = BankValueGetAsString(bk, "match", k);
+        if (StringLength(v) >= n && StringSub(v, 1, n) == mid) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 记一条最近场次（环形 8 条）；n 是这一场的序号，t 是加完之后的总场次。
+void BOTC_MatchAppend (bank bk, string mid, int side) {
+    int ix;
+    int n;
+    int t;
+    string k;
+    if (mid == "") {
+        return;
+    }
+    n = BOTC_AcctKeyInt(bk, "match", "n") + 1;
+    if (n < 1) {
+        n = 1;
+    }
+    t = BOTC_StatsOwnGet(bk, "t");
+    BankValueSetFromInt(bk, "match", "n", n);
+    BankValueSetFromInt(bk, "match", "seq", BOTC_AcctKeyInt(bk, "match", "seq") + 1);
+    BankValueSetFromString(bk, "match", "mid", mid);
+    ix = BOTC_AcctKeyInt(bk, "match", "rx");
+    if (ix < 0 || ix > 7) {
+        ix = 0;
+    }
+    k = "r" + IntToString(ix);
+    BankValueSetFromString(bk, "match", k, mid + "|" + IntToString(n) + "|" + IntToString(t) + "|" + IntToString(side));
+    ix = ix + 1;
+    if (ix > 7) {
+        ix = 0;
+    }
+    BankValueSetFromInt(bk, "match", "rx", ix);
 }
 
 // 【局内场次统计 · 开局快照】（用户 2026-11-11）：整局只读这一份，本局的声望变化 /
@@ -110536,7 +110714,7 @@ void BOTC_DealLoadPlayers (int n) {
             // 【缓存优先】（用户 2026-11-11）：场次权重只读开局缓存，BankInit 之后是空操作。
             // 【兜底补加载】（用户 2026-11-13）：句柄缺失时先补一次，否则按 0 场参与配板。
             BOTC_BankEnsure(pid);
-            t = BOTC_StatsOwnGet(g_bank[pid], "t");
+            t = BOTC_TrustStatOf(g_bank[pid], pid, "t");        // 【可信场次】发牌权重只认可信档（2026-12-17）
             // 【竞选角色 · 保存后立即生效】（用户 2026-11-26）：配板时重新同步一次该玩家的存档，
             //   刚点【关闭（保存）】的选项立即参与加权；只读不写回 g_bank 缓存。
             jm = BOTC_JrFreshLoad(pid);
@@ -117021,7 +117199,7 @@ void BOTC_TellerLeftHandover () {
             }
             v = 0;
             if (g_bankInit) {
-                v = BOTC_StatsOwnGet(g_bank[p], "s");
+                v = BOTC_TrustStatOf(g_bank[p], p, "s");        // 【可信说书人场次】交接只认可信档（2026-12-17）
             }
             if (best == 0 || v > bestS) {
                 best = p;

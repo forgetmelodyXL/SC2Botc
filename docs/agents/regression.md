@@ -216,3 +216,17 @@
 - 掉线 / 已退出座位（`PlayerStatus == 2`）不校验、不写盘，沿用现有「不在 tick 里 `BankWait`」约定。
 - 离线审计：`python tools/bank_audit.py <存档>` 对上述样本的结论必须与脚本一致（`--fix` 只补齐与对齐，
   原档备份为 `*.orig`，余额与权益不动）。
+
+## 场次 match 与可信门控（P2 本地部分）
+
+- 同一局封盘后，玩家与说书人的 `match/r0..r7` 各多一条记录、`match/n` 各 +1；
+  再次用同一份档回放同一局（相同 match id）→ **场次与积分都不增加**，`acct/a0..a7` 出现 `dup_mid`，
+  说书人私聊提示一次，不点名、不阻断。
+- 手改 `stats/t` 到 999 后进图：`acct/vfy` 降 0，发牌权重 / 说书人继任 / 麻脸巫婆 ≥20 /
+  提线木偶 ≥10 / 失忆者 ≥20 / 萌新 <10 全部改按 `acct/bt` 备份（不超过现值）判定，`stats/s` 视为 0。
+- `acct/leg = 1`（老档容差档）同样按不可信处理；拷贝一份签名正确但 `vfy = 0` 的档也是同样结果。
+- `acct/bt` 大于当前 `stats/t` 时取 `stats/t`（备份不能当加成）。
+- 老档（无 `acct` / `match` 段）第一次进图：收养后 `match/n = 0`，`match/n <= stats/t` 判通过，不误报。
+- 判定读点不得回退成直接读 `stats/t` / `stats/s` / `g_statSnapT`；
+  `tools/tests/test_bank_audit.py::ScriptMatchGuardTests` 对 5 个函数做源码守卫。
+- `--fix` 不写 `match` 章节、不新增场次；有 L2 信号时保持 `acct/vfy = 0`。
