@@ -97,9 +97,9 @@
 
 ### 小怪宝局判定
 
-- 只有剧本角色池含小怪宝（112）且在场爪牙角色正好 3 名时才算小怪宝局：`BOTC_LmSetupOk()` 同时校验 `BOTC_BoardHasRole(112)` 与 `BOTC_LmMinionSlots() == c_lmMinionN`（`BOTC_LmMinionSlots()` 数阵营 2 的座位，手动摆到座位上的 112 / 照看者身上的 134 同样占一个爪牙位）。
+- 只有剧本角色池含小怪宝（112）且在场爪牙角色 = 当前人数表基础爪牙 +1（5–9 人 2 名、10–12 人 3 名）时才算小怪宝局：`BOTC_LmSetupOk()` 同时校验 `BOTC_BoardHasRole(112)` 与 `BOTC_LmMinionSlots() == BOTC_LmMinionNeed()`（`BOTC_LmMinionNeed()` = `g_mcTab[g_seatN] + 1`；`BOTC_LmMinionSlots()` 数阵营 2 的座位，手动摆到座位上的 112 / 照看者身上的 134 同样占一个爪牙位）。
 - 不满足时不得判定为小怪宝局：`BOTC_LmDetectNoDemon()` 只私聊说书人可读原因，不设 `g_lmOn`；`BOTC_StartCompCheck()` 以「场上没有恶魔」拦下正式开始，自定义剧本（板 7）也只保留这一条校验。
-- 随机配板抽到小怪宝（`demonPick == 112`）时，`g_lmOn` 按「基础爪牙 + 恶魔那一格 = 3」预先标记；爪牙不是 3 名时开局由配板检测拦下并提示当前爪牙数量。
+- 随机配板抽到小怪宝（`demonPick == 112`）时，`g_lmOn` 按「基础爪牙 + 恶魔那一格 = 基础爪牙 +1」预先标记；爪牙数量不符时开局由配板检测拦下并提示当前爪牙数量。
 - 召唤师（150）等待召唤、无神论者（83）在场、说书人手动把爪牙改成普通恶魔（`BOTC_SetSeatRole` 退出小怪宝状态）都不得被这条判定误拦。
 
 ### 小怪宝恶人频道

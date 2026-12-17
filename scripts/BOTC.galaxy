@@ -1046,7 +1046,6 @@ const int   c_roleDlcMax = 1000;
 const int   c_roleIdMax = 1000;       // 角色索引上界（数组长度 = 1001）
 const int   c_roleOldCustomMin = 1000;    // 旧自定义角色区间（只用于 Bank / 剧本迁移）
 const int   c_roleOldCustomMax = 1199;
-const int   c_lmMinionN = 3;          // 【小怪宝局】剧本含小怪宝时必须的爪牙角色数量（用户 2026-12-17）
 string[10000] g_pubLog;
 int         g_pubLogCount;
 int[10000]  g_pubWho;          // 公聊记录里每一行「是谁说的」（0 = 系统消息）；渲染时按他的颜色给名字上色
@@ -4366,10 +4365,11 @@ void   BOTC_SpecStormPick (int p, int role);  // 身份网格里点了角色 →
 // 【小怪宝 · 恶人频道】（用户 2026-10-11；2026-12-14 修订）：夜里把真实身份为爪牙的玩家（含爪牙照看者）拉进一条群聊
 void   BOTC_LmCollect ();
 bool   BOTC_LmHasDemon ();
+int    BOTC_LmMinionNeed ();                // 【小怪宝局】当前人数表基础爪牙 +1（5–9 人 2 名 / 10–12 人 3 名）
 int    BOTC_LmMinionSlots ();               // 【小怪宝局】爪牙角色数量（阵营 2 的座位 + 小怪宝占位格）
-bool   BOTC_LmSetupOk ();                   // 【小怪宝局】剧本含小怪宝且爪牙角色正好 c_lmMinionN 名
+bool   BOTC_LmSetupOk ();                   // 【小怪宝局】剧本含小怪宝且爪牙角色正好 = 基础爪牙 +1
 string BOTC_LmStartErr ();                  // 【小怪宝局】0 恶魔配板给出的可读原因（空串 = 允许开始）
-void   BOTC_LmDetectNoDemon ();            // 【小怪宝】开局检测：剧本含小怪宝且爪牙 3 名才算小怪宝局
+void   BOTC_LmDetectNoDemon ();            // 【小怪宝】开局检测：剧本含小怪宝且爪牙 = 基础爪牙 +1 才算小怪宝局
 void   BOTC_LmGroupChat ();
 void   BOTC_LmCarryOpenPick ();             // 【小怪宝】茶会唤醒时弹窗让说书人选今晚携带者（用户 2026-11-24）
 void   BOTC_LmCarryApply (int t);           // 【小怪宝】确认携带者：134 全场互斥挪给他并私聊告知
@@ -20816,7 +20816,7 @@ bool BOTC_StartCompCheck () {
     // 【自定义剧本解除配板校验】（用户 2026-12-04）：自定义剧本（板子 7）本来就是说书人自由拼装，
     //   配比 / 互斥 / 认知偏差等校验一律不拦，直接放行正式开始。
     //   【小怪宝局判定】（用户 2026-12-17）：唯一例外是「场上没有恶魔」——
-    //   只有剧本含小怪宝且爪牙角色正好 c_lmMinionN 名时才放行，否则给出说书人可读的原因。
+    //   只有剧本含小怪宝且爪牙角色正好 = 基础爪牙 +1 时才放行，否则给出说书人可读的原因。
     if (g_board == 7) {
         s = BOTC_LmStartErr();
         if (s != "") {
@@ -21031,7 +21031,7 @@ bool BOTC_StartCompCheck () {
         err = err + "赏金猎人必须在场时有一名镇民已标记为「邪恶」（系统只在随机配板时自动放一次，之后不再自动补放，请手动放好后再开始）；";
     }
     // ⑱ 场上必须有恶魔（用户 2026-12-17）：0 恶魔只允许出现在剧本含小怪宝且爪牙角色正好
-    //   c_lmMinionN 名的小怪宝局，或召唤师 / 无神论局的规则内状态；其余一律拦下。
+    //   = 基础爪牙 +1 的小怪宝局，或召唤师 / 无神论局的规则内状态；其余一律拦下。
     s = BOTC_LmStartErr();
     if (s != "") {
         err = err + s;
@@ -21652,7 +21652,13 @@ bool BOTC_LmHasDemon () {
     return false;
 }
 
-// 【小怪宝局 · 爪牙角色数量】（用户 2026-12-17）：按真值行数在场爪牙（阵营 2）的座位数；
+// 【小怪宝局 · 爪牙角色数量】（用户 2026-12-17）：按当前人数表的基础爪牙数 +1 ----
+//   小怪宝把恶魔那一格改发爪牙，正好比基础配比多 1 名（5–9 人 2 名 / 10–12 人 3 名）。
+int BOTC_LmMinionNeed () {
+    return (g_mcTab[g_seatN] + 1);
+}
+
+// 【小怪宝局 · 在场爪牙角色数量】（用户 2026-12-17）：按真值行数在场爪牙（阵营 2）的座位数；
 //   小怪宝本身不发给玩家，手动摆到座位上的 112（含照看者身上的 134 覆盖）同样占一个爪牙位。
 int BOTC_LmMinionSlots () {
     int q;
@@ -21675,13 +21681,13 @@ int BOTC_LmMinionSlots () {
     return n;
 }
 
-// 【小怪宝局判定】（用户 2026-12-17）：剧本里必须有 112，且爪牙角色数量正好 c_lmMinionN 名。
+// 【小怪宝局判定】（用户 2026-12-17）：剧本里必须有 112，且爪牙角色数量正好 = 基础爪牙 +1。
 //   两个条件缺一都不按小怪宝局处理：0 恶魔配板会由 BOTC_StartCompCheck 拦下并给出提示。
 bool BOTC_LmSetupOk () {
     if (!BOTC_BoardHasRole(112)) {
         return false;
     }
-    return (BOTC_LmMinionSlots() == c_lmMinionN);
+    return (BOTC_LmMinionSlots() == BOTC_LmMinionNeed());
 }
 
 // 【0 恶魔配板 · 开局放行原因】（用户 2026-12-17）：空串 = 有恶魔，或属于合规的小怪宝局 / 召唤师局 / 无神论局；
@@ -21709,13 +21715,13 @@ string BOTC_LmStartErr () {
     }
     slotN = BOTC_LmMinionSlots();
     if (!BOTC_BoardHasRole(112)) {
-        return "场上没有恶魔，且当前剧本里没有小怪宝（小怪宝局要求剧本含小怪宝且爪牙角色为 " + IntToString(c_lmMinionN) + " 名，当前爪牙 " + IntToString(slotN) + " 名）；";
+        return "场上没有恶魔，且当前剧本里没有小怪宝（小怪宝局要求剧本含小怪宝且爪牙角色为 基础爪牙 +1 = " + IntToString(BOTC_LmMinionNeed()) + " 名，当前爪牙 " + IntToString(slotN) + " 名）；";
     }
-    return "剧本里的小怪宝局要求爪牙角色正好 " + IntToString(c_lmMinionN) + " 名（当前 " + IntToString(slotN) + " 名）；";
+    return "剧本里的小怪宝局要求爪牙角色为 基础爪牙 +1 = " + IntToString(BOTC_LmMinionNeed()) + " 名（当前 " + IntToString(slotN) + " 名）；";
 }
 
 // 【小怪宝开局检测】（用户 2026-10-22；2026-12-17 修订）：
-//   正式开始后按**真实身份**扫描。0 恶魔、剧本含小怪宝、且爪牙角色正好 c_lmMinionN 名 → 小怪宝局。
+//   正式开始后按**真实身份**扫描。0 恶魔、剧本含小怪宝、且爪牙角色正好 = 基础爪牙 +1 → 小怪宝局。
 //   条件不满足时不再默认按小怪宝处理，只给说书人一条可读提示（开局拦截在 BOTC_StartCompCheck）。
 //   不能看玩家眼前的认知身份（酒鬼 / 疯子 / 提线木偶），所以必须统一走 BOTC_SeatTrueRole。
 //   检测只负责设局；恶人频道改为到小怪宝自己的夜序位（BOTC_NonWakeOrderStep）再拉起。
@@ -21744,7 +21750,7 @@ void BOTC_LmDetectNoDemon () {
     }
     if (BOTC_LmSetupOk()) {
         g_lmOn = true;
-        BOTC_PmStore(g_teller, "【小怪宝】开局检测：剧本含小怪宝、爪牙角色 " + IntToString(c_lmMinionN) + " 名 → 本局按小怪宝局处理。首夜会在小怪宝的夜序位唤醒爪牙。");
+        BOTC_PmStore(g_teller, "【小怪宝】开局检测：剧本含小怪宝、爪牙角色 " + IntToString(BOTC_LmMinionNeed()) + " 名 → 本局按小怪宝局处理。首夜会在小怪宝的夜序位唤醒爪牙。");
         return;
     }
     // 无神论局本来就没有邪恶角色，召唤师局已在上面的等待状态里放过，都不提示。
@@ -21756,7 +21762,7 @@ void BOTC_LmDetectNoDemon () {
         BOTC_PmStore(g_teller, "【小怪宝】开局检测：场上没有恶魔，但当前剧本里没有小怪宝 → 不按小怪宝局处理。");
         return;
     }
-    BOTC_PmStore(g_teller, "【小怪宝】开局检测：剧本含小怪宝，但爪牙角色为 " + IntToString(slotN) + " 名（小怪宝局必须是 " + IntToString(c_lmMinionN) + " 名）→ 不按小怪宝局处理。");
+    BOTC_PmStore(g_teller, "【小怪宝】开局检测：剧本含小怪宝，但爪牙角色为 " + IntToString(slotN) + " 名（小怪宝局必须是 基础爪牙 +1 = " + IntToString(BOTC_LmMinionNeed()) + " 名）→ 不按小怪宝局处理。");
 }
 
 // 【开 / 刷新恶人频道】：把说书人和开局时的邪恶玩家拉进同一条会话
@@ -110634,8 +110640,8 @@ void BOTC_Deal () {
         g_mark[(g_teller * 14) + g_scrSeat[0]] = r + 1;      // 恶魔那一格（第 0 个座位）改成爪牙
         demonPick = r;
         // 【小怪宝局判定】（用户 2026-12-17）：本局爪牙角色 = 基础爪牙 + 恶魔那一格，
-        //   只有正好 c_lmMinionN 名时才先按小怪宝局记下来；否则正式开始会被配板检测拦下并提示。
-        g_lmOn = (mc + 1 == c_lmMinionN);
+        //   正好等于 BOTC_LmMinionNeed()（5–9 人 2 名 / 10–12 人 3 名）；正式开始时还会按真值行复核。
+        g_lmOn = (mc + 1 == BOTC_LmMinionNeed());
         mrLo = 0;                  // 【提线木偶竞选归类】恶魔那一格也变成爪牙，一起参与重排
         BOTC_PmStore(g_teller, "【小怪宝】发牌抽到他 → 已移除：恶魔那一格改发爪牙（" + g_roleName[r] + "）。");
     }
