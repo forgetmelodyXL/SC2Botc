@@ -16,6 +16,7 @@
 - 板子：`BOTC_BoardOpen()`、`BOTC_BoardRender()`、`BOTC_BoardPick()`、`BOTC_BoardFinish()`、`BOTC_BoardSwitch()`。
 - 自定义板：`BOTC_CustomOpenSlot()`、`BOTC_CustomSection()`、`BOTC_CustomSaveBank()`、`BOTC_CustomLoadBank()`、`BOTC_CustomBankApply()`。
 - 私货商人：`BOTC_BootleggerCapture()`、`BOTC_BootleggerEditRefresh()`、`BOTC_BootleggerEffectiveText()`、`BOTC_BootleggerSyncText()`、`BOTC_BootleggerAnnounce()`。
+- 积分商店：`BOTC_BuildShop()`、`BOTC_ShopRender()`、`BOTC_ShopBuyColor()`、`BOTC_ShopHasColor()`、`BOTC_ShopBuyIntro()`、`BOTC_ShopHasIntro()`、`BOTC_ShopIntroText()`、`BOTC_ShopIntroCheck()`、`BOTC_ShopIntroSave()`、`BOTC_ShopIntroPreview()`、`BOTC_ShopIntroClear()`、`BOTC_ShopIntroTick()`。
 - 发牌：`BOTC_Deal()`、`BOTC_ConfirmDeal()`、`BOTC_RsOpen()`、`BOTC_RsRender()`、`BOTC_RsApply()`、`BOTC_ResetGameVars()`。
 - 魔典和技能：`BOTC_GrimRender()`、`BOTC_GrimRelayout()`、`BOTC_PickOpen()`、`BOTC_PickChoose()`、`BOTC_PickFilter()`、`BOTC_SkillOpen()`、`BOTC_SkillRender()`、`BOTC_SkillConfirm()`、`BOTC_SkillBtnRender()`。
 - 局内测试模式：`BOTC_TestSoloAvailable()`、`BOTC_TestModeToggle()`、`BOTC_TestProxyArm()`、`BOTC_TestSeatSink()`、`BOTC_InfoSeat()`、`BOTC_SeatGroup()`、`BOTC_SeatPid()`。

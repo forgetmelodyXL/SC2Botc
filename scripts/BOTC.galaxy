@@ -13,6 +13,8 @@
 //--------------------------------------------------------------------------------------------------
 string[32] g_banHandle;   // 黑名单句柄片段（一行一个，最多 32 条）
 int     g_banHandleN;      // 实际条数
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+bool[14]    g_banKicked;      // 本图被黑名单踢出的物理座位（进图播报跳过；BOTC_BanCheck 置位）
 
 //--------------------------------------------------------------------------------------------------
 // 【玩家离开游戏】（用户 2026-10-02）：**在公聊里播**一句「玩家N 离开了小镇」（「离开了小镇」四个字走 BOTC_KeyColor 的红字）。
@@ -3010,6 +3012,29 @@ int[14]     g_shopCloseBtn;
 int[14]     g_shopOn;          // 面板是否打开
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 bool[14]    g_shopPtWarned;    // 「积分不足 1000，无法购买【彩色名称】。」已播报过一次（选剧本页走公聊去重）
+// 【入场播报】（用户 2026-12-17）：积分商店第二件商品，5000 积分一次性永久买断；
+//   文本存本人 bank 的 shop/introTxt，下一局进图时以「【入场】+ 自定义文本」播报一次。
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[14]     g_shopIntroBuy;     // 【入场播报】商品购买按钮（已购买后置灰显示）
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[14]     g_shopIntroEdit;    // 【入场播报】文本输入框
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[14]     g_shopIntroSave;    // 【入场播报】保存按钮
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[14]     g_shopIntroPreview; // 【入场播报】预览按钮
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[14]     g_shopIntroClear;   // 【入场播报】清空按钮（停播，不退款）
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[14]     g_shopIntroLbl;     // 【入场播报】状态 / 预览文本
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+bool[14]    g_shopPtWarnedI;    // 「积分不足 5000，无法购买【入场播报】。」已播报过一次
+// 【入场播报 · 进图队列】：BOTC_Init 末尾（黑名单踢人之后）按物理座位 p=1..13 排一次，
+//   主 tick 每 0.5 秒播一条；同一地图第二局不重播，队列被清日志 / 选板页关闭时整体丢弃。
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[14]     g_shopIntroQ;       // 待播报的物理座位
+int         g_shopIntroQN;      // 队列长度
+int         g_shopIntroQI;      // 下一条下标
+bool        g_shopIntroQueued;  // 本图是否已经排过队列（只排一次）
 int[16]     g_dealJoin;       // 本局随机配板读到的竞选选项（下标 = 逻辑格）
 int[14]     g_grimSeat;
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
@@ -4844,6 +4869,20 @@ void   BOTC_ShopToggle (int p);
 void   BOTC_ShopClose (int p);
 void   BOTC_ShopBuyColor (int p);             // 购买【彩色名称】
 bool   BOTC_ShopHasColor (int p);            // 是否已购买【彩色名称】
+void   BOTC_ShopBuyIntro (int p);             // 购买【入场播报】（2026-12-17）
+bool   BOTC_ShopHasIntro (int p);             // 是否已购买【入场播报】
+string BOTC_ShopIntroText (int p);            // 已保存的入场播报原文（空串 = 不播）
+bool   BOTC_ShopIntroCharOk (string ch);      // 入场播报单个字符是否在白名单内
+int    BOTC_ShopIntroCheck (int p, string s); // 入场播报文本校验（0 通过 / 1 空 / 2 超长 / 3 非法 / 4 颜色标签非法）
+string BOTC_ShopIntroStatus (int p);          // 商店面板里的状态 / 预览文本
+void   BOTC_ShopIntroSave (int p);
+void   BOTC_ShopIntroPreview (int p);
+void   BOTC_ShopIntroClear (int p);
+string BOTC_ShopIntroBody (int p, string s);  // 未购彩色名称静默去色 + 渲染前再校验，返回可播正文
+void   BOTC_ShopIntroAnnounce (int p);
+void   BOTC_ShopIntroQueueBuild ();
+void   BOTC_ShopIntroQueueDrop ();
+void   BOTC_ShopIntroTick ();
 
 void   BOTC_BuildLog ();
 void   BOTC_BuildAbility ();
@@ -12648,6 +12687,23 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         BOTC_ShopBuyColor(p);
         return true;
     }
+    // 【积分商店 · 入场播报】（用户 2026-12-17）：购买 / 保存 / 预览 / 清空
+    if (g_shopIntroBuy[p] != 0 && c == g_shopIntroBuy[p]) {
+        BOTC_ShopBuyIntro(p);
+        return true;
+    }
+    if (g_shopIntroSave[p] != 0 && c == g_shopIntroSave[p]) {
+        BOTC_ShopIntroSave(p);
+        return true;
+    }
+    if (g_shopIntroPreview[p] != 0 && c == g_shopIntroPreview[p]) {
+        BOTC_ShopIntroPreview(p);
+        return true;
+    }
+    if (g_shopIntroClear[p] != 0 && c == g_shopIntroClear[p]) {
+        BOTC_ShopIntroClear(p);
+        return true;
+    }
     if (g_shopCloseBtn[p] != 0 && c == g_shopCloseBtn[p]) {
         BOTC_ShopClose(p);
         return true;
@@ -18366,8 +18422,240 @@ bool BOTC_ShopHasColor (int p) {
     return BankValueGetAsInt(bk, "shop", "color") == 1;
 }
 
+//==================================================================================================
+// 【入场播报】（用户 2026-12-17）：积分商店第二件商品，5000 积分一次性永久买断。
+//   bank 用 shop/intro=1（已购买）、shop/introTxt=<原文>（空串 = 已购买但不播）、shop/introV=1（版本）；
+//   缺 key 即未购买。文本是账号级，普通玩家与说书人共用同一套购买 / 配置入口。
+//   进图播报统一由系统拼行首「【入场】」，正文只来自本人存档并做二次校验。
+//==================================================================================================
+
+// 「入场播报」是否已购买（缺 key 即未购买）。
+bool BOTC_ShopHasIntro (int p) {
+    bank bk;
+    if (p < 1 || p > 13 || PlayerType(p) != 1) {
+        return false;
+    }
+    BOTC_BankEnsure(p);
+    bk = g_bank[p];
+    if (!BankKeyExists(bk, "shop", "intro")) {
+        return false;
+    }
+    return BankValueGetAsInt(bk, "shop", "intro") == 1;
+}
+
+// 已保存的入场播报原文（缺 key 返回空串；空串 = 已购买但停播）。
+string BOTC_ShopIntroText (int p) {
+    bank bk;
+    if (p < 1 || p > 13 || PlayerType(p) != 1) {
+        return "";
+    }
+    BOTC_BankEnsure(p);
+    bk = g_bank[p];
+    if (!BankKeyExists(bk, "shop", "introTxt")) {
+        return "";
+    }
+    return BankValueGetAsString(bk, "shop", "introTxt");
+}
+
+// 【入场播报 · 字符白名单】汉字（U+4E00..U+9FFF）、ASCII 字母数字、半角空格
+//   和常用中文标点；其余符号（含 < > 【】 @ 换行控制符）一律拒绝。
+bool BOTC_ShopIntroCharOk (string ch) {
+    if (StringLength(ch) == 1) {
+        if (ch == " ") {
+            return true;
+        }
+        if (StringFind("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789", ch, true) >= 0) {
+            return true;
+        }
+        return false;
+    }
+    if (ch == "，") { return true; }
+    if (ch == "。") { return true; }
+    if (ch == "！") { return true; }
+    if (ch == "？") { return true; }
+    if (ch == "、") { return true; }
+    if (ch == "；") { return true; }
+    if (ch == "：") { return true; }
+    if (ch == "…") { return true; }
+    if (ch == "—") { return true; }
+    if (ch == "～") { return true; }
+    if (ch == "·") { return true; }
+    if (ch == "（") { return true; }
+    if (ch == "）") { return true; }
+    if (ch == "《") { return true; }
+    if (ch == "》") { return true; }
+    if (StringLength(ch) == 3 && StringCompare(ch, "一", true) >= 0 && StringCompare(ch, "鿿", true) <= 0) {
+        return true;
+    }
+    return false;
+}
+
+// 【入场播报 · 文本校验】返回 0 = 通过 / 1 = 空 / 2 = 超过 20 字 / 3 = 含非法字符或禁用词 / 4 = 颜色标签格式错误。
+//   颜色标签只有同时拥有【彩色名称】才允许（AND 门）；未购买时先静默去掉颜色标签再校验长度与字符。
+int BOTC_ShopIntroCheck (int p, string s) {
+    bool canColor;
+    string v;
+    string ch;
+    int i;
+    int n;
+    int end;
+    int cnt;
+    int d;
+    canColor = BOTC_ShopHasColor(p);
+    if (!canColor) {
+        s = BOTC_ChatNoColor(s);
+    }
+    if (StringLength(s) <= 0) {
+        return 1;
+    }
+    if (canColor && !BOTC_ValidColorName(s)) {
+        return 4;
+    }
+    v = BOTC_ChatNoColor(s);
+    if (StringLength(v) <= 0) {
+        return 1;
+    }
+    n = StringLength(v);
+    i = 1;
+    cnt = 0;
+    while (i <= n) {
+        end = BOTC_TextUnitEnd(v, i, n);
+        if (end < i) {
+            end = i;
+        }
+        ch = StringSub(v, i, end);
+        if (!BOTC_ShopIntroCharOk(ch)) {
+            return 3;
+        }
+        cnt = cnt + 1;
+        i = end + 1;
+    }
+    if (cnt <= 0) {
+        return 1;
+    }
+    if (cnt > 20) {
+        return 2;
+    }
+    // 【防冒名】行首【入场】由系统写死；正文里禁止再出现系统前缀 / 占位符 / 说书人 / 分隔线。
+    if (StringFind(v, "【", false) >= 0 || StringFind(v, "】", false) >= 0) {
+        return 3;
+    }
+    if (StringFind(v, "@@", false) >= 0) {
+        return 3;
+    }
+    if (StringFind(v, "说书人", false) >= 0) {
+        return 3;
+    }
+    if (StringFind(v, "----", false) >= 0) {
+        return 3;
+    }
+    for (d = 0; d <= 9; d += 1) {
+        if (StringFind(v, "玩家" + IntToString(d), false) >= 0) {
+            return 3;
+        }
+    }
+    return 0;
+}
+
+// 【入场播报 · 可播正文】未购彩色名称静默去色；渲染前再校验一次，不合法返回空串（不播）。
+string BOTC_ShopIntroBody (int p, string s) {
+    if (!BOTC_ShopHasColor(p)) {
+        s = BOTC_ChatNoColor(s);
+    }
+    if (BOTC_ShopIntroCheck(p, s) != 0) {
+        return "";
+    }
+    return s;
+}
+
+// 商店面板里的状态 / 预览文本。
+string BOTC_ShopIntroStatus (int p) {
+    string s;
+    if (!BOTC_ShopHasIntro(p)) {
+        return "【入场播报】尚未购买：5000 积分一次性买断，购买后可填写文本。";
+    }
+    s = BOTC_ShopIntroText(p);
+    if (StringLength(s) <= 0) {
+        return "【入场播报】已购买；当前文本为空（进图不播报）。";
+    }
+    s = BOTC_ShopIntroBody(p, s);
+    if (StringLength(s) <= 0) {
+        return "【入场播报】已保存的文本当前不可用，请重新填写并保存。";
+    }
+    return "预览：【入场】" + s;
+}
+
+// 【入场播报 · 公聊】整行由系统拼「【入场】」前缀，正文只来自本人存档并通过二次校验；
+//   不走 BOTC_SysNormalize（否则前缀会被改写成分类标签），也不替换座位 / 说书人占位符。
+void BOTC_ShopIntroAnnounce (int p) {
+    string s;
+    s = BOTC_ShopIntroText(p);
+    if (StringLength(s) <= 0) {
+        return;
+    }
+    s = BOTC_ShopIntroBody(p, s);
+    if (StringLength(s) <= 0) {
+        return;
+    }
+    BOTC_PubLinePlain("【入场】" + s);
+}
+
+// 【入场播报 · 进图队列】每次进图只在 BOTC_Init 末尾（黑名单踢人之后）排一次；第二局不重播。
+void BOTC_ShopIntroQueueBuild () {
+    int p;
+    g_shopIntroQN = 0;
+    g_shopIntroQI = 0;
+    if (g_shopIntroQueued) {
+        return;
+    }
+    g_shopIntroQueued = true;
+    for (p = 1; p <= 13; p += 1) {
+        if (PlayerType(p) != 1) {
+            continue;
+        }
+        if (PlayerStatus(p) == 2) {
+            continue;
+        }
+        if (g_banKicked[p]) {
+            continue;
+        }
+        if (!BOTC_ShopHasIntro(p)) {
+            continue;
+        }
+        if (StringLength(BOTC_ShopIntroText(p)) <= 0) {
+            continue;
+        }
+        g_shopIntroQ[g_shopIntroQN] = p;
+        g_shopIntroQN = g_shopIntroQN + 1;
+    }
+}
+
+// 清日志 / 选板页关闭时剩余队列整体丢弃，不补播。
+void BOTC_ShopIntroQueueDrop () {
+    g_shopIntroQN = 0;
+    g_shopIntroQI = 0;
+}
+
+// 主 tick（0.5 秒）播一条：选板页已关闭（快速选板）时丢弃剩余队列。
+void BOTC_ShopIntroTick () {
+    int p;
+    if (g_shopIntroQI >= g_shopIntroQN) {
+        return;
+    }
+    if (!g_boardOpen) {
+        BOTC_ShopIntroQueueDrop();
+        return;
+    }
+    p = g_shopIntroQ[g_shopIntroQI];
+    g_shopIntroQI = g_shopIntroQI + 1;
+    if (PlayerType(p) != 1 || PlayerStatus(p) == 2) {
+        return;
+    }
+    BOTC_ShopIntroAnnounce(p);
+}
+
 void BOTC_BuildShop (int p) {
-    DialogCreate(560, 296, c_anchorCenter, 0, 0, false);
+    DialogCreate(560, 520, c_anchorCenter, 0, 0, false);
     g_shopDlg[p] = DialogLastCreated();
     DialogSetVisible(g_shopDlg[p], PlayerGroupAll(), false);
     DialogSetImageVisible(g_shopDlg[p], true);
@@ -18375,11 +18663,19 @@ void BOTC_BuildShop (int p) {
     libNtve_gf_SetDialogItemStyle(g_shopTitle[p], "ModLeftSize20", PlayerGroupAll());
     libNtve_gf_SetDialogItemAcceptMouse(g_shopTitle[p], false, PlayerGroupAll());
     // 可用积分显示开局快照值（与玩家配置面板一致），实际结算以 bank 最新值为准。
-    g_shopPtLbl[p] = BOTC_NewLabel(g_shopDlg[p], 520, 30, 20, 50, StringToText(""));
+    g_shopPtLbl[p] = BOTC_NewLabel(g_shopDlg[p], 520, 30, 20, 46, StringToText(""));
     libNtve_gf_SetDialogItemAcceptMouse(g_shopPtLbl[p], false, PlayerGroupAll());
-    BOTC_NewLabel(g_shopDlg[p], 520, 56, 20, 92, StringToText("【彩色名称】1000 积分：购买一次后永久生效，自由取名阶段即可手写 <c val=\"RRGGBB\">文字</c> 颜色代码起名。"));
-    g_shopColorBuy[p] = BOTC_NewButton(g_shopDlg[p], 300, 44, 130, 170, "购买（1000 积分）");
-    g_shopCloseBtn[p] = BOTC_NewButton(g_shopDlg[p], 220, 40, 170, 232, "关闭");
+    BOTC_NewLabel(g_shopDlg[p], 520, 48, 20, 80, StringToText("【彩色名称】1000 积分：购买一次后永久生效，自由取名阶段即可手写 <c val=\"RRGGBB\">文字</c> 颜色代码起名。"));
+    g_shopColorBuy[p] = BOTC_NewButton(g_shopDlg[p], 300, 40, 130, 132, "购买（1000 积分）");
+    // 【入场播报】（用户 2026-12-17）：与【彩色名称】并列的第二件商品。
+    BOTC_NewLabel(g_shopDlg[p], 520, 60, 20, 182, StringToText("【入场播报】5000 积分：购买一次后永久生效。最多 20 字（颜色标签不计入），保存后下一局进图以「【入场】+ 文本」播报一次；未购【彩色名称】时颜色标签会被自动去掉。"));
+    g_shopIntroBuy[p] = BOTC_NewButton(g_shopDlg[p], 300, 40, 130, 246, "购买（5000 积分）");
+    g_shopIntroEdit[p] = BOTC_NewEdit(g_shopDlg[p], 380, 44, 20, 292);
+    g_shopIntroSave[p] = BOTC_NewButton(g_shopDlg[p], 150, 40, 20, 342, "保存");
+    g_shopIntroPreview[p] = BOTC_NewButton(g_shopDlg[p], 150, 40, 180, 342, "预览");
+    g_shopIntroClear[p] = BOTC_NewButton(g_shopDlg[p], 150, 40, 340, 342, "清空");
+    g_shopIntroLbl[p] = BOTC_NewLabel(g_shopDlg[p], 520, 60, 20, 390, StringToText(""));
+    g_shopCloseBtn[p] = BOTC_NewButton(g_shopDlg[p], 220, 40, 170, 462, "关闭");
     DialogSetVisible(g_shopDlg[p], PlayerGroupSingle(p), false);
 }
 
@@ -18402,6 +18698,18 @@ void BOTC_ShopRender (int p) {
         btn = "购买（1000 积分）";
     }
     libNtve_gf_SetDialogItemText(g_shopColorBuy[p], StringToText(btn), PlayerGroupSingle(p));
+    // 【入场播报】商品按钮 + 状态 / 预览
+    if (BOTC_ShopHasIntro(p)) {
+        btn = "已购买";
+    }
+    else if (g_statSnapPt[p] < 5000) {
+        btn = "积分不足（需 5000）";
+    }
+    else {
+        btn = "购买（5000 积分）";
+    }
+    libNtve_gf_SetDialogItemText(g_shopIntroBuy[p], StringToText(btn), PlayerGroupSingle(p));
+    libNtve_gf_SetDialogItemText(g_shopIntroLbl[p], StringToText(BOTC_ShopIntroStatus(p)), PlayerGroupSingle(p));
 }
 
 void BOTC_ShopOpen (int p) {
@@ -18409,6 +18717,8 @@ void BOTC_ShopOpen (int p) {
         return;
     }
     g_shopOn[p] = 1;
+    // 打开时把已保存的入场播报文本填回输入框（编辑框回显必须写 EditText 属性）。
+    libNtve_gf_SetDialogItemEditorValue(g_shopIntroEdit[p], BOTC_ShopIntroText(p), PlayerGroupSingle(p));
     BOTC_ShopRender(p);
     DialogSetVisible(g_shopDlg[p], PlayerGroupSingle(p), true);
 }
@@ -18419,6 +18729,7 @@ void BOTC_ShopClose (int p) {
     }
     g_shopOn[p] = 0;
     g_shopPtWarned[p] = false;       // 下次再打开商店时，积分不足提示可重新触发一次
+    g_shopPtWarnedI[p] = false;
     DialogSetVisible(g_shopDlg[p], PlayerGroupAll(), false);
 }
 
@@ -18473,6 +18784,159 @@ void BOTC_ShopBuyColor (int p) {
     // 快照同步扣减，面板立刻显示新积分，不用等下一局重进。
     g_statSnapPt[p] = g_statSnapPt[p] - 1000;
     BOTC_Notice(p, "购买成功：已获得【彩色名称】，自由取名阶段可使用颜色代码起名。");
+    BOTC_ShopRender(p);
+}
+
+// 【购买【入场播报】】：5000 积分一次性买断；成功后写 shop/intro=1、introTxt=""、introV=1 并落盘。
+//   普通玩家与说书人同一套入口、同一价格、同一权益；购买后文本为空，需要再保存文本才会播报。
+void BOTC_ShopBuyIntro (int p) {
+    bank bk;
+    int pt;
+    if (p < 1 || p > 13 || PlayerType(p) != 1) {
+        return;
+    }
+    if (PlayerStatus(p) == 2) {
+        return;
+    }
+    if (BOTC_ShopHasIntro(p)) {
+        BOTC_Notice(p, "你已经购买过【入场播报】，无需重复购买。");
+        return;
+    }
+    BOTC_BankEnsure(p);
+    bk = g_bank[p];
+    pt = BOTC_StatsPointGet(bk);
+    if (pt < 5000) {
+        // 与【彩色名称】相同的阶段分流：剧本以外公聊去重，剧本内只写本人私聊框。
+        if (BOTC_PmOff()) {
+            if (g_shopPtWarnedI[p]) {
+                return;
+            }
+            g_shopPtWarnedI[p] = true;
+            BOTC_PubAnnounce("<c val=\"FFD700\">【积分商店】</c>" + "积分不足 5000，无法购买【入场播报】。");
+        }
+        else {
+            BOTC_PmStoreRaw(p, BOTC_SysNormalize(2, "积分不足 5000，无法购买【入场播报】。"));
+        }
+        return;
+    }
+    BOTC_StatsPointAdd(bk, -5000);
+    BankValueSetFromInt(bk, "shop", "intro", 1);
+    BankValueSetFromString(bk, "shop", "introTxt", "");
+    BankValueSetFromInt(bk, "shop", "introV", 1);
+    BankSave(bk);
+    // 快照同步扣减，面板立刻显示新积分，不用等下一局重进。
+    g_statSnapPt[p] = g_statSnapPt[p] - 5000;
+    BOTC_Notice(p, "购买成功：已获得【入场播报】，可在下方输入最多 20 字的文本并保存，下一局进图播报。");
+    BOTC_ShopRender(p);
+}
+
+// 【保存入场播报】：空文本拒绝（停播请用【清空】）；校验通过后写 shop/introTxt 并落盘，下一局生效。
+void BOTC_ShopIntroSave (int p) {
+    bank bk;
+    string s;
+    int code;
+    if (p < 1 || p > 13 || PlayerType(p) != 1) {
+        return;
+    }
+    if (PlayerStatus(p) == 2) {
+        return;
+    }
+    if (!BOTC_ShopHasIntro(p)) {
+        BOTC_Notice(p, "请先在【积分商店】购买【入场播报】，再保存文本。");
+        return;
+    }
+    s = libNtve_gf_DialogItemEditValue(g_shopIntroEdit[p], p);
+    if (StringLength(s) <= 0) {
+        BOTC_Notice(p, "入场播报不能为空；如需停止播报请点【清空】。");
+        return;
+    }
+    code = BOTC_ShopIntroCheck(p, s);
+    if (code == 1) {
+        BOTC_Notice(p, "入场播报不能为空；如需停止播报请点【清空】。");
+        return;
+    }
+    if (code == 2) {
+        BOTC_Notice(p, "入场播报最多 20 个字（颜色标签不计入）。");
+        return;
+    }
+    if (code == 4) {
+        BOTC_Notice(p, "颜色代码格式不正确：只允许 <c val=\"RRGGBB\">文字</c>。");
+        return;
+    }
+    if (code == 3) {
+        BOTC_Notice(p, "入场播报含有不允许的字符：只能使用汉字、字母、数字、半角空格和常用中文标点，且不能包含【】、@@、玩家N、说书人、连续 ----。");
+        return;
+    }
+    if (!BOTC_ShopHasColor(p)) {
+        s = BOTC_ChatNoColor(s);
+    }
+    BOTC_BankEnsure(p);
+    bk = g_bank[p];
+    BankValueSetFromString(bk, "shop", "introTxt", s);
+    BankValueSetFromInt(bk, "shop", "introV", 1);
+    BankSave(bk);
+    BOTC_Notice(p, "入场播报已保存，下一局进图时播报。");
+    BOTC_ShopRender(p);
+}
+
+// 【预览入场播报】：只刷新面板预览行，不落盘；不合法时直接说明原因。
+void BOTC_ShopIntroPreview (int p) {
+    string s;
+    int code;
+    if (p < 1 || p > 13) {
+        return;
+    }
+    if (!BOTC_ShopHasIntro(p)) {
+        BOTC_Notice(p, "请先在【积分商店】购买【入场播报】，再预览文本。");
+        return;
+    }
+    s = libNtve_gf_DialogItemEditValue(g_shopIntroEdit[p], p);
+    if (StringLength(s) <= 0) {
+        BOTC_Notice(p, "预览前请先输入入场播报文本。");
+        return;
+    }
+    code = BOTC_ShopIntroCheck(p, s);
+    if (code != 0) {
+        if (code == 2) {
+            libNtve_gf_SetDialogItemText(g_shopIntroLbl[p], StringToText("预览不可用：最多 20 个字（颜色标签不计入）。"), PlayerGroupSingle(p));
+        }
+        else if (code == 4) {
+            libNtve_gf_SetDialogItemText(g_shopIntroLbl[p], StringToText("预览不可用：颜色代码只允许 <c val=\"RRGGBB\">文字</c>。"), PlayerGroupSingle(p));
+        }
+        else if (code == 1) {
+            libNtve_gf_SetDialogItemText(g_shopIntroLbl[p], StringToText("预览不可用：文本为空。"), PlayerGroupSingle(p));
+        }
+        else {
+            libNtve_gf_SetDialogItemText(g_shopIntroLbl[p], StringToText("预览不可用：含有不允许的字符或禁用词。"), PlayerGroupSingle(p));
+        }
+        return;
+    }
+    if (!BOTC_ShopHasColor(p)) {
+        s = BOTC_ChatNoColor(s);
+    }
+    libNtve_gf_SetDialogItemText(g_shopIntroLbl[p], StringToText("预览：【入场】" + s), PlayerGroupSingle(p));
+}
+
+// 【清空入场播报】：保留已购买状态，把 introTxt 写成空串（= 不播报）。
+void BOTC_ShopIntroClear (int p) {
+    bank bk;
+    if (p < 1 || p > 13 || PlayerType(p) != 1) {
+        return;
+    }
+    if (PlayerStatus(p) == 2) {
+        return;
+    }
+    if (!BOTC_ShopHasIntro(p)) {
+        BOTC_Notice(p, "请先在【积分商店】购买【入场播报】。");
+        return;
+    }
+    BOTC_BankEnsure(p);
+    bk = g_bank[p];
+    BankValueSetFromString(bk, "shop", "introTxt", "");
+    BankValueSetFromInt(bk, "shop", "introV", 1);
+    BankSave(bk);
+    libNtve_gf_SetDialogItemEditorValue(g_shopIntroEdit[p], "", PlayerGroupSingle(p));
+    BOTC_Notice(p, "已清空入场播报：已购买状态保留，下一局进图不再播报。");
     BOTC_ShopRender(p);
 }
 
@@ -22362,6 +22826,8 @@ void BOTC_GameStartGo () {
 void BOTC_ClearAllLogs () {
     int p;
     int i;
+    // 【入场播报】清日志意味着快速选板 / 换板 / 重开，剩余队列不补播。
+    BOTC_ShopIntroQueueDrop();
     for (i = 0; i < 10000; i += 1) {
         g_pubLog[i] = "";
         g_pubWho[i] = 0;
@@ -22471,6 +22937,7 @@ void BOTC_ResetGameVars () {
         // 【积分商店】（用户 2026-12-11）：新一局同样收起；购买记录存在 bank，跨局保留。
         g_shopOn[i] = 0;
         g_shopPtWarned[i] = false;
+        g_shopPtWarnedI[i] = false;
         if (g_shopDlg[i] != 0) {
             DialogSetVisible(g_shopDlg[i], PlayerGroupAll(), false);
         }
@@ -86963,6 +87430,7 @@ void BOTC_HideAllUI () {
         }
         g_shopOn[p] = 0;
         g_shopPtWarned[p] = false;
+        g_shopPtWarnedI[p] = false;
         // 【游戏配置】（用户 2026-11-17）：所有玩家的入口先全收，选板页由 BOTC_CfgBtnRender 统一放出
         if (g_cfgBtnDlg[p] != 0) {
             DialogSetVisible(g_cfgBtnDlg[p], PlayerGroupAll(), false);
@@ -117064,6 +117532,8 @@ bool BOTC_Tick_Func (bool testConds, bool runActions) {
     BOTC_RevTick();
     // 【镜像双子】真值阵营可能由身份、革命者或全局效果改变；这里幂等检查旧配对是否仍相反。
     BOTC_TwinAlignSync();
+    // 【入场播报】进图队列每 0.5 秒播一条；选板页关闭或清日志后剩余队列丢弃。
+    BOTC_ShopIntroTick();
     nomUiRefresh = false;
     // 【界面兜底】（用户 2026-11-20）：选板页 / 取名页以外，任何一名真人的功能按钮栏
     //   都应该看得见。若不可见，说明某条「隐藏 → 恢复」被错误中断了（初始化或某次切界面
@@ -117710,6 +118180,9 @@ void BOTC_Init () {
         g_nomTargeted[p] = false;
         g_nomFromOf[p] = 0;
         g_vote[p] = 0;
+        // 【入场播报 · 积分不足提示去重】每张图重新计数；黑名单踢人标记由 BOTC_BanCheck 置位。
+        g_shopPtWarnedI[p] = false;
+        g_banKicked[p] = false;
     }
     for (i = 0; i < 196; i += 1) {
         g_member[i] = false;
@@ -117992,6 +118465,10 @@ void BOTC_Init () {
     g_banHandleN = 1;
     g_banHandle[0] = "5-S2-1-12392932";
     BOTC_BanCheck();
+
+    // 【入场播报 · 进图队列】（用户 2026-12-17）：必须放在 BOTC_BanCheck() 返回之后，
+    //   晚于选板阶段的全员场次播报和黑名单踢人；本图只排一次，第二局不重播。
+    BOTC_ShopIntroQueueBuild();
 }
 
 // 黑名单检查：遍历真人座位 2..13，命中句柄子串就公屏播报并踢出。
@@ -118028,6 +118505,7 @@ void BOTC_BanCheck () {
             continue;
         }
         UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, StringToText("【黑名单】") + PlayerName(p) + StringToText(" 已被移出游戏。"));
+        g_banKicked[p] = true;         // 【入场播报】被踢座位不进播报队列
         KickFromGame(PlayerGroupSingle(p));
     }
 }
