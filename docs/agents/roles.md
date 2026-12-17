@@ -78,6 +78,12 @@
 
 ## 6. 新角色接入清单
 
+- 只接文字、不接功能的角色（现有 `179` 公主、`180` 亡魂、`181` 暴乱）只写
+  `g_roleName` / `g_roleTeam` / `g_roleAlign`、`g_tipAbility` 与详情页 `g_tipRoleAt` / `g_tipRoleN`：
+  不写 `g_roleTag` / `g_roleTargets` / `g_roleAct`，不登记板子、随机配板、全员追忆、夜序与 token；
+  规格里 `timing` / `action` 只是占位值，能力效果用 `custom` +「待实现」注明，验收项只核对元数据与原文。
+  扩容时注意 `g_tipAbility` / `g_tipAbilityC` / `g_tipAbilityCDone` 与 `g_tipP1At` … `g_tipAdvN`
+  必须同长（当前 `182`，覆盖 `0..181`），否则详情页取值越界。
 - 先确定索引、名称、阵营、阵营倾向、认知颜色、目标类型、行动类型、夜序和首夜规则。
 - 接入 `g_roleName`、`g_roleTeam`、`g_roleAlign`、`g_roleTag`。
 - 新镇民同步登记 `g_roleInfoClass` 信息/能力分类：1 一次性信息 / 2 持续信息 /

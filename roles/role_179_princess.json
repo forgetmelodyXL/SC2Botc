@@ -1,0 +1,81 @@
+{
+  "schema_version": 2,
+  "index": 179,
+  "name": "公主",
+  "name_en": "Princess",
+  "team": "townsfolk",
+  "alignment": "good",
+  "text": "在你的首个白天，如果你提名并处决了一名玩家，当晚恶魔不会造成死亡。",
+  "lore": "公主决定谁是第一个死亡的玩家。她在自己的首个白天提名并处决了一名玩家后，当晚恶魔照常选择目标，但不会造成死亡；被处决的玩家不要求真的死亡，流放旅行者也不触发。本轮只接入角色元数据与文字，提名 / 处决判定、当晚拦截与「没有死亡」标记均待实现。",
+  "timing": "day",
+  "frequency": "once_per_game",
+  "action": "passive",
+  "target_count": 0,
+  "target": {
+    "kind": "none",
+    "count": 0,
+    "living": false,
+    "allow_self": false,
+    "allow_repeat": false
+  },
+  "script": [],
+  "collection": null,
+  "ability_categories": [
+    "提名",
+    "处决",
+    "回溯型能力",
+    "免死",
+    "进场能力"
+  ],
+  "artwork": {
+    "source": "钟楼百科「公主」页面（2026-12-17 取原文）；本轮未入库图标：身份图 botc_role179.dds、夜序图 botc_night179.dds 与源图 assets/source/role_179_princess.png 都尚未提供，相关控件在补齐前只显示空白或纯文字。",
+    "source_url": "https://clocktower-wiki.gstonegames.com/index.php?title=%E5%85%AC%E4%B8%BB",
+    "role_icon": "botc_role179.dds",
+    "night_icon": "botc_night179.dds",
+    "token_icons": []
+  },
+  "night_order": null,
+  "tokens": [],
+  "jinxes": [],
+  "effects": [
+    {
+      "kind": "custom",
+      "id": "princess_first_day_nomination_execution_blocks_demon_kill",
+      "notes": "待实现（占位）：首个白天由公主发起提名且该玩家死于处决时，当晚恶魔的目标照常选择但不产生死亡；被处决者因洗脑师 / 贞洁者等原因被处决同样满足条件，不要求被处决者真的死亡，流放旅行者不触发。需要新增「没有死亡」标记（放置于恶魔角色标记旁，黎明宣布死亡后或公主死亡 / 离场时移除）与当晚恶魔击杀拦截，本轮均未接入。"
+    },
+    {
+      "kind": "custom",
+      "id": "princess_timing_placeholder",
+      "notes": "占位说明：timing 记为 day、action 记为 passive 仅用于规格完整性，本轮不写 g_roleAct / g_roleTargets / g_roleTag，也不进入夜序、板池与随机配板；实现时再按实际结算入口改写。"
+    }
+  ],
+  "randomness": {
+    "declared": false,
+    "notes": "不使用随机数；能力只读取首个白天的提名 / 处决事实。"
+  },
+  "detail_page": true,
+  "implementation": {
+    "required_functions": [],
+    "required_symbols": [
+      "g_roleName[179]",
+      "g_roleTeam[179]",
+      "g_roleAlign[179]",
+      "g_tipAbility[179]",
+      "g_tipRoleAt[179]",
+      "g_tipRoleN[179]"
+    ],
+    "state_fields": [],
+    "reset_points": [],
+    "integration_notes": [
+      "本轮只接入名称、阵营、阵营倾向、能力总表文本与详情页文本：角色详情使用 g_tipLine[21228..21256]，g_tipRoleAt[179] = 21228、g_tipRoleN[179] = 29。",
+      "角色索引数组（g_roleName 等）表长为 1001，179 不需要扩容；g_tipAbility / g_tipAbilityC / g_tipAbilityCDone 与 g_tip* 详情页数组已从 179 扩到 182，覆盖 0..181。",
+      "不登记 g_roleTag / g_roleTargets / g_roleAct，不写入 g_boardRole、Rs 随机配板、全员追忆、g_noAllFirst / g_noAllOther 与 token 表；本板没有该角色时不会出现在任何角色面板。",
+      "身份图 botc_role179.dds 与夜序图 botc_night179.dds 未入库，BOTC_IconName / BOTC_NightIconName 会拼出不存在的文件名，补齐前图标为空白。"
+    ]
+  },
+  "tests": [
+    "元数据占位：g_roleName[179] = 公主、g_roleTeam[179] = 0、g_roleAlign[179] = 0，g_tipAbility[179] 与详情页 21228..21256 文本与钟楼百科原文一致。",
+    "本轮不接入：脚本中没有 g_roleTag[179] / g_roleTargets[179] / g_roleAct[179]，179 不在任何 g_boardRole 板子、Rs 随机配板候选、全员追忆、夜序表与 token 表中。",
+    "待实现清单（非验收项）：「没有死亡」标记、首个白天提名处决记账、当晚恶魔击杀拦截与玩家侧提示均未实现，需要后续单独提交。"
+  ]
+}

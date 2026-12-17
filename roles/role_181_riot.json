@@ -1,0 +1,85 @@
+{
+  "schema_version": 2,
+  "index": 181,
+  "name": "暴乱",
+  "name_en": "Riot",
+  "team": "demon",
+  "alignment": "evil",
+  "text": "在第三个白天，所有爪牙会变成暴乱，当天被提名的玩家会立即死亡且必须再次提名一名存活的玩家。",
+  "lore": "暴乱在恐慌中逐一杀死所有人：第三个白天所有爪牙变成暴乱，每名被提名的玩家立即死亡，并且必须在 3 秒倒数内再次提名一名存活的玩家，直到所有暴乱死亡或只剩两名玩家存活。本轮只接入角色元数据与文字，第三条白天流程、爪牙变身与「第一天 / 第二天 / 第三天」标记均待实现。",
+  "timing": "day",
+  "frequency": "once_per_game",
+  "action": "passive",
+  "target_count": 0,
+  "target": {
+    "kind": "none",
+    "count": 0,
+    "living": false,
+    "allow_self": false,
+    "allow_repeat": false
+  },
+  "script": [],
+  "collection": null,
+  "ability_categories": [
+    "提名",
+    "额外死亡",
+    "角色变化"
+  ],
+  "artwork": {
+    "source": "钟楼百科「暴乱」页面（2026-12-17 取原文）；本轮未入库图标：身份图 botc_role181.dds、夜序图 botc_night181.dds 与源图 assets/source/role_181_riot.png 都尚未提供，相关控件在补齐前只显示空白或纯文字。",
+    "source_url": "https://clocktower-wiki.gstonegames.com/index.php?title=%E6%9A%B4%E4%B9%B1",
+    "role_icon": "botc_role181.dds",
+    "night_icon": "botc_night181.dds",
+    "token_icons": []
+  },
+  "night_order": null,
+  "tokens": [],
+  "jinxes": [],
+  "effects": [
+    {
+      "kind": "custom",
+      "id": "riot_third_day_minions_become_riot_and_chain_nominations",
+      "notes": "待实现（占位）：第三个夜晚唤醒每个爪牙，告知其变成暴乱，并把爪牙角色标记替换为暴乱角色标记；第三个白天每名被提名的玩家立即死亡（弄臣、茶艺师等免死者仍需继续提名），必须在公开的 3 秒倒数内再次提名一名存活玩家，否则由说书人代替提名，直到所有暴乱死亡或只剩两名玩家存活。若所有暴乱死亡则善良阵营获胜；最后一名暴乱死亡且只剩两名存活时他不能提名，善良阵营获胜。第三个白天无人提名时由说书人发起第一次提名，流放旅行者不触发这套连锁。本轮未接入任何一条。"
+    },
+    {
+      "kind": "custom",
+      "id": "riot_day_counter_tokens",
+      "notes": "待实现（占位）：第一个 / 第二个 / 第三个白天进入黎明时把对应天数的标记放在魔典中央，下一次黎明替换，暴乱死亡或离场时移除；本轮没有新增 token 槽位，也没有写 g_tokName / g_tokRole。"
+    },
+    {
+      "kind": "custom",
+      "id": "riot_timing_placeholder",
+      "notes": "占位说明：timing 记为 day、action 记为 passive 仅用于规格完整性，本轮不写 g_roleAct / g_roleTargets / g_roleTag，也不进入夜序、板池与随机配板；实现时再按实际结算入口改写。"
+    }
+  ],
+  "randomness": {
+    "declared": false,
+    "notes": "不使用随机数；提名链与倒计时由说书人和玩家操作决定。"
+  },
+  "detail_page": true,
+  "implementation": {
+    "required_functions": [],
+    "required_symbols": [
+      "g_roleName[181]",
+      "g_roleTeam[181]",
+      "g_roleAlign[181]",
+      "g_tipAbility[181]",
+      "g_tipRoleAt[181]",
+      "g_tipRoleN[181]"
+    ],
+    "state_fields": [],
+    "reset_points": [],
+    "integration_notes": [
+      "本轮只接入名称、阵营、阵营倾向、能力总表文本与详情页文本：角色详情使用 g_tipLine[21286..21334]，g_tipRoleAt[181] = 21286、g_tipRoleN[181] = 49。",
+      "角色索引数组（g_roleName 等）表长为 1001，181 不需要扩容；g_tipAbility / g_tipAbilityC / g_tipAbilityCDone 与 g_tip* 详情页数组已从 179 扩到 182，覆盖 0..181。",
+      "不登记 g_roleTag / g_roleTargets / g_roleAct，不写入 g_boardRole、Rs 随机配板、全员追忆、g_noAllFirst / g_noAllOther 与 token 表；本板没有该角色时不会出现在任何角色面板。",
+      "相克规则（驱魔人、农夫、守鸦人、贤者、祖母、旅店老板、镇长、僧侣、士兵、国王、报丧女妖、无神论者，以及华灯系列的戏子、打更人、和尚、戏子（改）、狸猫、巡察）只写进详情页文本，未接入 g_jinxText；特殊胜利口径也未接入胜利层。",
+      "身份图 botc_role181.dds 与夜序图 botc_night181.dds 未入库，BOTC_IconName / BOTC_NightIconName 会拼出不存在的文件名，补齐前图标为空白。"
+    ]
+  },
+  "tests": [
+    "元数据占位：g_roleName[181] = 暴乱、g_roleTeam[181] = 3、g_roleAlign[181] = 1，g_tipAbility[181] 与详情页 21286..21334 文本与钟楼百科原文一致。",
+    "本轮不接入：脚本中没有 g_roleTag[181] / g_roleTargets[181] / g_roleAct[181]，181 不在任何 g_boardRole 板子、Rs 随机配板候选、全员追忆、夜序表与 token 表中。",
+    "待实现清单（非验收项）：第三个夜晚爪牙变身、第三天提名连锁死亡与 3 秒倒数、无人提名时说书人代提名、暴乱全灭即善良获胜、天数提示标记均未实现，需要后续单独提交。"
+  ]
+}

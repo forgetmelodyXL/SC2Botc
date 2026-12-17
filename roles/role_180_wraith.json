@@ -1,0 +1,78 @@
+{
+  "schema_version": 2,
+  "index": 180,
+  "name": "亡魂",
+  "name_en": "Wraith",
+  "team": "minion",
+  "alignment": "evil",
+  "text": "你可以在夜晚睁眼。当其他邪恶玩家被唤醒时，你也会被唤醒。",
+  "lore": "亡魂在夜里睁着眼，和其他邪恶玩家一起被唤醒，从而看到并分享夜晚发生的事情；它可以公开睁眼，也可以偷看。死亡的亡魂不能在夜晚睁眼，中毒或醉酒时由说书人私下告知当晚不能睁眼。本轮只接入角色元数据与文字，睁眼 / 同醒流程与相克均待实现。",
+  "timing": "passive",
+  "frequency": "always",
+  "action": "passive",
+  "target_count": 0,
+  "target": {
+    "kind": "none",
+    "count": 0,
+    "living": false,
+    "allow_self": false,
+    "allow_repeat": false
+  },
+  "script": [],
+  "collection": null,
+  "ability_categories": [
+    "暴露角色"
+  ],
+  "artwork": {
+    "source": "钟楼百科「亡魂」页面（2026-12-17 取原文）；本轮未入库图标：身份图 botc_role180.dds、夜序图 botc_night180.dds 与源图 assets/source/role_180_wraith.png 都尚未提供，相关控件在补齐前只显示空白或纯文字。",
+    "source_url": "https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BA%A1%E9%AD%82",
+    "role_icon": "botc_role180.dds",
+    "night_icon": "botc_night180.dds",
+    "token_icons": []
+  },
+  "night_order": null,
+  "tokens": [],
+  "jinxes": [],
+  "effects": [
+    {
+      "kind": "custom",
+      "id": "wraith_eyes_open_with_evil_wakes",
+      "notes": "待实现（占位）：每当说书人要在夜里唤醒一名邪恶玩家时，先唤醒亡魂，并在这名邪恶玩家重新入睡时让亡魂一起入睡；亡魂可在夜晚任意时刻自行睁眼、时长自理，可以选择公开睁眼或偷看。死亡后不能睁眼；中毒或醉酒时由说书人私下告知当晚不能睁眼，且不随其他邪恶玩家一起被唤醒。本轮未接入任何唤醒 / 同醒逻辑。"
+    },
+    {
+      "kind": "custom",
+      "id": "wraith_timing_placeholder",
+      "notes": "占位说明：timing 记为 passive、action 记为 passive 仅用于规格完整性，本轮不写 g_roleAct / g_roleTargets / g_roleTag，也不进入夜序、板池与随机配板；实现时按唤醒流程的挂接点再改写。"
+    }
+  ],
+  "randomness": {
+    "declared": false,
+    "notes": "不使用随机数；是否睁眼完全由玩家与说书人决定。"
+  },
+  "detail_page": true,
+  "implementation": {
+    "required_functions": [],
+    "required_symbols": [
+      "g_roleName[180]",
+      "g_roleTeam[180]",
+      "g_roleAlign[180]",
+      "g_tipAbility[180]",
+      "g_tipRoleAt[180]",
+      "g_tipRoleN[180]"
+    ],
+    "state_fields": [],
+    "reset_points": [],
+    "integration_notes": [
+      "本轮只接入名称、阵营、阵营倾向、能力总表文本与详情页文本：角色详情使用 g_tipLine[21257..21285]，g_tipRoleAt[180] = 21257、g_tipRoleN[180] = 29。",
+      "角色索引数组（g_roleName 等）表长为 1001，180 不需要扩容；g_tipAbility / g_tipAbilityC / g_tipAbilityCDone 与 g_tip* 详情页数组已从 179 扩到 182，覆盖 0..181。",
+      "不登记 g_roleTag / g_roleTargets / g_roleAct，不写入 g_boardRole、Rs 随机配板、全员追忆、g_noAllFirst / g_noAllOther 与 token 表；本板没有该角色时不会出现在任何角色面板。",
+      "钟楼百科该页面缺「角色类型」行，阵营按 wiki 角色名单归入爪牙（g_roleTeam = 2、g_roleAlign = 1）；详情页文本已注明这一口径。相克规则（魔术师 / 炼金术士 / 瘟疫医生 / 戏子 / 姑获鸟）只写进详情页文本，未接入 g_jinxText。",
+      "身份图 botc_role180.dds 与夜序图 botc_night180.dds 未入库，BOTC_IconName / BOTC_NightIconName 会拼出不存在的文件名，补齐前图标为空白。"
+    ]
+  },
+  "tests": [
+    "元数据占位：g_roleName[180] = 亡魂、g_roleTeam[180] = 2、g_roleAlign[180] = 1，g_tipAbility[180] 与详情页 21257..21285 文本与钟楼百科原文一致。",
+    "本轮不接入：脚本中没有 g_roleTag[180] / g_roleTargets[180] / g_roleAct[180]，180 不在任何 g_boardRole 板子、Rs 随机配板候选、全员追忆、夜序表与 token 表中。",
+    "待实现清单（非验收项）：与邪恶玩家同步唤醒、死亡 / 中毒 / 醉酒时禁止睁眼、相克规则的三条替代结算均未实现，需要后续单独提交。"
+  ]
+}

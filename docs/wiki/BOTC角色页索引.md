@@ -1,8 +1,8 @@
 # BOTC 角色页索引
 
-口径：中文名、英文名、阵营与所属剧本/合集沿用 wiki「角色信息」栏原文；「角色能力类别」取 wiki「角色能力类型」；「脚本索引」「规格」两列是本仓库的实际状态（2026-12-15 核对）。
+口径：中文名、英文名、阵营与所属剧本/合集沿用 wiki「角色信息」栏原文；「角色能力类别」取 wiki「角色能力类型」；「脚本索引」「规格」两列是本仓库的实际状态（2026-12-17 核对）。
 
-本批 234 个 wiki 角色。其中 173 个已有脚本编号，61 个尚未接入。
+本批 234 个 wiki 角色。其中 176 个已有脚本编号，58 个尚未接入。
 
 ## 列说明
 
@@ -15,10 +15,10 @@
 
 ## 状态汇总
 
-- 脚本已定义索引：`179` 个（`0..178`，含 143–146 占位与 173/175 规则型奇遇）。
-- 已有角色规格：`175` 个。
-- wiki 已登记且已接入：`173` 个。
-- wiki 已登记但未接入：`61` 个。
+- 脚本已定义索引：`182` 个（`0..181`，含 143–146 占位与 173/175 规则型奇遇）。
+- 已有角色规格：`178` 个。
+- wiki 已登记且已接入：`176` 个。
+- wiki 已登记但未接入：`58` 个。
 
 ## 镇民（96）
 
@@ -70,7 +70,7 @@
 | 村夫 | Village Idiot | 镇民 | — | 105 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%9D%91%E5%A4%AB |
 | 工程师 | Engineer | 镇民 | — | 78 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%B7%A5%E7%A8%8B%E5%B8%88 |
 | 贵族 | Noble | 镇民 | — | 76 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%B4%B5%E6%97%8F |
-| 公主 | Princess | 镇民 | — | — | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%85%AC%E4%B8%BB |
+| 公主 | Princess | 镇民 | 提名、处决、回溯型能力、免死、进场能力 | 179 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%85%AC%E4%B8%BB |
 | 国王 | King | 镇民 | — | 104 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%9B%BD%E7%8E%8B |
 | 将军 | General | 镇民 | — | 96 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%B0%86%E5%86%9B |
 | 炼金术士 | Alchemist | 镇民 | — | 95 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%82%BC%E9%87%91%E6%9C%AF%E5%A3%AB |
@@ -180,7 +180,7 @@
 | 恐惧之灵 | Fearmonger | 爪牙 | — | 102 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%81%90%E6%83%A7%E4%B9%8B%E7%81%B5 |
 | 灵言师 | Mezepheles | 爪牙 | — | 85 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%81%B5%E8%A8%80%E5%B8%88 |
 | 提线木偶 | Marionette | 爪牙 | — | 93 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%8F%90%E7%BA%BF%E6%9C%A8%E5%81%B6 |
-| 亡魂 | Wraith | 爪牙 | — | — | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BA%A1%E9%AD%82 |
+| 亡魂 | Wraith | 爪牙 | 暴露角色 | 180 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BA%A1%E9%AD%82 |
 | 维齐尔 | Vizier | 爪牙 | — | 141 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%BB%B4%E9%BD%90%E5%B0%94 |
 | 巫师 | Wizard | 爪牙 | — | 98 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%B7%AB%E5%B8%88 |
 | 限 | Xaan | 爪牙 | — | 147 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%99%90 |
@@ -210,7 +210,7 @@
 | 诺-达鲺 | No Dashii | 恶魔 | — | 70 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%AF%BA-%E8%BE%BE%E9%B2%BA |
 | 涡流 | Vortox | 恶魔 | — | 71 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%B6%A1%E6%B5%81 |
 | 奥赫 | Ojo | 恶魔 | — | 134 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%A5%A5%E8%B5%AB |
-| 暴乱 | Riot | 恶魔 | — | — | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%9A%B4%E4%B9%B1 |
+| 暴乱 | Riot | 恶魔 | 提名、额外死亡、角色变化 | 181 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%9A%B4%E4%B9%B1 |
 | 堤丰之首 | Lord of Typhon | 恶魔 | — | 111 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%A0%A4%E4%B8%B0%E4%B9%8B%E9%A6%96 |
 | 哈迪寂亚 | Al-Hadikhia | 恶魔 | — | 87 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%93%88%E8%BF%AA%E5%AF%82%E4%BA%9A |
 | 军团 | Legion | 恶魔 | — | 94 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%86%9B%E5%9B%A2 |
@@ -365,7 +365,7 @@
 
 - 偃师：玩家自定义角色，biligame 页只有能力介绍，无英文名、剧本、角色类型；英文名与阵营以 `roles/role_171_yanshi.json` 为准（`name_en=null`、townsfolk）。
 - 169 归属：已按页面原文挂到「戏子（改）」；原版「戏子」（Actor，华灯初上）是否另立编号，待定。
-- 亡魂（Wraith）：页面没有「角色类型」行，目前按名单归入爪牙；脚本尚无该索引。
+- 亡魂（Wraith）：页面没有「角色类型」行，目前按名单归入爪牙；脚本已接入索引 `180`（只接元数据与文字，未实现功能）。
 - 罂粟种植者、杂技演员：wiki 标为镇民，与官方定位不符，建议核对。
 - Q宝（Qutler）：「所属剧本」原文为「按牛涌动」，页面错字，口径待定。
 - 私货商人（Bootlegger）与 173 邪恶茶会（bootlegger_evil_party）同源但角色不同，是否算同一编号待定。
