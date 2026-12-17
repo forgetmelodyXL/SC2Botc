@@ -38,6 +38,9 @@
 - 【侍女（24）× 活尸】侍女选中的目标身上带「活尸」token（赶尸人 126 的 148 / 画皮 155 的 192）时，不再把这名玩家算作「因自身能力被唤醒」：新增 `BOTC_LiveCorpseTokOn()` 判这两枚 token，新增 `BOTC_MaidWokeOne()` 在读取 `g_wokeTonight[q]` 之前先对活尸提前返回 0；`BOTC_TrueNumAns()` 的侍女分支改为两名目标都走该函数，数学家（50）/ 引路人（156）的相克补偿同样被活尸排除。无论当夜有没有实际唤醒过他（手动唤醒、自动轮到他、或根本没醒），侍女应得的数字都不含这名活尸。`find_guard_order_regression_errors()` 新增三条长期防回归规则，`tools/tests/test_regression_checks.py` 补 `MaidLiveCorpseRegressionTests`。
 - 【神谕者（53）× 活尸】神谕者的「死去的邪恶玩家数」把带活尸 token 的座位算作死人：`BOTC_SeatDead()` 对来源有效的活尸返回假，原口径会漏算；`BOTC_TrueNumAns()` 的神谕者分支补判 `BOTC_LiveCorpseTokOn(i)`，邪恶判定改用真实阵营 `BOTC_SeatAlign(i) == 1`（邪恶活尸计入、善良活尸不计入，原先只按角色队判会漏掉被转成邪恶的镇民 / 外来者）。没有活尸时口径不变。`find_guard_order_regression_errors()` 补一条长期防回归规则，`tools/tests/test_regression_checks.py` 补 `OracleLiveCorpseRegressionTests`。
 
+### 工具与文档
+- 【文档 · Q宝（Qutler）明确不制作】`docs/wiki/BOTC角色页索引.md` 在 Q宝条目的「规格」列、状态汇总和「待核对」清单加注：Q宝能力与已接入的「管家」（Butler，索引 13）相同，属重复条目，明确忽略制作、不纳入后续角色实现计划；未新增角色 ID、角色规格，也未改脚本。
+
 ## 2026-12-16
 
 ### 界面与操作

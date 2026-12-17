@@ -18,7 +18,7 @@
 - 脚本已定义索引：`179` 个（`0..178`，含 143–146 占位与 173/175 规则型奇遇）。
 - 已有角色规格：`175` 个。
 - wiki 已登记且已接入：`173` 个。
-- wiki 已登记但未接入：`61` 个。
+- wiki 已登记但未接入：`61` 个；其中 Q宝（Qutler）与已接入的「管家」（Butler，13）能力相同，属重复条目，明确不制作、不纳入后续角色实现计划。
 
 ## 镇民（96）
 
@@ -148,7 +148,7 @@
 | 异端分子 | Heretic | 外来者 | — | 101 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%BC%82%E7%AB%AF%E5%88%86%E5%AD%90 |
 | 隐士 | Hermit | 外来者 | 获得能力 | 174 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%9A%90%E5%A3%AB |
 | 政客 | Politician | 外来者 | — | 97 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%94%BF%E5%AE%A2 |
-| Q宝 | Qutler | 外来者 | — | — | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=Q%E5%AE%9D |
+| Q宝 | Qutler | 外来者 | — | — | —（管家，不制作） | — | https://clocktower-wiki.gstonegames.com/index.php?title=Q%E5%AE%9D |
 | 逆臣 | Turncoat | 外来者 | — | 119 | 有 | 华灯初上 | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%80%86%E8%87%A3 |
 | 煞星 | Mr. Misfortune | 外来者 | — | — | — | 华灯初上 | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%85%9E%E6%98%9F |
 | 使节 | Ambassador | 外来者 | — | 157 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BD%BF%E8%8A%82 |
@@ -367,5 +367,5 @@
 - 169 归属：已按页面原文挂到「戏子（改）」；原版「戏子」（Actor，华灯初上）是否另立编号，待定。
 - 亡魂（Wraith）：页面没有「角色类型」行，目前按名单归入爪牙；脚本尚无该索引。
 - 罂粟种植者、杂技演员：wiki 标为镇民，与官方定位不符，建议核对。
-- Q宝（Qutler）：「所属剧本」原文为「按牛涌动」，页面错字，口径待定。
+- Q宝（Qutler）：能力与已接入的「管家」（Butler，索引 13）相同，属重复条目；明确忽略制作，不纳入后续角色实现计划，不新增脚本索引与角色规格。「所属剧本」原文为「按牛涌动」，页面错字，口径待定。
 - 私货商人（Bootlegger）与 173 邪恶茶会（bootlegger_evil_party）同源但角色不同，是否算同一编号待定。
