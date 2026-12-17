@@ -28,7 +28,7 @@
 ## 2. 当前事实（会随开发变化）
 
 - 主脚本约 12.1 万行、7.7 MB；
-  2026-12-17 统计为 121,214 行、7,694,623 字节。需要精确值时重新统计。
+  2026-12-17 统计为 121,603 行、7,712,937 字节。需要精确值时重新统计。
 - 基础地图为 `base/BOTC.map`；
   当前包成员、依赖、UI 和资源以 `inspect` 的实际结果为准。
 - 角色初始化已定义到 `178`（革命者）；各系统边界不同。
@@ -47,6 +47,11 @@
   入口和分页仍以实际映射为准。
 - `BOTC_DevPlayer()` 固定关闭；
   【赋予能力】和【发送特定信息】是保留的说书人工具。
+- `BOTCSave2` 内的 `acct` 段是 P0 本地完整性记录（`ver` / `seq` / `sig` / `vfy` / `leg` / `bk` /
+  `bq` / `bt` / `bp` / `as` / `ax` / `a0..a7`）：写盘点统一「先 `BOTC_AcctSeal()`、再 `BankSave()`」，
+  进图快照由 `BOTC_AcctCheck()` 校验一次，不一致只降 `vfy` 并写审计，不毁档、不扣积分、不回收商品；
+  离线审计用 `python tools/bank_audit.py "<BOTCSave2.SC2Bank>"`，细节见
+  [game-flow.md](docs/agents/game-flow.md) 第 4.1 节。
 
 座位和能力模型见 [architecture.md](docs/agents/architecture.md)，
 完整角色表见 [role-index.md](docs/agents/role-index.md)。
@@ -65,6 +70,7 @@ tools/botc.cmd index
 tools/botc.cmd agents lint
 tools/botc.cmd role audit --all
 tools/botc.cmd role index --check
+python tools/bank_audit.py "<BOTCSave2.SC2Bank>"
 ```
 
 - 角色改动必须同时通过 `role audit --all`（规格逐条对照源码）和
@@ -84,6 +90,9 @@ tools/botc.cmd role index --check
   `base/`、源码、正式地图和用户手放的文件一律不动。
 - `selftest` 运行工具单元测试；`index` 生成函数定义索引；
   `agents lint` 检查本文行数、必需文档、链接、命令和导航符号。
+- `python tools/bank_audit.py` 是离线存档审计（纯标准库，读 `.SC2Bank` 明文 XML）：
+  输出键值、不变式、版本 / 序号 / 校验状态、异常项与建议；`--fix` 只做补齐与对齐，
+  原档先备份为 `*.orig`，不动余额与权益。它不属于 `botc.cmd` 子命令。
 - 涉及角色规格时另运行
   `tools/botc.cmd role audit <角色规格.json>`；
   DSL、设计和发布命令见 [workflow.md](docs/agents/workflow.md)。

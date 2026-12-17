@@ -180,3 +180,44 @@
 - 【积分商店】（用户 2026-12-11）：商品「彩色名称」售价 1000 积分、每人限购一次，购买记录存本人 bank 的 `shop/color`（0/1，跨局永久有效）。购买时实时读取 bank 积分（`BOTC_StatsPointGet`），不足 1000 或已购买均拦截并提示；成功后扣 1000 积分并落盘、同步扣减面板快照 `g_statSnapPt`。
 - 自由取名阶段颜色代码门槛（用户 2026-12-11）：由「账号积分 ≥ 1000」改为「已购买【彩色名称】商品」（`BOTC_IntroCanColor()` 走 `BOTC_ShopHasColor()`）；未购买时确认取名自动过滤颜色标签、渐变彩色按钮提示去商店购买。
 - 战绩快照与异步保存的具体函数入口见 [function-navigation.md](function-navigation.md)；保存失败不得阻塞游戏主流程，新局不得复用上一局的快照或待写状态。
+
+### 4.1 Bank 本地完整性（`acct` 段 · P0）
+
+同一份 `BOTCSave2` 内新增 `acct` 章节，**不新增 bank 名、不改任何现有键语义**。
+入口：`BOTC_AcctSeal()`（写盘前重算）、`BOTC_AcctCheck()`（进图快照校验一次）、
+`BOTC_AcctHash()` / `BOTC_AcctDigest()`、`BOTC_AcctAuditPush()`、`BOTC_AcctKeyInt()`、`BOTC_AcctNoteFlush()`。
+
+| 键 | 含义 |
+| --- | --- |
+| `acct/ver` | schema 版本，当前 `1`；读到更高版本按「只读、不升级」，`BOTC_AcctSeal()` 直接跳过 |
+| `acct/seq` | 本地写盘序号，每次 seal `+1` |
+| `acct/sig` | 规范化弱校验和（非密码学签名） |
+| `acct/vfy` | `0` = 本次进图校验不一致，`1` = 本地校验通过 |
+| `acct/leg` | `1` = 老档收养时不变式不自洽，之后永久跳过不变式判据 |
+| `acct/bk` | 上一次自洽摘要字符串 `ver,seq,sig,t,g,e,s,pt,rep,rs,rc,color` |
+| `acct/bq` / `bt` / `bp` | 上一次自洽的序号 / 总场次 / 积分（回退与单次增幅判据） |
+| `acct/as`、`acct/ax`、`acct/a0..a7` | 异常累计条数、环形写指针、8 条审计记录 |
+
+- **校验和规范化**：固定 14 个键、固定顺序（`stats/t,g,e,s,pt,rep,rs,rc,la` → `shop/color` → `opts/jrs,pmv,nmk,swp`）；
+  缺失键 ≡ 0；只取十进制整数；`stats/t1..t13` 旧键与 `custom*` 自由键名**不参与**校验和。
+  实现是两条 16 位滚动哈希拼成的 30 位正整数（乘 `251` / `241`，模 `65521` / `65497`，半宽 `32768`），
+  所有中间值都在 Galaxy 32 位整数范围内，不做溢出的 FNV-1a。
+- **写盘点**：`BOTC_JrSave()`、`BOTC_ShopBuyColor()`、`BOTC_RateSubmit()`（说书人与评分者两份）、
+  `BOTC_PmVisSave()`、`BOTC_NameModeSave()`、`BOTC_SwapCfgSave()`、`BOTC_CRolesSaveBank()`、
+  `BOTC_CustomSaveBootOnly()`、`BOTC_CustomSaveBank()`、`BOTC_CustomClear()`、`BOTC_TellerRepAdd()`、
+  `BOTC_StatsSaveTick()`、`BOTC_StatsSaveFlush()`。统一「先 `BOTC_AcctSeal()`、再 `BankSave()`」，顺序不能反：
+  `bk/bq/bt/bp` 必须记录写盘**之前**的状态。`tools/tests/test_bank_audit.py` 里有守卫用例逐行检查。
+- **校验时机**：只在 `BOTC_StatsSnapTake()` 里对每个真人账号做一次（不逐拍、不逐次读 bank）。
+  掉线 / 已退出（`PlayerStatus == 2`）的座位不校验、不写盘。
+- **判据**：S1 校验和不符（3）、S2 序号回退（3）、S3 不变式 `t == g + e + s` / 积分非负 / `0 ≤ rs ≤ rc×5`（每项 2）、
+  S4 单次进场 `t` 增 > 5 或 `pt` 增 > 500（1）。`≥3` 分为 L2：只降 `vfy = 0`、写审计，**不删档、不扣积分、不回收商品、不阻断开局**；
+  1～2 分为 L1：只静默记录。
+- **老档收养**：没有 `acct/ver` 的档按 `ver = 0` 处理，按不变式体检后写 `ver = 1 / seq = 1 / sig`；
+  不自洽只置 `acct/leg = 1` 并记一条 `adopt` 审计，之后不再重复报不变式，数据原样保留。
+- **提醒口径**：进图快照发生在选板页，私聊频道是关的（`BOTC_PmOff()`），那时发消息会走公聊；
+  所以只在 `BOTC_GameStartGo()` 里用 `BOTC_AcctNoteFlush()` 私聊说书人一次，**不点名、不公开、不阻断**。
+- **离线审计**：`python tools/bank_audit.py <BOTCSave2.SC2Bank> [--json] [--fix] [--out 路径]`，
+  纯标准库读明文 XML，输出键值 / 不变式 / 版本与序号 / 校验状态 / 异常项与建议；
+  `--fix` 只做「补齐与对齐」（重算 `t`、补 `ver`、重算 `sig`、`vfy` 归 1），不动余额与权益，原档先备份为 `*.orig`。
+- **能力边界**：`stats/pt` 与 `shop/color` 在本机明文可改；P0 只提高门槛并留痕，**不能根治**。
+  余额与流水自洽要等 P1（`wallet` / `ledger` / `rcpt`），场次可信要等 P2；离线、编辑器、断网始终可玩。

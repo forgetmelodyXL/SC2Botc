@@ -2888,6 +2888,24 @@ int[14]     g_statSnapRc;         // 快照 · 说书人评分次数
 int[14]     g_statSnapRep;        // 快照 · 声望
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 bool[14]    g_statSavePend;       // 【延后保存】结算先记内存，之后的心跳逐人 BankSave
+// 【Bank 本地完整性 · P0】（2026-12-17）：acct 章节的运行期缓存。
+//   全部按「账号 = 物理玩家/客户端」记，不随换座位对调；一局之内不清，重新进图才重来。
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+bool[14]    g_acctChecked;        // 本次进图是否已经校验过这个账号的 acct 段
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+bool[14]    g_acctBad;            // 本次进图是否判过不一致（之后写盘保持 vfy = 0）
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+bool[14]    g_acctRO;             // acct/ver 高于脚本已知版本 → 只读，不覆盖
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+string[14]  g_acctSnapDig;        // 上一次自洽摘要（写盘前落到 acct/bk）
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[14]     g_acctSnapSeq;        // 上一次自洽序号（写盘前落到 acct/bq）
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[14]     g_acctSnapT;          // 上一次自洽总场次（写盘前落到 acct/bt）
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[14]     g_acctSnapPt;         // 上一次自洽积分（写盘前落到 acct/bp）
+bool        g_acctNotePend;       // 有异常待私聊说书人（私聊频道开放时才发）
+int         g_acctBadN;           // 本次进图判过不一致的账号数
 int         g_boardCount;
 int         g_boardPage;          // 选板页一级分类：1 = 官方剧本，2 = 民间剧本，3 = 华灯初上，4 = DLC剧本
 int         g_boardTabOfficial;    // 【官方剧本】分类按钮
@@ -5083,6 +5101,14 @@ void   BOTC_AnnounceGameCounts ();
 void   BOTC_StatsSnapTake ();              // 【局内场次统计快照】整局只读这一份，重新进图才刷新
 void   BOTC_StatsSaveTick ();              // 【延后保存】结算后的场次 / 积分拆到后续心跳逐人写盘
 void   BOTC_StatsSaveFlush ();             // 【延后保存】重新开始前把还没写盘的账号全部落盘
+// 【Bank 本地完整性 · P0】（2026-12-17）：acct 段读写与校验入口（实现紧邻 BOTC_StatsSnapTake）。
+int    BOTC_AcctKeyInt (bank bk, string sec, string k);   // 读 acct / stats 整数键，缺失当 0
+int    BOTC_AcctHash (bank bk);                           // 规范化后的弱校验和（离线工具同算法）
+string BOTC_AcctDigest (bank bk);                         // 当前账号核心键的摘要字符串
+void   BOTC_AcctSeal (bank bk, int pid);                  // 写盘前重算 ver/seq/sig/vfy/bak
+void   BOTC_AcctCheck (int pid);                          // 进图快照时校验一次（异常只标记）
+void   BOTC_AcctAuditPush (bank bk, string rec);          // 异常写入 acct/a0..a7 环形 8 条
+void   BOTC_AcctNoteFlush ();                             // 私聊提醒说书人（不点名、不阻断）
 bool   BOTC_CMgrNameDup (string nm, int skipSlot);  // 【自定义角色名查重】（用户 2026-12-07）
 void   BOTC_CustomStart ();
 void   BOTC_BootleggerCapture ();
@@ -18169,6 +18195,7 @@ void BOTC_JrSave (int p) {
     }
     BOTC_BankEnsure(p);
     BankValueSetFromInt(g_bank[p], "opts", "jrs", v);
+    BOTC_AcctSeal(g_bank[p], p);          // 【写盘前重算 acct 摘要】（2026-12-17）
     BankSave(g_bank[p]);
 }
 
@@ -18469,6 +18496,7 @@ void BOTC_ShopBuyColor (int p) {
     }
     BOTC_StatsPointAdd(bk, -1000);
     BankValueSetFromInt(bk, "shop", "color", 1);
+    BOTC_AcctSeal(bk, p);                 // 【写盘前重算 acct 摘要】（2026-12-17）
     BankSave(bk);
     // 快照同步扣减，面板立刻显示新积分，不用等下一局重进。
     g_statSnapPt[p] = g_statSnapPt[p] - 1000;
@@ -22239,6 +22267,9 @@ void BOTC_GameStartGo () {
     // 【每局刷新统计快照】（用户 2026-11-13）：开局重取一次；上一局的结算结果此时已经写盘，
     //   本局内继续冻结，统计页不会再随本局中途的声望 / 结算变化跳变。
     BOTC_StatsSnapTake();
+    // 【存档不一致提醒】（2026-12-17）：进图快照在选板页做（私聊频道关着，发消息会走公聊），
+    //   这里私聊频道已开放，只私下告诉说书人，不点名、不阻断开局。
+    BOTC_AcctNoteFlush();
     first = false;
     if (g_nightNum <= 0 && g_dayNum <= 0) {
         first = true;
@@ -85603,12 +85634,14 @@ void BOTC_RateSubmit (int p, int v) {
     // 【积分】（用户 2026-11-06）：说书人按每名玩家打的分累计积分，1..5 星 +10/+15/+20/+25/+30；
     //   每名玩家本局只计一次（g_ratedP 已在上方拦截重复打分）。
     BOTC_StatsPointAdd(bk, BOTC_RatePointDelta(v));
+    BOTC_AcctSeal(bk, g_rateTeller);      // 【写盘前重算 acct 摘要】（2026-12-17）
     BankSave(bk);
     // 【评分后发积分】（用户 2026-11-26）：评分成功后，才把结算时暂存的本局 100 / 50 积分发给评分玩家。
     //   g_ratedP 拦截重复评分，发放后立刻清零待领值，双保险确保同一局只发一次；无参赛积分记录时不补发。
     if (pt > 0) {
         BOTC_BankEnsure(p);
         BOTC_StatsPointAdd(g_bank[p], pt);
+        BOTC_AcctSeal(g_bank[p], p);      // 【写盘前重算 acct 摘要】（2026-12-17）
         BankSave(g_bank[p]);
         g_pointPendP[p] = 0;
         libNtve_gf_SetDialogItemText(g_rateLbl, StringToText("已评分：" + IntToString(v) + " 分，感谢反馈；本局积分 +" + IntToString(pt) + "。"), PlayerGroupSingle(p));
@@ -86469,6 +86502,7 @@ void BOTC_PmVisSave () {
         v = 1;
     }
     BankValueSetFromInt(bk, "opts", "pmv", v);
+    BOTC_AcctSeal(bk, g_teller);          // 【写盘前重算 acct 摘要】（2026-12-17）
     BankSave(bk);
 }
 
@@ -86561,6 +86595,7 @@ void BOTC_NameModeSave () {
     }
     bk = BOTC_MyBank();
     BankValueSetFromInt(bk, "opts", "nmk", g_nameMode);
+    BOTC_AcctSeal(bk, g_teller);          // 【写盘前重算 acct 摘要】（2026-12-17）
     BankSave(bk);
 }
 
@@ -86576,6 +86611,7 @@ void BOTC_SwapCfgSave () {
         v = 1;
     }
     BankValueSetFromInt(bk, "opts", "swp", v);
+    BOTC_AcctSeal(bk, g_teller);          // 【写盘前重算 acct 摘要】（2026-12-17）
     BankSave(bk);
 }
 
@@ -105494,6 +105530,7 @@ void BOTC_CRolesSaveBank () {
         n = n + 1;
     }
     BankValueSetFromInt(bk, sec, "n", n);
+    BOTC_AcctSeal(bk, g_teller);          // 【写盘前重算 acct 摘要】（2026-12-17）
     BankSave(bk);
 }
 
@@ -106911,6 +106948,7 @@ void BOTC_CustomClear () {
         BankKeyRemove(bk, sec, "pname");
         BankValueSetFromInt(bk, sec, "n", 0);
         BankValueSetFromInt(bk, sec, "pn", 0);
+        BOTC_AcctSeal(bk, g_teller);      // 【写盘前重算 acct 摘要】（2026-12-17）
         BankSave(bk);
     }
     BOTC_CustomRender();
@@ -107245,6 +107283,7 @@ void BOTC_TellerRepAdd (int add) {
         rep = 0;
     }
     BankValueSetFromInt(bk, "stats", "rep", rep);
+    BOTC_AcctSeal(bk, pid);               // 【写盘前重算 acct 摘要】（2026-12-17）
     BankSave(bk);
 }
 
@@ -107411,6 +107450,8 @@ void BOTC_StatsSaveTick () {
             g_statSavePend[p] = false;
             continue;
         }
+        // 【写盘前重算 acct 摘要】（2026-12-17）：先 seal 再 BankSave，顺序不能反。
+        BOTC_AcctSeal(g_bank[p], p);
         BankSave(g_bank[p]);
         g_statSavePend[p] = false;
         n = n + 1;
@@ -107433,8 +107474,352 @@ void BOTC_StatsSaveFlush () {
         if (PlayerType(p) != 1) {
             continue;
         }
+        BOTC_AcctSeal(g_bank[p], p);          // 【写盘前重算 acct 摘要】（2026-12-17）
         BankSave(g_bank[p]);
     }
+}
+
+//==================================================================================================
+// 【Bank 本地完整性 · acct 章节】（2026-12-17 · P0）
+//
+// 目标：只做「本地完整性 + 篡改检测」，不做服务端账本（P1）、不做场次聚合（P2）。
+//   `BOTCSave2` 是玩家本机的明文 XML，地图脚本也随图公开 —— 地图不是信任边界，
+//   这一层只能把「顺手改一下」变成「要算一下」，并把「改了没人知道」变成「改了留痕」。
+//
+// 章节与键（全部放在原有 `BOTCSave2` 里，不新增 bank 名，不改任何现有键语义）：
+//   acct/ver    schema 版本，当前只有 1；读到更高版本按「只读、不升级」处理。
+//   acct/seq    本地写盘序号，每次 seal +1。
+//   acct/sig    规范化后的弱校验和（见 BOTC_AcctHash），不是密码学签名。
+//   acct/vfy    0 = 本次进图校验不一致 / 1 = 本地校验通过。
+//   acct/leg    1 = 老档收养时不变式不自洽 → 之后永久跳过不变式判据，避免反复报警。
+//   acct/bk     上一次自洽状态的摘要字符串（离线回退 / 人工核对用）。
+//   acct/bq     上一次自洽状态的序号（回退判据 S2）。
+//   acct/bt     上一次自洽状态的总场次（单局增幅判据 S4）。
+//   acct/bp     上一次自洽状态的积分（单局增幅判据 S4）。
+//   acct/as     异常累计条数（只增不减，跨局保留）。
+//   acct/ax     环形写指针 0..7。
+//   acct/a0..a7 异常记录（只在异常时写，正常局不写）。
+//
+// 校验和规范化（离线工具 tools/bank_audit.py 必须与此完全一致）：
+//   · 固定 14 个键、固定顺序，见 BOTC_AcctHash；章节名与键名大小写敏感。
+//   · 缺失键 ≡ 0；`stats/t1..t13` 这类旧键不参与校验和，只在算不变式时求和。
+//   · 只取十进制整数，不取浮点（BankValueGetAsFixed 有精度噪声）。
+//   · 未登记键（custom* 自由键名等）一律忽略，不报警、不参与计算。
+//
+// 处置：不一致只降 acct/vfy 并写审计，**不删档、不扣积分、不回收商品、不阻断开局**。
+//==================================================================================================
+
+// 读一个整数键；缺失按 0（规范化里「缺失键 ≡ 0」的唯一入口）。
+int BOTC_AcctKeyInt (bank bk, string sec, string k) {
+    if (!BankKeyExists(bk, sec, k)) {
+        return 0;
+    }
+    return BankValueGetAsInt(bk, sec, k);
+}
+
+// 【弱校验和】（2026-12-17）：两条 16 位滚动哈希拼成一个 30 位正整数。
+//   不用乘法溢出的 FNV-1a：Galaxy 的 int 是 32 位有符号，乘法溢出行为依赖编译器；
+//   这里所有中间值都压在 int 范围内（最大 65520 * 251 ≈ 1.6e7），结果稳定可复现，Python 侧逐位同算。
+//   盐只是常量种子，随图公开，作用仅是区分「顺手改」与「算过再改」。
+int BOTC_AcctHash (bank bk) {
+    int[14] v;
+    int h1;
+    int h2;
+    int i;
+    int x;
+    v[0] = BOTC_AcctKeyInt(bk, "stats", "t");
+    v[1] = BOTC_AcctKeyInt(bk, "stats", "g");
+    v[2] = BOTC_AcctKeyInt(bk, "stats", "e");
+    v[3] = BOTC_AcctKeyInt(bk, "stats", "s");
+    v[4] = BOTC_AcctKeyInt(bk, "stats", "pt");
+    v[5] = BOTC_AcctKeyInt(bk, "stats", "rep");
+    v[6] = BOTC_AcctKeyInt(bk, "stats", "rs");
+    v[7] = BOTC_AcctKeyInt(bk, "stats", "rc");
+    v[8] = BOTC_AcctKeyInt(bk, "stats", "la");
+    v[9] = BOTC_AcctKeyInt(bk, "shop", "color");
+    v[10] = BOTC_AcctKeyInt(bk, "opts", "jrs");
+    v[11] = BOTC_AcctKeyInt(bk, "opts", "pmv");
+    v[12] = BOTC_AcctKeyInt(bk, "opts", "nmk");
+    v[13] = BOTC_AcctKeyInt(bk, "opts", "swp");
+    h1 = 7919;
+    h2 = 4021;
+    for (i = 0; i < 14; i += 1) {
+        x = v[i] % 65521;
+        if (x < 0) {
+            x = x + 65521;
+        }
+        h1 = ((h1 * 251) + x + i + 1) % 65521;
+        h2 = ((h2 * 241) + x + (i * 7) + 13) % 65497;
+    }
+    return ((h1 % 32768) * 32768) + (h2 % 32768);
+}
+
+// 当前账号核心键的摘要（写 acct/bk，也用于离线工具核对回退目标）。
+string BOTC_AcctDigest (bank bk) {
+    return IntToString(BOTC_AcctKeyInt(bk, "acct", "ver")) + ","
+         + IntToString(BOTC_AcctKeyInt(bk, "acct", "seq")) + ","
+         + IntToString(BOTC_AcctKeyInt(bk, "acct", "sig")) + ","
+         + IntToString(BOTC_AcctKeyInt(bk, "stats", "t")) + ","
+         + IntToString(BOTC_AcctKeyInt(bk, "stats", "g")) + ","
+         + IntToString(BOTC_AcctKeyInt(bk, "stats", "e")) + ","
+         + IntToString(BOTC_AcctKeyInt(bk, "stats", "s")) + ","
+         + IntToString(BOTC_AcctKeyInt(bk, "stats", "pt")) + ","
+         + IntToString(BOTC_AcctKeyInt(bk, "stats", "rep")) + ","
+         + IntToString(BOTC_AcctKeyInt(bk, "stats", "rs")) + ","
+         + IntToString(BOTC_AcctKeyInt(bk, "stats", "rc")) + ","
+         + IntToString(BOTC_AcctKeyInt(bk, "shop", "color"));
+}
+
+// 【审计环形 8 条】（2026-12-17）：只在异常时调用，记录形如
+//   "<seq>|L2|sig;t!=g+e+s|fix=resign;recompute_t"
+// 用纯 ASCII，避免 bank 里混中文；离线工具原样展示。
+void BOTC_AcctAuditPush (bank bk, string rec) {
+    int ax;
+    string k;
+    ax = BOTC_AcctKeyInt(bk, "acct", "ax");
+    if (ax < 0 || ax > 7) {
+        ax = 0;
+    }
+    k = "a" + IntToString(ax);
+    BankValueSetFromString(bk, "acct", k, rec);
+    ax = ax + 1;
+    if (ax > 7) {
+        ax = 0;
+    }
+    BankValueSetFromInt(bk, "acct", "ax", ax);
+    BankValueSetFromInt(bk, "acct", "as", BOTC_AcctKeyInt(bk, "acct", "as") + 1);
+}
+
+// 【写盘前重算】（2026-12-17）：所有写这个账号 bank 的落盘点都先走这里，再 BankSave。
+//   顺序不能反：bk/bq/bt/bp 记录的是「上一次 seal 后的样子」，必须在新值写进去之前落盘。
+void BOTC_AcctSeal (bank bk, int pid) {
+    int ver;
+    int seq;
+    int t;
+    int pt;
+    if (pid < 1 || pid > 13) {
+        return;
+    }
+    if (g_acctRO[pid]) {
+        return;                                  // 高版本档：只读，绝不覆盖
+    }
+    ver = BOTC_AcctKeyInt(bk, "acct", "ver");
+    if (ver > 1) {
+        g_acctRO[pid] = true;
+        return;
+    }
+    seq = BOTC_AcctKeyInt(bk, "acct", "seq") + 1;
+    if (seq < 1) {
+        seq = 1;
+    }
+    t = BOTC_AcctKeyInt(bk, "stats", "t");
+    pt = BOTC_AcctKeyInt(bk, "stats", "pt");
+    // 【留底】上一次自洽摘要（不存全量，控制在几十字节）。
+    if (g_acctSnapDig[pid] != "") {
+        BankValueSetFromString(bk, "acct", "bk", g_acctSnapDig[pid]);
+        BankValueSetFromInt(bk, "acct", "bq", g_acctSnapSeq[pid]);
+        BankValueSetFromInt(bk, "acct", "bt", g_acctSnapT[pid]);
+        BankValueSetFromInt(bk, "acct", "bp", g_acctSnapPt[pid]);
+    }
+    BankValueSetFromInt(bk, "acct", "ver", 1);
+    BankValueSetFromInt(bk, "acct", "seq", seq);
+    BankValueSetFromInt(bk, "acct", "sig", BOTC_AcctHash(bk));
+    // 本次进图判过不一致的账号保持 vfy = 0，别让保存一次就把标记洗掉。
+    if (g_acctBad[pid]) {
+        BankValueSetFromInt(bk, "acct", "vfy", 0);
+    }
+    else {
+        BankValueSetFromInt(bk, "acct", "vfy", 1);
+    }
+    g_acctSnapDig[pid] = BOTC_AcctDigest(bk);
+    g_acctSnapSeq[pid] = seq;
+    g_acctSnapT[pid] = t;
+    g_acctSnapPt[pid] = pt;
+}
+
+// 【进图校验】（2026-12-17）：整局只做一次，跑在 BOTC_StatsSnapTake 里（不逐拍、不逐次读 bank）。
+//   老档（没有 acct 段）走收养：按不变式体检 → 写 ver/seq/sig；不自洽只记 leg。不毁档。
+void BOTC_AcctCheck (int pid) {
+    bank bk;
+    int ver;
+    int seq;
+    int sig;
+    int calc;
+    int tv;
+    int gv;
+    int ev;
+    int sv;
+    int pv;
+    int rsv;
+    int rcv;
+    int leg;
+    int bq;
+    int bt;
+    int bp;
+    int score;
+    bool bad;
+    bool changed;
+    int want;
+    string det;
+    string fix;
+    if (pid < 1 || pid > 13) {
+        return;
+    }
+    if (g_acctChecked[pid]) {
+        return;
+    }
+    // 掉线 / 已退出的座位 bank 句柄不可靠（`BankWait` 没有超时），不校验也不写盘。
+    if (PlayerType(pid) != 1 || PlayerStatus(pid) == 2) {
+        return;
+    }
+    BOTC_BankEnsure(pid);
+    bk = g_bank[pid];
+    g_acctChecked[pid] = true;
+    ver = BOTC_AcctKeyInt(bk, "acct", "ver");
+    seq = BOTC_AcctKeyInt(bk, "acct", "seq");
+    sig = BOTC_AcctKeyInt(bk, "acct", "sig");
+    leg = BOTC_AcctKeyInt(bk, "acct", "leg");
+    // 场次按账号总计读（老档 t1..t13 在这里求和迁移，只读，不改任何键）。
+    tv = BOTC_StatsOwnGet(bk, "t");
+    gv = BOTC_StatsOwnGet(bk, "g");
+    ev = BOTC_StatsOwnGet(bk, "e");
+    sv = BOTC_StatsOwnGet(bk, "s");
+    pv = BOTC_StatsPointGet(bk);
+    rsv = BOTC_AcctKeyInt(bk, "stats", "rs");
+    rcv = BOTC_AcctKeyInt(bk, "stats", "rc");
+    changed = false;
+    // ---- 老档收养（没有 acct/ver）----
+    if (ver <= 0) {
+        calc = BOTC_AcctHash(bk);
+        bad = false;
+        det = "";
+        if (tv != (gv + ev + sv)) {
+            bad = true;
+            det = det + "t!=g+e+s;";
+        }
+        if (pv < 0) {
+            bad = true;
+            det = det + "pt<0;";
+        }
+        if (rsv < 0 || rcv < 0 || ((rcv * 5) < rsv)) {
+            bad = true;
+            det = det + "rs/rc;";
+        }
+        BankValueSetFromInt(bk, "acct", "ver", 1);
+        BankValueSetFromInt(bk, "acct", "seq", 1);
+        BankValueSetFromInt(bk, "acct", "sig", calc);
+        if (bad) {
+            BankValueSetFromInt(bk, "acct", "leg", 1);
+            BankValueSetFromInt(bk, "acct", "vfy", 0);
+            BOTC_AcctAuditPush(bk, "adopt|" + det + "|fix=offline_audit");
+            g_acctBad[pid] = true;
+            g_acctBadN = g_acctBadN + 1;
+            g_acctNotePend = true;
+        }
+        else {
+            BankValueSetFromInt(bk, "acct", "vfy", 1);
+        }
+        BankSave(bk);
+        g_acctSnapDig[pid] = BOTC_AcctDigest(bk);
+        g_acctSnapSeq[pid] = 1;
+        g_acctSnapT[pid] = tv;
+        g_acctSnapPt[pid] = pv;
+        return;
+    }
+    // ---- 高版本档：只读 ----
+    //   新版本地图写的档，旧脚本不认识它的字段含义；这里**一个键都不写**（连审计都不写），
+    //   避免旧脚本把新格式的 acct 覆盖成自己的一版。玩家用旧图打开新档仍然可玩，只是不参与本地校验。
+    if (ver > 1) {
+        g_acctRO[pid] = true;
+        return;
+    }
+    // ---- 正常校验：按信号条数打分，不做单一信号的死刑判决 ----
+    calc = BOTC_AcctHash(bk);
+    bq = BOTC_AcctKeyInt(bk, "acct", "bq");
+    bt = BOTC_AcctKeyInt(bk, "acct", "bt");
+    bp = BOTC_AcctKeyInt(bk, "acct", "bp");
+    score = 0;
+    det = "";
+    fix = "";
+    if (sig != calc) {                                  // S1 校验和不符
+        score = score + 3;
+        det = det + "sig;";
+        fix = fix + "resign;";
+    }
+    if (seq < 0 || (bq > 0 && bq > seq)) {              // S2 序号回退（被旧档覆盖）
+        score = score + 3;
+        det = det + "seq_rollback;";
+        fix = fix + "restore_newer;";
+    }
+    if (leg != 1) {
+        if (tv != (gv + ev + sv)) {                     // S3 不变式：总场次 = 善良 + 邪恶 + 说书人
+            score = score + 2;
+            det = det + "t!=g+e+s;";
+            fix = fix + "recompute_t;";
+        }
+        if (pv < 0) {                                   // S3 余额负数（没有流水字段，只标记）
+            score = score + 2;
+            det = det + "pt<0;";
+            fix = fix + "check_points;";
+        }
+        if (rsv < 0 || rcv < 0 || ((rcv * 5) < rsv)) {  // S3 评分区间：rs 不能超过 rc*5
+            score = score + 2;
+            det = det + "rs/rc;";
+            fix = fix + "check_rating;";
+        }
+    }
+    if (bt > 0 && ((tv - bt) > 5)) {                    // S4 单次进场场次暴增
+        score = score + 1;
+        det = det + "jump_t;";
+    }
+    if (bp > 0 && ((pv - bp) > 500)) {                  // S4 单次进场积分暴增
+        score = score + 1;
+        det = det + "jump_pt;";
+    }
+    bad = (score >= 3);
+    if (bad) {
+        BOTC_AcctAuditPush(bk, "L2|" + det + "|fix=" + fix);
+        g_acctBad[pid] = true;
+        g_acctBadN = g_acctBadN + 1;
+        g_acctNotePend = true;
+        changed = true;
+    }
+    else if (score > 0) {
+        // L1：静默记录，界面不变、不提示玩家。
+        BOTC_AcctAuditPush(bk, "L1|" + det + "|fix=" + fix);
+        changed = true;
+    }
+    want = 1;
+    if (bad || leg == 1) {
+        want = 0;
+    }
+    if (BOTC_AcctKeyInt(bk, "acct", "vfy") != want) {
+        BankValueSetFromInt(bk, "acct", "vfy", want);
+        changed = true;
+    }
+    if (changed) {
+        BankSave(bk);
+    }
+    g_acctSnapDig[pid] = BOTC_AcctDigest(bk);
+    g_acctSnapSeq[pid] = seq;
+    g_acctSnapT[pid] = tv;
+    g_acctSnapPt[pid] = pv;
+}
+
+// 【异常提醒】（2026-12-17）：只说书人看得到，不点名、不阻断、不公开。
+//   进图快照时选板页 / 取名页的私聊频道是关的（BOTC_PmOff），那时发会走公聊 → 留到开局再发。
+void BOTC_AcctNoteFlush () {
+    if (!g_acctNotePend) {
+        return;
+    }
+    if (g_teller < 1 || g_teller > 13 || PlayerType(g_teller) != 1) {
+        return;
+    }
+    if (BOTC_PmOff()) {
+        return;
+    }
+    g_acctNotePend = false;
+    BOTC_PmStorePlain(g_teller, "【存档】本次进图有 " + IntToString(g_acctBadN) + " 个账号的本地存档与记录不一致（已标记为「未验证」，数据全部保留、不影响本局）。原因与修复建议已写入各自 bank 的 acct/a0..a7；如需核对，可离线运行 tools/bank_audit.py 读该存档。");
 }
 
 // 【局内场次统计 · 开局快照】（用户 2026-11-11）：整局只读这一份，本局的声望变化 /
@@ -107459,6 +107844,8 @@ void BOTC_StatsSnapTake () {
         // 【兜底补加载】（用户 2026-11-13）：开局还是空座位、之后才坐人的，句柄没抓到 → 读之前补一次，
         //   否则这次快照会把他的场次 / 声望全读成 0。
         BOTC_BankEnsure(pid);
+        // 【Bank 完整性校验】（2026-12-17）：整局只在这里做一次，异常只降 vfy / 记审计，不阻断游戏。
+        BOTC_AcctCheck(pid);
         bk = g_bank[pid];
         g_statSnapT[pid] = BOTC_StatsOwnGet(bk, "t");
         g_statSnapG[pid] = BOTC_StatsOwnGet(bk, "g");
@@ -107593,6 +107980,7 @@ void BOTC_CustomSaveBootOnly (int slot, string s) {
     bk = BOTC_MyBank();
     sec = BOTC_CustomSection(slot);
     BankValueSetFromString(bk, sec, "boot", s);
+    BOTC_AcctSeal(bk, g_teller);          // 【写盘前重算 acct 摘要】（2026-12-17）
     BankSave(bk);
 }
 
@@ -107658,6 +108046,7 @@ void BOTC_CustomSaveBank () {
     BankValueSetFromString(bk, sec, "boot", g_bootText);
     // 【自定义剧本名】（用户 2026-12-05）：跟角色 / 规则一起存进 bank 的 name 键。
     BankValueSetFromString(bk, sec, "name", g_cScriptName);
+    BOTC_AcctSeal(bk, g_teller);          // 【写盘前重算 acct 摘要】（2026-12-17）
     BankSave(bk);
     g_customBankOk = true;          // 这一局已经有存档了，不用再重试读档
     // 【保存反馈】（用户 2026-10-04 / 2026-11-17）：自定义剧本页属于剧本以外、私聊频道关闭，
