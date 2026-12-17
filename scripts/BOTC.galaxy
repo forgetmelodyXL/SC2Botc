@@ -3869,7 +3869,6 @@ void   BOTC_ManInfoYesNo (int yes);
 int    BOTC_TextNum (string s);
 int    BOTC_NumCountText (string s);          // 计数题：只收 0~12 的纯整数，非法返回 -1
 int    BOTC_SageSeatCheck (int sage, int a, int b);   // 贤者（59）：两名玩家的座位校验
-bool   BOTC_SageSeatOk (int q);               // 贤者（59）：在场且本夜开始时存活（本夜刚死也放行）
 void   BOTC_CourtierOpen (int p);       // 侍臣：直接弹身份网格选角色
 void   BOTC_CourtierPick (int p, int role);
 void   BOTC_CourtierApply (int p, int seat, int role);
@@ -63405,7 +63404,7 @@ void BOTC_ManInfoOk () {
             return;
         }
         // 【贤者（59）· 两名玩家校验】（用户 2026-12-17）：两个座位都必须填、互不相同、
-        //   在场且存活，并且不能是贤者自己；不合格留在面板里提示重填，不再静默发送。
+        //   在场，并且不能是贤者自己；不限制存活，活死均可。不合格留在面板里提示重填，不再静默发送。
         if (kind == 2) {
             n = BOTC_SageSeatCheck(seat, g_evilA, g_evilB);
             if (n == 1) {
@@ -63421,7 +63420,7 @@ void BOTC_ManInfoOk () {
                 return;
             }
             if (n == 4) {
-                BOTC_NoticeSub(g_teller, "贤者得知的两名玩家必须都在场；已经死亡的只能是本夜刚死的玩家，请重新填写。");
+                BOTC_NoticeSub(g_teller, "贤者得知的两名玩家必须都在场，请重新填写。");
                 return;
             }
         }
@@ -63650,7 +63649,7 @@ int BOTC_NumCountText (string s) {
 }
 
 // 【贤者（59）】两名玩家的座位校验：0 = 通过，1 = 没填 / 越界，2 = 重复，
-//   3 = 选到贤者自己，4 = 不在场 / 前一晚已死（本夜刚死放行）。
+//   3 = 选到贤者自己，4 = 不在场。不限制存活，活死均可。
 //   返回码由 BOTC_ManInfoOk() 换成提示文案，留在面板里重填，不再静默发送或只发一名玩家。
 int BOTC_SageSeatCheck (int sage, int a, int b) {
     if (a < 2 || a > 13 || b < 2 || b > 13) {
@@ -63662,27 +63661,10 @@ int BOTC_SageSeatCheck (int sage, int a, int b) {
     if (a == sage || b == sage) {
         return 3;
     }
-    if (!BOTC_SageSeatOk(a) || !BOTC_SageSeatOk(b)) {
+    if (!g_seatOn[a] || !g_seatOn[b]) {
         return 4;
     }
     return 0;
-}
-
-// 【贤者（59）· 候选人是否可用】必须仍在场，且本夜开始时还活着：
-//   现在存活 → 放行；本夜刚死（g_deadNightNum 等于当前夜号）→ 放行，
-//   用于恶魔在说书人填答案前被其他夜间能力杀死；前一晚 / 白天 / 更早已死 → 拦下。
-//   g_deadNightNum 就是现成的「夜间死亡发生在第几夜」记录（死亡落账时写入）。
-bool BOTC_SageSeatOk (int q) {
-    if (q < 2 || q > 13 || !g_seatOn[q]) {
-        return false;
-    }
-    if (BOTC_SeatAliveQ(q)) {
-        return true;
-    }
-    if (g_nightNum <= 0) {
-        return false;
-    }
-    return (g_deadNightNum[q] == g_nightNum);
 }
 
 // 占卜师：说书人点【有恶魔】/【没有恶魔】，点完立刻私聊发给占卜师本人
