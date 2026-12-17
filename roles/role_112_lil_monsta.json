@@ -85,7 +85,7 @@
     {
       "kind": "custom",
       "id": "no_real_demon",
-      "notes": "BOTC_LmDetectNoDemon 在开局没有真恶魔但有爪牙时按小怪宝局处理；BOTC_LmPartyDissolve 在唤醒下一个时解散茶会频道。"
+      "notes": "BOTC_LmSetupOk 要求剧本含小怪宝且爪牙角色正好 3 名才判定为小怪宝局（BOTC_LmMinionSlots 数阵营 2 座位 + 小怪宝占位格）；BOTC_LmDetectNoDemon 只在这条成立且 0 恶魔时设 g_lmOn，BOTC_LmStartErr 给不满足条件的 0 恶魔配板可读原因；BOTC_LmPartyDissolve 在唤醒下一个时解散茶会频道。"
     },
     {
       "kind": "custom",
@@ -100,6 +100,9 @@
   "implementation": {
     "required_functions": [
       "BOTC_LmDetectNoDemon",
+      "BOTC_LmMinionSlots",
+      "BOTC_LmSetupOk",
+      "BOTC_LmStartErr",
       "BOTC_LmCarryOpenPick",
       "BOTC_LmCarryApply",
       "BOTC_LmPartyDissolve",
@@ -119,13 +122,15 @@
     "每个夜晚爪牙秘密决定由谁照看小怪宝并被视为恶魔。",
     "照看者身上只有一枚「是恶魔」标记。",
     "每个夜晚可能有一名玩家死亡。",
-    "第二局不会残留照看者标记。"
+    "第二局不会残留照看者标记。",
+    "只有剧本含小怪宝且爪牙角色正好 3 名时才判定为小怪宝局并允许开始，否则配板检测提示原因。"
   ],
   "acceptance": [
     "每个夜晚爪牙秘密决定由谁照看小怪宝并被视为恶魔。",
     "照看者身上只有一枚「是恶魔」标记。",
     "每个夜晚可能有一名玩家死亡。",
-    "第二局不会残留照看者标记。"
+    "第二局不会残留照看者标记。",
+    "只有剧本含小怪宝且爪牙角色正好 3 名时才判定为小怪宝局并允许开始，否则配板检测提示原因。"
   ],
   "death_token_slot": 132
 }
