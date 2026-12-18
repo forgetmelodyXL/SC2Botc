@@ -2683,7 +2683,7 @@ int[1001]    g_roleInfoClass;
 //   下标 = 角色索引 * 31 + 类别索引；类别名见 g_abilCatName，顺序与 wiki 总览页一致。
 int          g_abilCatN;
 string[31]   g_abilCatName;
-bool[5301]   g_roleAbilCat;
+bool[5425]   g_roleAbilCat;
 // 每个座位的「登记」覆盖：-1 = 跟真实一致。
 // 间谍/陌客这种「会被人看成别的阵营」的角色，由技能层或说书人改写这两项。
 int[14]     g_regTeam;
@@ -19727,6 +19727,8 @@ void BOTC_InitGloss () {
     g_roleKey[170] = "每个夜晚*|角色变化|互动干扰";
     g_roleKey[171] = "夜晚死亡|角色变化";
     g_roleKey[172] = "每个夜晚|能力效果干扰|持续检测";
+    // 【隐士（174）】拥有全部外来者能力、可带认知偏差，并在配板时调整外来者数量
+    g_roleKey[174] = "获得能力|中毒|醉酒|角色变化";
 
 
     // ---- 词条（按官方 Wiki Glossary / Vortox 词条整理为中文）----
@@ -32781,6 +32783,8 @@ void BOTC_GrimInitData () {
     BOTC_AbilCatMark(93, 20); BOTC_AbilCatMark(94, 20); BOTC_AbilCatMark(95, 20); BOTC_AbilCatMark(105, 20); BOTC_AbilCatMark(108, 20);
     BOTC_AbilCatMark(111, 20); BOTC_AbilCatMark(112, 20); BOTC_AbilCatMark(118, 20); BOTC_AbilCatMark(126, 20); BOTC_AbilCatMark(132, 20);
     BOTC_AbilCatMark(135, 20); BOTC_AbilCatMark(147, 20); BOTC_AbilCatMark(150, 20); BOTC_AbilCatMark(154, 20);
+    //   【隐士（174）】拥有全部外来者能力、带认知偏差，并在配板时调整外来者数量
+    BOTC_AbilCatMark(174, 10); BOTC_AbilCatMark(174, 19); BOTC_AbilCatMark(174, 20);
     //   21=死后能力保留（11）：陌客/间谍/亡骨魔/无神论者/政客/异端分子/解谜大师/店小二/书生/使节/酒保
     BOTC_AbilCatMark(15, 21); BOTC_AbilCatMark(18, 21); BOTC_AbilCatMark(69, 21); BOTC_AbilCatMark(83, 21); BOTC_AbilCatMark(97, 21);
     BOTC_AbilCatMark(101, 21); BOTC_AbilCatMark(109, 21); BOTC_AbilCatMark(115, 21); BOTC_AbilCatMark(152, 21); BOTC_AbilCatMark(157, 21);
@@ -37969,12 +37973,13 @@ bool BOTC_PreGrantStep () {
             }
             // 善良处决 + 食人族清醒健康 → 自动获得死者能力，只提醒、不弹选择面板。
             // 但不能获得与自身真身相同的能力，避免食人族吃食人族等场景绕回自己。
-            if (role >= 0 && role <= 172 && role != BOTC_SeatRealRole(q) && !BOTC_CannFedBad() && !BOTC_SeatImpaired(q) && !BOTC_IsMarionette(q)) {
+            // 【隐士（174）】是善良外来者，同样允许自动获得其「全部外来者能力」。
+            if (((role >= 0 && role <= 172) || role == 174) && role != BOTC_SeatRealRole(q) && !BOTC_CannFedBad() && !BOTC_SeatImpaired(q) && !BOTC_IsMarionette(q)) {
                 BOTC_PmStore(g_teller, "【食人族】" + BOTC_NameStr(q) + " 清醒健康，处决死者 " + BOTC_NameStr(g_cannFedSeat) + " 是善良阵营 → 自动获得「" + g_roleName[role] + "」能力（无需手动选择）。");
                 BOTC_AttachGrantOrNest(q, role);
             }
             else {
-                if (role >= 0 && role <= 172 && role == BOTC_SeatRealRole(q)) {
+                if (((role >= 0 && role <= 172) || role == 174) && role == BOTC_SeatRealRole(q)) {
                     BOTC_PmStore(g_teller, "【食人族】" + BOTC_NameStr(q) + " 处决死者与自身真身角色相同，不能获得自己的能力，请手动选择其他角色或取消。");
                 }
                 if (BOTC_SeatImpaired(q) || BOTC_IsMarionette(q)) {
@@ -44261,10 +44266,12 @@ void BOTC_GuhuoAbort (int p) {
 // 【戏子（改）（169）】（用户 2026-11-28）：其他善良玩家醉酒、互相认识、无法转变阵营，对调胜负。
 //==================================================================================================
 bool BOTC_LimaoGoodRole (int r) {
-    return (r >= 0 && r <= 172 && (BOTC_RoleTeam(r) == 0 || BOTC_RoleTeam(r) == 1));
+    // 【隐士（174）】是善良外来者，按普通善良玩家参与戏子（改）的醉酒与交换判定
+    return (((r >= 0 && r <= 172) || r == 174) && (BOTC_RoleTeam(r) == 0 || BOTC_RoleTeam(r) == 1));
 }
 
 bool BOTC_LimaoEvilSource (int r) {
+    // 174 是善良阵营，不属于「邪恶能力来源」，保持原区间不放行
     return (r >= 0 && r <= 172 && (BOTC_RoleTeam(r) == 2 || BOTC_RoleTeam(r) == 3));
 }
 
@@ -45618,7 +45625,8 @@ bool BOTC_MorticianExecTransform (int deadSeat) {
     // 【入殓师 × 小怪宝】照看者被处决：入殓师接手照看，并取得照看者的邪恶版本。
     if (g_lmOn && g_lmSeat == deadSeat) {
         targetRole = BOTC_SeatTrueRole(deadSeat);
-        if (targetRole < 0 || targetRole > 172) { return false; }
+        // 【隐士（174）】也可作为照看者被入殓师接手；173 / 175 以上仍拒绝
+        if (targetRole < 0 || (targetRole > 172 && targetRole != 174)) { return false; }
         for (i = 1; i <= 13; i += 1) {
             g_tokOn[(((g_teller * 14) + i) * 256) + 134] = false;
         }
@@ -47834,7 +47842,8 @@ void BOTC_MarkDeathQuietSrcCore (int q, int kind, int byDemon, int srcRole, bool
     }
     row = BOTC_DeathRowOf(kind, byDemon);
     tok = -1;
-    if (srcRole >= 0 && srcRole <= 172) {
+    // 【隐士（174）】作为死因来源时同样读取专属死因表（无专属 token 时仍为 -1）
+    if ((srcRole >= 0 && srcRole <= 172) || srcRole == 174) {
         tok = g_roleDeathTok[srcRole];
     }
     // forceZomb 只穿僵怖假死；forceAll 仅用于五种主动求死，连所有保护与替换拦截一起穿透。
@@ -50616,7 +50625,8 @@ void BOTC_XaanSetupSync () {
             continue;
         }
         r = BOTC_SeatTrueRole(q);
-        if (r >= 0 && r <= 172 && BOTC_RoleTeam(r) == 1) {
+        // 【隐士（174）】实验性外来者同样计入初始外来者数量；173 / 175 以上仍不算
+        if (((r >= 0 && r <= 172) || r == 174) && BOTC_RoleTeam(r) == 1) {
             n = n + 1;
         }
     }
@@ -104077,9 +104087,36 @@ void BOTC_ApplyRoleTipsAll () {
     g_tipLine[21332] = "· 所属剧本：实验性角色、梦殒春宵卡牌版";
     g_tipLine[21333] = "· 角色类型：恶魔";
     g_tipLine[21334] = "· 角色能力类型：提名、额外死亡、角色变化";
+    // 【隐士（174）】角色详情：实验性外来者，按 roles/role_174_hermit.json 的能力、认知偏差与配板修正原文口径。
+    g_tipLine[21335] = "【角色能力】";
+    g_tipLine[21336] = "你拥有所有外来者能力。[-0~1外来者]";
+    g_tipLine[21337] = "【角色简介】";
+    g_tipLine[21338] = "隐士是实验性外来者：他拥有本剧本中所有其他外来者的能力，但不包括自己与全员追忆占位身份。";
+    g_tipLine[21339] = "他还会像酒鬼与疯子一样带上认知偏差；配板时按 50/50 决定外来者 -1、镇民 +1，换局重掷。";
+    g_tipLine[21340] = "【运作方式】";
+    g_tipLine[21341] = "配板时，只要隐士在本剧本内，就掷一次 50/50：掷到「-1」则外来者 -1、镇民 +1；换局重新掷。";
+    g_tipLine[21342] = "卡扎力、堤丰之首或「限」在场导致外来者数量固定时，隐士的 -1 不额外叠加。";
+    g_tipLine[21343] = "隐士拥有当前剧本内所有其他外来者的能力：真身为 174 时，只要目标能力属于外来者、不是 174、不是 143..146 占位身份，且该外来者在本剧本中，就视为拥有。";
+    g_tipLine[21344] = "隐士同时拥有酒鬼（14）与疯子（38）的认知偏差：说书人把他登记成酒鬼 / 疯子认知时，玩家自己只看到他「以为的角色」。";
+    g_tipLine[21345] = "【提示标记】";
+    g_tipLine[21346] = "「是隐士」：随机发牌抽到隐士并带酒鬼 / 疯子认知偏差时自动放置；说书人手动改认知偏差时一并打上。";
+    g_tipLine[21347] = "隐士换身份、离场或换局时清除该标记；理发师这类换身份会把它连同「以为的角色」一起搬到对面。";
+    g_tipLine[21348] = "【规则细节】";
+    g_tipLine[21349] = "· 隐士不在任何固定剧本中，只经自定义剧本、随机配板或说书人赋予出场；全员追忆不包含隐士。";
+    g_tipLine[21350] = "· 隐士、酒鬼（14）、疯子（38）不能同时在场：隐士会同时获得两种认知偏差，规则冲突。";
+    g_tipLine[21351] = "· 隐士中毒或醉酒时，通过它获得的外来者能力按通用能力层失效，但真身与认知覆盖保持不变。";
+    g_tipLine[21352] = "· 本局有隐士（在场或板上）时，「是隐士」标记不再隐藏，魔典与圆桌都能看到。";
+    g_tipLine[21353] = "【角色信息】";
+    g_tipLine[21354] = "· 英文名：Hermit";
+    g_tipLine[21355] = "· 所属角色合集：实验性角色";
+    g_tipLine[21356] = "· 角色类型：外来者";
+    g_tipLine[21357] = "· 角色能力类型：获得能力、认知覆盖、设置调整";
     g_tipRoleAt[179] = 21228; g_tipRoleN[179] = 29;
     g_tipRoleAt[180] = 21257; g_tipRoleN[180] = 29;
     g_tipRoleAt[181] = 21286; g_tipRoleN[181] = 49;
+    // 【隐士（174）】详情页：能力 / 简介 / 运作方式 / 提示标记 / 规则细节 / 角色信息（23 行）
+    g_tipRoleAt[174] = 21335; g_tipRoleN[174] = 23;
+    g_tipP1At[174] = 21336; g_tipP1N[174] = 1; g_tipP2At[174] = 21348; g_tipP2N[174] = 4;
     g_tipVsAt[178] = 0; g_tipVsN[178] = 0; g_tipBluffAt[178] = 0; g_tipBluffN[178] = 0;
     g_tipAdvAt[178] = 0; g_tipAdvN[178] = 0;
     g_tipRoleAt[165] = 20962; g_tipRoleN[165] = 33; g_tipP1At[165] = 20965; g_tipP1N[165] = 2; g_tipP2At[165] = 0; g_tipP2N[165] = 0;

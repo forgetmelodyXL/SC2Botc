@@ -2,6 +2,18 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-18
+
+### 角色与机制
+- 【隐士（174）· 详情页】按 177 / 178 的写法在 `g_tipLine[21335..21357]` 补齐 23 行正文（角色能力 / 角色简介 / 运作方式 / 提示标记 / 规则细节 / 角色信息），登记 `g_tipRoleAt[174] = 21335`、`g_tipRoleN[174] = 23`、`g_tipP1At[174] = 21336`（能力段 1 行）与 `g_tipP2At[174] = 21348`（规则细节 4 行）；从自定义剧本能力表 / 剧本角色表点隐士能看到完整详情，普通玩家只看到能力段。`roles/role_174_hermit.json` 的 `detail_page` 由 `false` 改为 `true`，`role audit` 不再报缺 `g_tipRoleAt` / `g_tipRoleN`。
+- 【隐士（174）· token 图标】新增 `assets/game/botc_tk174.dds`：48×48、未压缩 BGRA、128 字节标准头（`flags 0x100f` / `pitch 192` / `caps 0x1000`）、共 9344 字节，由 `assets/source/role_174_hermit.png`（200×200 RGBA）按面积平均缩放到 48×48 生成；「是隐士」179 的 `g_tokIcon[179]` 从此有图可显示，不再只有文字。
+- 【隐士（174）· 关键词与能力分类】补 `g_roleKey[174] = "获得能力|中毒|醉酒|角色变化"`，本局板上有隐士时名词页会列出中毒 / 醉酒与角色变化词条；`g_roleAbilCat` 从 `171×31 = 5301` 扩到 `175×31 = 5425`（覆盖 `0..174`），并用 `BOTC_AbilCatMark(174, 10/19/20)` 登记「获得能力 / 认知覆盖 / 设置调整」，`roles/role_174_hermit.json` 的 `ability_categories` 同步为这三类。
+- 【隐士（174）· 五处 `<=172` 扫描放行】逐处核对后按 `r == 174 || r <= 172` 的显式口径包含 174，未使用 `<= 174`（避免 173 奇遇与 175 以上被一起带进来）：① 限（147）初始外来者计数 `BOTC_XaanSetupSync()`；② 戏子（改）169 善良判定 `BOTC_LimaoGoodRole()`（`BOTC_LimaoEvilSource()` 因 174 是善良阵营保持不放行）；③ 食人族处决后自动获得死者能力；④ 入殓师 × 小怪宝照看者接管 `BOTC_MorticianExecTransform()`；⑤ 死亡行死因 token 来源 `BOTC_MarkDeathRowTokCore()`。固定板池与全员追忆仍不含隐士。
+
+### 测试与文档
+- 新增 `tools/tests/test_hermit_completion.py`（21 条）：详情页区间 / 23 行正文 / 不越界到 21358、`botc_tk174.dds` 的 9344 字节与 DDS 头逐字段、token 179 图标接线、`g_roleKey[174]`、`g_roleAbilCat` 容量与三条类别标记、五处残留的显式放行写法以及「不得写成 `<= 174`」的反向断言。
+- 同步 `docs/agents/role-index.md`（174 条目、`g_roleKey` / `g_roleAbilCat` 容量）、`docs/agents/game-flow.md`（174 在死亡与配板扫描中的放行口径）、`docs/agents/regression.md`（改这些函数时不得写成 `<= 174`）与 `AGENTS.md` 脚本统计行；`roles/role_174_hermit.json` 补详情页 / token / 关键词 / 分类与五处残留的验收项。
+
 ## 2026-12-17
 
 ### 存档与完整性

@@ -21,10 +21,12 @@
   "script": [],
   "collection": null,
   "ability_categories": [
-    "获得能力"
+    "获得能力",
+    "认知覆盖",
+    "设置调整"
   ],
   "artwork": {
-    "source": "assets/source/role_174_hermit.png；转换后的运行素材位于 assets/game。token 179 按命名规则指向 botc_tk174.dds，该 48×48 小图尚未入库，补齐前魔典 / 圆桌该格只显示文字。",
+    "source": "assets/source/role_174_hermit.png（200×200 RGBA）；运行素材为 assets/game/botc_role174.dds（128×128）、assets/game/botc_night174.dds 与 assets/game/botc_tk174.dds（48×48、未压缩 BGRA、128 字节标准头、9344 字节，由源图缩放生成），token 179 按命名规则指向 botc_tk174.dds。",
     "role_icon": "botc_role174.dds",
     "night_icon": "botc_night174.dds",
     "token_icons": [
@@ -69,12 +71,13 @@
     "declared": true,
     "notes": "配板时 50/50 决定外来者 -1 / 镇民 +1；换局重掷。"
   },
-  "detail_page": false,
+  "detail_page": true,
   "implementation": {
     "required_functions": [
       "BOTC_PlayerRoleView",
       "BOTC_SeatTrueRole",
-      "BOTC_PickChoose"
+      "BOTC_PickChoose",
+      "BOTC_TipRender"
     ],
     "required_symbols": [
       "g_hermitMinus",
@@ -83,7 +86,10 @@
       "g_hermitBelieveRole",
       "g_roleName[174]",
       "g_roleTeam[174]",
-      "g_tipAbility[174]"
+      "g_tipAbility[174]",
+      "g_tipRoleAt[174]",
+      "g_tipRoleN[174]",
+      "g_roleKey[174]"
     ],
     "state_fields": [
       "g_hermitMinus",
@@ -107,6 +113,10 @@
     "隐士不在任何固定板子（g_boardRole）中，只能经自定义剧本池、Rs 或说书人赋予出现。",
     "隐士中毒或醉酒时，通过其获得的外来者能力按通用能力层失效，但真身与认知覆盖保持原样。",
     "「是隐士」179 已登记名称、短名与 g_tokRole[179] = 174，BOTC_TokHidden / BOTC_IsHiddenTok 在本局有隐士（在场或板上）时不再隐藏它。",
-    "理发师等换身份把 179 与「以为的角色」一起搬到对面：交换后 BOTC_SetSeatRole 清掉旧记录，再由 BOTC_PutCogCover 重新写回，BOTC_PlayerRoleView 仍显示认知身份。"
+    "理发师等换身份把 179 与「以为的角色」一起搬到对面：交换后 BOTC_SetSeatRole 清掉旧记录，再由 BOTC_PutCogCover 重新写回，BOTC_PlayerRoleView 仍显示认知身份。",
+    "详情页：从自定义剧本能力表 / 剧本角色表点隐士，显示能力、简介、运作方式、提示标记、规则细节与角色信息；普通玩家只看到能力段。",
+    "token 图标：assets/game/botc_tk174.dds 为 48×48 未压缩 BGRA、128 字节标准头、9344 字节；「是隐士」179 在魔典与圆桌按该图标显示。",
+    "关键词与能力分类：g_roleKey[174] 让名词页出现中毒 / 醉酒 / 角色变化词条；能力类别登记获得能力、认知覆盖与设置调整，查询不越界。",
+    "五处残留：限（147）初始外来者计数、戏子（改）善良判定、食人族自动获得、入殓师 × 小怪宝接管、死亡 token 来源都把 174 当普通角色处理；173 / 175 以上仍被排除。"
   ]
 }
