@@ -1975,8 +1975,6 @@ bool[14]    g_cannRestore;     // 本座位复活后需要在下一夜重新补�
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_faceDone;        // 变脸师 / 借用变脸师能力者：今晚的能力选择已经完成
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
-bool[14]    g_faceFail;        // 取消过（疯狂失败）：本局不再弹窗
-// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_faceShow;        // 变脸师当前借到的角色（角色索引 + 1；0 = 没有变脸）
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_faceBase;        // 变脸之前的魔典标记值（角色索引 + 1；下个夜晚直接写回 g_mark）
@@ -3657,7 +3655,6 @@ void   BOTC_FaceMarkSet (int q, int role);
 void   BOTC_FaceTokenSet (int q, bool on);
 void   BOTC_FaceStateClear (int q);
 void   BOTC_FaceNightRevert ();
-void   BOTC_FaceLoseNow (int p);
 void   BOTC_PixieAskOpen (int q, int role);
 bool   BOTC_PreGrantStep ();
 bool   BOTC_AmneFirstNightStep (int bestOrd);
@@ -14694,11 +14691,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
                 BOTC_GfPickAbort(p);
                 return true;
             }
-            // 【变脸师·永久失去】（用户 2026-11-12）：右下角按钮改为永久停止询问
-            if (g_pickMode[p] == 48) {
-                BOTC_FaceLoseNow(p);
-                return true;
-            }
             BOTC_PickAbortAttach(p);               // 获得能力面板被关掉 = 放弃这次获得
             BOTC_GambleCancel(BOTC_PosOf(p));      // 赌徒猜角色模式下：算「取消猜测」（别的模式里这个函数什么都不做）
             DialogSetVisible(g_pickDlg, PlayerGroupSingle(p), false);
@@ -16054,11 +16046,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         }
         // 【说书人弹窗返回上一级】（用户 2026-11-25）：先还给被收起的父面板
         if (BOTC_TellerPickBack(p)) {
-            return true;
-        }
-        // 【变脸师·永久失去】（用户 2026-11-12）：右下角按钮改为永久停止询问
-        if (g_pickMode[p] == 48) {
-            BOTC_FaceLoseNow(p);
             return true;
         }
         // 【玩家 + 角色组合面板】（用户 2026-11-25）：取消选角色 → 回到技能面板，而不是全部消失
@@ -23377,7 +23364,6 @@ void BOTC_ResetGameVars () {
         g_philoLostNight[i] = 0;
         g_philoFakeAct[i] = false;
         g_faceDone[i] = 0;
-        g_faceFail[i] = false;
         g_faceShow[i] = 0;
         g_faceBase[i] = 0;
         g_facePrevRole[i] = 0;
@@ -37739,11 +37725,6 @@ void BOTC_AttachGrant (int q, int role, bool useNow) {
     if (BOTC_SeatTrueRole(q) == 117) {
         g_faceEver[(q * 173) + role] = true;
     }
-    // 【变脸师（117）】（用户 2026-11-10）：这个座位重新获得「变脸师」能力（哲学家 / 食人族 /
-    //   说书人赋予等）时，清掉之前留下的「疯狂失败」记录，之后每个夜晚照常单独询问他。
-    if (role == 117) {
-        g_faceFail[q] = false;
-    }
     // 【真身酒鬼 / 提线木偶借能力】（用户 2026-11-11）：哲学家 / 炼金术士 / 变脸师在真实身份是
     //   酒鬼(14) 或提线木偶(93) 时，照常可以选择角色并借到能力，说书人魔典上的角色标记不改；
     //   这份借来的能力夜间仍按「附加能力」正常唤醒，但视为醉酒状态下使用 ---- 不会正确生效。
@@ -37902,8 +37883,7 @@ void BOTC_AttachCancel (int q) {
     if (q < 2 || q > 13) {
         return;
     }
-    // 【变脸师（117）】（用户 2026-11-12）：取消只代表今晚不给予能力，下个夜晚仍会询问；
-    //   永久停用改由弹窗里的【永久失去】处理。
+    // 【变脸师（117）】（用户 2026-11-12）：取消只代表今晚不给予能力，下个夜晚仍会询问。
     if (g_facePicking == q) {
         g_facePicking = 0;
         BOTC_PmStore(g_teller, "【变脸师】" + BOTC_NameStr(q) + " 今晚不获得能力；下个夜晚仍会询问。");
@@ -37925,26 +37905,6 @@ void BOTC_PickAbortAttach (int p) {
     }
     g_pickAttachSeat[p] = 0;
     BOTC_AttachCancel(q);
-}
-
-// 【变脸师（117）】（用户 2026-11-12）：说书人判定他没有疯狂且暴露了变脸师身份 → 永久失去能力。
-//   关闭能力网格并记入 g_faceFail，此后这个座位不再弹窗询问。
-void BOTC_FaceLoseNow (int p) {
-    int q;
-    if (p < 1 || p > 13) {
-        return;
-    }
-    q = g_pickAttachSeat[p];
-    g_pickAttachSeat[p] = 0;
-    g_pickMode[p] = 0;
-    g_pickTeam = -1;
-    g_pickAlign = -1;
-    DialogSetVisible(g_pickDlg, PlayerGroupSingle(p), false);
-    if (q >= 2 && q <= 13) {
-        g_facePicking = 0;
-        g_faceFail[q] = true;
-        BOTC_PmStore(g_teller, "【变脸师】" + BOTC_NameStr(q) + "：说书人判定他没有疯狂并暴露了身份，永久失去能力，本局不再为他弹窗。");
-    }
 }
 
 // 失忆者首夜：全部善良角色（含当前剧本没有的）
@@ -38007,7 +37967,7 @@ void BOTC_CannDrunkPickOpen (int q) {
 }
 
 // 【变脸师（117）】（用户 2026-11-10）：第二夜起每晚由说书人决定是否给予一项镇民能力；
-//   取消 = 今晚不给（下个夜晚仍会询问）；【永久失去】= 本局不再询问这个座位。
+//   取消 = 今晚不给（下个夜晚仍会询问）。【永久失去】按钮已按用户 2026-12-20 要求删除。
 void BOTC_FacePickOpen (int q) {
     int cp;
     if (q < 2 || q > 13) {
@@ -38022,19 +37982,16 @@ void BOTC_FacePickOpen (int q) {
     BOTC_PickFilter(cp, false);
     libNtve_gf_SetDialogItemText(g_pickClear, StringToText("取消（今晚不给）"), PlayerGroupSingle(cp));
     DialogControlSetVisible(g_pickClear, PlayerGroupSingle(cp), true);
-    // 【永久失去】（用户 2026-11-12）：取消旁边多一个按钮，点后本局不再弹窗。
-    libNtve_gf_SetDialogItemText(g_pickClose, StringToText("永久失去"), PlayerGroupSingle(cp));
-    DialogControlSetVisible(g_pickClose, PlayerGroupSingle(cp), true);
     libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("【变脸师】是否给予今晚的能力？（本剧本善良角色，不能选已获得过的）"), PlayerGroupSingle(cp));
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(cp), true);
     if (BOTC_SeatTrueRole(q) == 117) {
-        BOTC_PmStore(cp, "【变脸师】" + BOTC_NameStr(q) + "：点角色 = 今晚获得该能力，说书人魔典上的角色标记临时改成该角色，并放置「是变脸师」标记（他本人魔典仍显示变脸师）；取消 = 今晚不给，下个夜晚仍会询问；永久失去 = 判定他没有疯狂并暴露身份，本局不再询问。");
+        BOTC_PmStore(cp, "【变脸师】" + BOTC_NameStr(q) + "：点角色 = 今晚获得该能力，说书人魔典上的角色标记临时改成该角色，并放置「是变脸师」标记（他本人魔典仍显示变脸师）；取消 = 今晚不给，下个夜晚仍会询问。");
     }
     else if (BOTC_SeatTrueRole(q) == 14 || BOTC_SeatTrueRole(q) == 93) {
-        BOTC_PmStore(cp, "【变脸师】" + BOTC_NameStr(q) + " 真身是酒鬼/提线木偶：照常给一项善良角色能力，但按醉酒处理（不会正确生效）；说书人魔典上的角色标记不改。取消 = 今晚不给，下个夜晚仍会询问；永久失去 = 本局不再询问他。");
+        BOTC_PmStore(cp, "【变脸师】" + BOTC_NameStr(q) + " 真身是酒鬼/提线木偶：照常给一项善良角色能力，但按醉酒处理（不会正确生效）；说书人魔典上的角色标记不改。取消 = 今晚不给，下个夜晚仍会询问。");
     }
     else {
-        BOTC_PmStore(cp, "【变脸师】" + BOTC_NameStr(q) + " 是借用变脸师能力（失忆者 / 食人族 / 小精灵 / 哲学家等）：点角色只挂能力、不改魔典角色标记；取消 = 今晚不给，下个夜晚仍会询问；永久失去 = 本局不再询问他。");
+        BOTC_PmStore(cp, "【变脸师】" + BOTC_NameStr(q) + " 是借用变脸师能力（失忆者 / 食人族 / 小精灵 / 哲学家等）：点角色只挂能力、不改魔典角色标记；取消 = 今晚不给，下个夜晚仍会询问。");
     }
 }
 
@@ -38104,7 +38061,6 @@ void BOTC_FaceStateClear (int q) {
     }
     g_faceShow[q] = 0;
     g_faceBase[q] = 0;
-    g_faceFail[q] = false;
     g_facePrevRole[q] = 0;
     g_facePrevFirstNight[q] = 0;
     g_facePrevDrunkBy[q] = false;
@@ -38280,10 +38236,10 @@ bool BOTC_PreGrantStep () {
         }
         g_cannPending = 0;
     }
-    // 3. 变脸师（含借用该能力的座位）：第二夜起每晚一次；取消过（疯狂失败）的座位不再询问
+    // 3. 变脸师（含借用该能力的座位）：第二夜起每晚一次；当夜已问过的座位不再询问
     if (g_nightNum >= 2) {
         for (i = 2; i <= 13; i += 1) {
-            if (BOTC_SeatDead(i) || g_faceFail[i] || g_faceDone[i] == g_nightNum) {
+            if (BOTC_SeatDead(i) || g_faceDone[i] == g_nightNum) {
                 continue;
             }
             // 【真身酒鬼 / 提线木偶的变脸师】（用户 2026-11-11）：魔典上写着变脸师就照常问，
@@ -43675,7 +43631,6 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
             g_alcBorrowBy[seat] = 0;
         }
         if (roleIdx == 117 && oldR != 117) {
-            g_faceFail[seat] = false;
             g_faceDone[seat] = 0;
         }
         // 【换身份就清掉旧的认知标记】（用户 2026-09-21）：是酒鬼(8) / 是恶魔(13) / 是疯子(49) / 是哲学家(70) / 是悟道者(140)
@@ -55186,15 +55141,10 @@ void BOTC_PickFilter (int p, bool goodOnly) {
     if (g_pickMode[p] == 3) {
         show = false;
     }
-    // 【底部取消 + 右下角永久失去】（用户 2026-11-12）：失忆者（46）/ 食人族（47）/ 小精灵（49）
-    //   的【清除身份】已改写成「取消（…）」，右下角再显示【取消】就和它重复，这里把右下角那个藏掉；
-    //   变脸师（48）额外保留右下角按钮，文案改成【永久失去】。
-    if (g_pickMode[p] == 46 || g_pickMode[p] == 47 || g_pickMode[p] == 49) {
+    // 【底部取消】（用户 2026-11-12；2026-12-20 删除永久失去）：失忆者（46）/ 食人族（47）/ 小精灵（49）/
+    //   变脸师（48）的【清除身份】已改写成「取消（…）」，右下角再显示【取消】就和它重复，这里把右下角那个藏掉。
+    if (g_pickMode[p] == 46 || g_pickMode[p] == 47 || g_pickMode[p] == 48 || g_pickMode[p] == 49) {
         DialogControlSetVisible(g_pickClose, PlayerGroupSingle(p), false);
-    }
-    if (g_pickMode[p] == 48) {
-        libNtve_gf_SetDialogItemText(g_pickClose, StringToText("永久失去"), PlayerGroupSingle(p));
-        DialogControlSetVisible(g_pickClose, PlayerGroupSingle(p), true);
     }
     // 限次角色的角色选择：侍臣 / 哲学家 / 鸩。
     //   工程师（19）允许点【取消（不使用能力）】，所以单独保留底部按钮。
@@ -55227,6 +55177,14 @@ void BOTC_PickFilter (int p, bool goodOnly) {
     //   理由：巡山人一局只有一次机会，他选中的那一刻 token 98 就打上了，点错取消没法重来。
     if (g_pickMode[p] == 18) {
         show = false;
+    }
+    // 【变脸师面板底部按钮居中】（用户 2026-12-20）：永久失去删除后，底部只剩「取消（今晚不给）」，
+    //   这一格原来固定在右侧（x = 690），这里在变脸师模式（48）挪到 1170 宽的弹窗正中，其它模式回到原位。
+    if (g_pickMode[p] == 48) {
+        DialogControlSetPosition(g_pickClear, PlayerGroupSingle(p), c_anchorTopLeft, 460, 812);
+    }
+    else {
+        DialogControlSetPosition(g_pickClear, PlayerGroupSingle(p), c_anchorTopLeft, 690, 812);
     }
     DialogControlSetVisible(g_pickClear, PlayerGroupSingle(p), show);
     // 四栏标题：分类样式永远隐藏；四栏同页模式由 BOTC_PickLayoutStacked 控制显隐
@@ -91560,7 +91518,6 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
     b = g_poAsk[x];          g_poAsk[x] = g_poAsk[y];          g_poAsk[y] = b;
     b = g_choiceSaid[x];     g_choiceSaid[x] = g_choiceSaid[y]; g_choiceSaid[y] = b;
     b = g_choiceOrigOn[x];   g_choiceOrigOn[x] = g_choiceOrigOn[y]; g_choiceOrigOn[y] = b;
-    b = g_faceFail[x];       g_faceFail[x] = g_faceFail[y];       g_faceFail[y] = b;
     b = g_facePrevDrunkBy[x]; g_facePrevDrunkBy[x] = g_facePrevDrunkBy[y]; g_facePrevDrunkBy[y] = b;
     b = g_facePrevActing[x]; g_facePrevActing[x] = g_facePrevActing[y]; g_facePrevActing[y] = b;
     b = g_facePrevDoneNight[x]; g_facePrevDoneNight[x] = g_facePrevDoneNight[y]; g_facePrevDoneNight[y] = b;
