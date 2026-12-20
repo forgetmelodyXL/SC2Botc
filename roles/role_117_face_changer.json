@@ -73,7 +73,7 @@
     {
       "kind": "custom",
       "id": "revert",
-      "notes": "BOTC_FaceNightRevert 在下个夜晚还原角色标记，BOTC_FaceStateClear 清理状态，BOTC_FaceLoseNow 处理永久失去能力。"
+      "notes": "BOTC_FaceNightRevert 在下个夜晚还原角色标记，BOTC_FaceStateClear 清理状态。"
     }
   ],
   "randomness": {
@@ -87,7 +87,6 @@
       "BOTC_FaceTokenSet",
       "BOTC_FaceStateClear",
       "BOTC_FaceNightRevert",
-      "BOTC_FaceLoseNow",
       "BOTC_AttachGrant"
     ],
     "required_symbols": [
