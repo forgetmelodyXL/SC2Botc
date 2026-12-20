@@ -143,7 +143,9 @@ class ManualRsApplyCogTests(unittest.TestCase):
         # 只在当前剧本池里取牌，避开认知皮与占位身份
         self.assertIn("for (k = 0; k < g_boardRoleN[g_board]; k += 1)", body)
         self.assertIn("BOTC_RoleTeam(s) != cgTeam", body)
-        self.assertIn("s == 14 || s == 38 || s == 83 || s == 118 || s == 174", body)
+        self.assertIn("s == 14 || s == 38 || s == 83 || s == 118 || (s >= 143 && s <= 146)", body)
+        # 174 改由「剧本含酒鬼 / 疯子」决定是否排除（2026-12-20 隐士认知偏差规则）
+        self.assertIn("if (s == 174 && !BOTC_WudaoCogHermitOk())", body)
         # 已经发给其他座位的身份不能再当认知皮，否则开局重复角色校验会报错
         self.assertIn("if (g_mark[(g_teller * 14) + cgOther] - 1 == s)", body)
         # 已经有认知 token 的座位不重掷、不重复打标

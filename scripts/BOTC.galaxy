@@ -3626,6 +3626,9 @@ void   BOTC_BuildTok ();
 void   BOTC_GrimRender (int ob);
 int    BOTC_Lerp (int a, int b, int num, int den);
 int    BOTC_PickBoardLastResort (int t, int exclude);
+// 【隐士（174）· 认知偏差自动发放】（用户 2026-12-20）：固定板 / 自定义剧本 / 随机配板共用同一入口
+bool   BOTC_HermitCogSync (int seat);
+bool   BOTC_WudaoCogHermitOk ();   // 【悟道者（118）】剧本含酒鬼 / 疯子时，隐士不能再当认知外来者
 // 【随机发牌 · 认知偏差】（用户 2026-11-03）
 bool   BOTC_RoleRecurringInfo (int r);
 void   BOTC_PickOpen (int ob, int who);
@@ -41406,6 +41409,22 @@ int BOTC_RsWeightedSeat (int r, int roleTeam, int start, int n) {
     return pick;
 }
 
+// 【悟道者（118）· 认知外来者能不能是隐士】（用户 2026-12-20）：
+//   隐士拥有全部外来者能力，剧本含酒鬼（14）或疯子（38）时隐士自己就带上了对应的认知偏差，
+//   这时不能再把隐士当成悟道者的假外来者身份（两张认知卡叠在同一张 174 上）。
+//   剧本不含酒鬼 / 疯子时隐士是普通外来者，仍可作悟道者的认知候选（BOTC_SeatTrueRole 靠
+//   「是悟道者」140 读回 118，不会按 g_mark = 174 误读成隐士）。
+//   只影响随机发牌 / 手动配板这两条自动路径；说书人在【认知偏差】面板手选不受影响。
+bool BOTC_WudaoCogHermitOk () {
+    if (BOTC_BoardHasRole(14)) {
+        return false;
+    }
+    if (BOTC_BoardHasRole(38)) {
+        return false;
+    }
+    return true;
+}
+
 void BOTC_RsApply (int p) {
     int cnt;
     int r;
@@ -41575,7 +41594,12 @@ void BOTC_RsApply (int p) {
             if (BOTC_RoleTeam(s) != cgTeam) {
                 continue;
             }
-            if (s == 14 || s == 38 || s == 83 || s == 118 || s == 174 || (s >= 143 && s <= 146)) {
+            if (s == 14 || s == 38 || s == 83 || s == 118 || (s >= 143 && s <= 146)) {
+                continue;
+            }
+            // 【隐士（174）· 悟道者认知候选】（用户 2026-12-20）：剧本含酒鬼 / 疯子时排除 174；
+            //   其余情况 174 和普通外来者一样可以当悟道者「以为自己是」的假身份。
+            if (s == 174 && !BOTC_WudaoCogHermitOk()) {
                 continue;
             }
             cgUsed = 0;
@@ -41599,6 +41623,15 @@ void BOTC_RsApply (int p) {
         g_mark[(g_teller * 14) + i] = cgPick + 1;
         g_tokOn[(((g_teller * 14) + i) * 256) + cgTok] = true;
         BOTC_PmStore(g_teller, "【" + g_roleName[cgSeat] + "】" + BOTC_NameStr(i) + " 以为自己是「" + g_roleName[cgPick] + "」，已打「" + g_tokName[cgTok] + "」标记。");
+    }
+    // 【隐士（174）· 认知偏差自动发放】（用户 2026-12-20）：和随机发牌 BOTC_Deal 共用同一入口 ----
+    //   剧本含酒鬼（14）或疯子（38）时，随机配板 / 手动配板发到的隐士同样自带认知偏差，
+    //   并自动放上「是隐士」token 179。必须排在下面 BOTC_GrimResetPerPlayer / 下发玩家副本之前，
+    //   玩家看到身份时标记已经就位；幂等由 BOTC_HermitCogSync 自己保证（重复配板不重掷）。
+    //   这一步也排在悟道者认知外来者抽取之后：隐士座位此时 g_mark 仍是 174，
+    //   悟道者不会把在场隐士当成自己的假身份。
+    for (i = 2; i <= 13; i += 1) {
+        BOTC_HermitCogSync(i);
     }
     // 【正式开局 · 首夜标记】（用户 2026-11-09）：占卜师 / 半兽人 / 解谜大师 / 水手 / 弄臣 /
     //   茶艺师 / 酒保 / 暴风捕手 不再在配板阶段打标记，改到游戏正式开始、进入首夜时
@@ -49594,7 +49627,9 @@ int BOTC_SeatTrueRole (int q) {
         return 174;                                // 是隐士（174）
     }
     // 【未打认知偏差 token 的隐士】（g_mark 直接写了 174，比如说书人手动分配）
-    if (g_mark[(g_teller * 14) + q] - 1 == 174) {
+    //   【悟道者以为自己隐士】（用户 2026-12-20）：剧本不含酒鬼 / 疯子时，174 可以当悟道者的
+    //   假外来者身份（g_mark = 174 +「是悟道者」140）；这一格真身是 118，不能按 g_mark 读回 174。
+    if (g_mark[(g_teller * 14) + q] - 1 == 174 && !g_tokOn[(((g_teller * 14) + q) * 256) + 140]) {
         return 174;
     }
     // 【是提线木偶(118) 排最前】（用户 2026-10-13）：这枚 token 只有开局照板子发牌时会打（+说书人的换座位工具），
@@ -115083,6 +115118,122 @@ void BOTC_BluffClearForDeal () {
     DialogSetVisible(g_bluffDlg, PlayerGroupSingle(g_teller), true);
 }
 
+// 【隐士（174）· 认知偏差自动发放】（用户 2026-12-04 首版；2026-12-20 统一入口）：
+//   触发口径只看剧本：**剧本里存在酒鬼（14）或疯子（38）** 时，隐士自带对应的认知偏差 ----
+//   与隐士是固定板、自定义剧本还是随机配板发到无关，也不要求随机配板把酒鬼 / 疯子的假身份选成隐士。
+//     · 剧本有酒鬼      → 他以为自己是某名镇民（酒鬼认知）；
+//     · 没有酒鬼但有疯子 → 他以为自己是某只恶魔（疯子认知）。
+//   真身始终是隐士：说书人魔典 g_mark 写「他以为自己是」的那张卡，另打「是隐士」179；
+//   玩家视角由 g_hermitBelieveRole[座位] 还原（BOTC_PlayerRoleView），BOTC_SeatTrueRole 读回 174。
+//   只打 179，不额外打「是酒鬼」8 /「是疯子」49（和说书人手动改认知偏差同一口径）。
+//   幂等：这个座位已经打过 179 就直接返回 ---- 重复配板 / 重复发牌不重掷、不重复打标。
+//   返回 true = 本次新打了 179。
+bool BOTC_HermitCogSync (int seat) {
+    int k;
+    int s;
+    int n;
+    int pick;
+    int team;
+    int other;
+    int pass;
+    bool shown;
+    string cogName;
+
+    if (seat < 2 || seat > 13) {
+        return false;
+    }
+    if (!g_seatOn[seat]) {
+        return false;
+    }
+    if (g_tokOn[(((g_teller * 14) + seat) * 256) + 179]) {
+        return false;                      // 幂等：这一格已经结算过
+    }
+    // 魔典上写着 174 的不一定是真隐士：悟道者（140）与提线木偶（118）的假身份也可以是隐士，
+    // 这两枚认知 token 在的时候真身分别是 118 / 93，不能补 179（否则 BOTC_SeatTrueRole 会读错）。
+    if (g_tokOn[(((g_teller * 14) + seat) * 256) + 140]) {
+        return false;
+    }
+    if (g_tokOn[(((g_teller * 14) + seat) * 256) + 118]) {
+        return false;
+    }
+    if (g_mark[(g_teller * 14) + seat] - 1 != 174) {
+        return false;                      // 只处理真身仍是隐士的座位
+    }
+    cogName = "";
+    team = -1;
+    if (BOTC_BoardHasRole(14)) {
+        team = 0;                          // 酒鬼认知：以为自己是镇民
+        cogName = "酒鬼认知偏差";
+    }
+    else if (BOTC_BoardHasRole(38)) {
+        team = 3;                          // 疯子认知：以为自己是恶魔
+        cogName = "疯子认知偏差";
+    }
+    if (team < 0) {
+        return false;                      // 剧本没有酒鬼 / 疯子：普通隐士，不带认知偏差
+    }
+    g_hermitSeat = seat;
+    g_hermitBelieveRole[seat] = -1;
+    // 认知卡只在当前剧本里取：先排除已经发给别的座位的卡，实在没有才允许重复，
+    // 绝不使用剧本外角色（和酒鬼 8 / 悟道者 140 的补标记口径一致）。
+    pick = -1;
+    for (pass = 0; pass < 2; pass += 1) {
+        n = 0;
+        pick = -1;
+        for (k = 0; k < g_boardRoleN[g_board]; k += 1) {
+            s = g_boardRole[(g_board * 256) + k];
+            if (!BOTC_RoleIdValid(s)) {
+                continue;
+            }
+            if (BOTC_RoleTeam(s) != team) {
+                continue;
+            }
+            // 认知覆盖类（酒鬼 14 / 疯子 38 / 悟道者 118）、无神论者 83、隐士本人 174
+            // 与全员追忆占位身份 143..146 都不能当「以为的角色」。
+            if (s == 14 || s == 38 || s == 83 || s == 118 || s == 174) {
+                continue;
+            }
+            if (s >= 143 && s <= 146) {
+                continue;
+            }
+            if (pass == 0) {
+                shown = false;
+                for (other = 2; other <= 13; other += 1) {
+                    if (other == seat) {
+                        continue;
+                    }
+                    if (g_mark[(g_teller * 14) + other] - 1 == s) {
+                        shown = true;
+                    }
+                }
+                if (shown) {
+                    continue;              // 这张牌已经在别的座位上：同一张卡不在魔典上出现两次
+                }
+            }
+            n = n + 1;
+            if (RandomInt(1, n) == 1) {
+                pick = s;
+            }
+        }
+        if (pick >= 0) {
+            break;
+        }
+    }
+    if (pick >= 0) {
+        g_mark[(g_teller * 14) + seat] = pick + 1;      // 说书人魔典显示"以为的角色"
+        g_hermitBelieveRole[seat] = pick;
+        g_scrUsed[pick] = true;                         // 这张卡已经摆在魔典上：后续补发 / 替换不再重复发
+    }
+    g_tokOn[(((g_teller * 14) + seat) * 256) + 179] = true;   // 只打「是隐士」
+    if (pick >= 0) {
+        BOTC_PmStore(g_teller, "【隐士】" + BOTC_NameStr(seat) + " 真身是隐士，以为自己是「" + g_roleName[pick] + "」（" + cogName + "）。");
+    }
+    else {
+        BOTC_PmStore(g_teller, "【隐士】当前剧本没有可用的认知角色，保留真实身份；已放「是隐士」标记。");
+    }
+    return true;
+}
+
 // 随机发牌（说书人用）：按人数配比抽身份；抽到酒鬼时多抽一个镇民当他看到的身份，并打上"是酒鬼"
 void BOTC_Deal () {
     int n;
@@ -115143,9 +115294,6 @@ void BOTC_Deal () {
     int thr;                       // 【善良发座】场次门槛
     int eligSum;                   // 【善良发座】场次门槛候选的总权重
     int eligPick;                  // 【善良发座】场次门槛挑到的座位下标
-    int hermitSeat;                // 【隐士（174）】本局隐士的座位（0 = 无）
-    int hermitCog;                 // 【隐士（174）】隐士获得的认知偏差类型：0=无 / 8=酒鬼 / 49=疯子
-    int hermitBelieve;             // 【隐士（174）】隐士"以为自己是"的角色（酒鬼=镇民 / 疯子=恶魔）
     int catSum;                    // 【善良发座】本次抽签总权重
     int catPick;                   // 【善良发座】本次抽到的类别
     int catI;                      // 【善良发座】类别下标
@@ -117419,6 +117567,9 @@ void BOTC_Deal () {
             if (!BOTC_RoleIdValid(pick)) { continue; }
             if (pick == 14 || pick == 38) { continue; }       // 认知覆盖类不能当
             if (pick >= 143 && pick <= 146) { continue; }     // 全员追忆占位身份
+            // 【隐士（174）· 悟道者认知候选】（用户 2026-12-20）：剧本含酒鬼 / 疯子时隐士
+            //   自己就带认知偏差，不能再当悟道者的假外来者身份；不含时 174 照常可当。
+            if (pick == 174 && !BOTC_WudaoCogHermitOk()) { continue; }
             if (BOTC_RoleTeam(pick) != 1) { continue; }
             if (g_scrUsed[pick] && !(g_athDeal && !BOTC_DealRoleSingleton(pick))) { continue; }
             if (pick == 82 && g_scrUsed[77]) { continue; }    // 巡山人会把落难少女换进场，避免重复
@@ -117578,56 +117729,11 @@ void BOTC_Deal () {
         }
         g_tokOn[(((g_teller * 14) + i) * 256) + 49] = true;        // 是疯子
     }
-    // 【隐士（174）· 认知偏差自动发放】（用户 2026-12-04）：
-    //   当剧本中存在酒鬼(14)或疯子(38)时，随机发牌出现的隐士自动获得对应的认知偏差 token。
-    //   说书人魔典：g_mark 写酒鬼(14)/疯子(38)，打「是隐士」(179) +「是酒鬼」(8)/「是疯子」(49) token。
-    //   玩家魔典：通过 g_hermitBelieveRole[座位] 显示随机镇民/恶魔（以为的角色）。
-    hermitSeat = 0;
-    hermitCog = 0;
+    // 【隐士（174）· 认知偏差自动发放】（用户 2026-12-04；2026-12-20 改为统一入口）：
+    //   剧本含酒鬼(14) / 疯子(38) 时，随机发牌出现的隐士自带认知偏差并放「是隐士」179；
+    //   与手动配板 BOTC_RsApply 共用 BOTC_HermitCogSync()，两条路径口径一致、彼此幂等。
     for (i = 2; i <= 13; i += 1) {
-        if (!g_seatOn[i]) {
-            continue;
-        }
-        if (g_mark[(g_teller * 14) + i] - 1 == 174) {
-            hermitSeat = i;
-            break;
-        }
-    }
-    if (hermitSeat > 0) {
-        g_hermitSeat = hermitSeat;
-        g_hermitBelieveRole[hermitSeat] = -1;   // 首次地图运行时数组默认 0 也是合法角色，先清除无效认知显示
-        // 剧本包含酒鬼(14) → 隐士认知偏差：g_mark 写随机镇民（以为的角色），只打「是隐士」token(179)
-        if (BOTC_BoardHasRole(14)) {
-            hermitBelieve = BOTC_PickBoardRole(0);          // 从剧本镇民中随机选一个
-            if (hermitBelieve < 0) {
-                hermitBelieve = BOTC_PickBoardLastResort(0, -1);
-            }
-            if (hermitBelieve >= 0) {
-                g_mark[(g_teller * 14) + hermitSeat] = hermitBelieve + 1;  // 说书人魔典显示"以为的镇民"
-                g_hermitBelieveRole[hermitSeat] = hermitBelieve;
-                BOTC_PmStore(g_teller, "【隐士】" + BOTC_NameStr(hermitSeat) + " 真身是隐士，以为自己是「" + g_roleName[hermitBelieve] + "」（酒鬼认知偏差）。");
-            }
-            else {
-                BOTC_PmStore(g_teller, "【隐士】当前剧本没有可用的认知镇民，保留真实身份；不会使用剧本外角色。");
-            }
-            g_tokOn[(((g_teller * 14) + hermitSeat) * 256) + 179] = true; // 只打「是隐士」token
-        }
-        // 剧本包含疯子(38) → 隐士认知偏差：g_mark 写随机恶魔（以为的角色），只打「是隐士」token(179)
-        else if (BOTC_BoardHasRole(38)) {
-            hermitBelieve = BOTC_PickBoardRole(3);         // 从剧本恶魔中随机选一个
-            if (hermitBelieve < 0) {
-                hermitBelieve = BOTC_PickBoardLastResort(3, -1);
-            }
-            if (hermitBelieve >= 0) {
-                g_mark[(g_teller * 14) + hermitSeat] = hermitBelieve + 1;  // 说书人魔典显示"以为的恶魔"
-                g_hermitBelieveRole[hermitSeat] = hermitBelieve;
-                BOTC_PmStore(g_teller, "【隐士】" + BOTC_NameStr(hermitSeat) + " 真身是隐士，以为自己是「" + g_roleName[hermitBelieve] + "」（疯子认知偏差）。");
-            }
-            else {
-                BOTC_PmStore(g_teller, "【隐士】当前剧本没有可用的认知恶魔，保留真实身份；不会使用剧本外角色。");
-            }
-            g_tokOn[(((g_teller * 14) + hermitSeat) * 256) + 179] = true; // 只打「是隐士」token
-        }
+        BOTC_HermitCogSync(i);
     }
     // 【卡扎力（135）】转换后保持本次随机得到的全场外来者总数，不再额外叠加。
     BOTC_KazaliCompositionApply(oc);

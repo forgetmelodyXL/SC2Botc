@@ -1,0 +1,352 @@
+"""隐士（174）认知偏差自动发放 + 悟道者（118）认知候选排除 174（2026-12-20）。
+
+用户口径：
+  · 触发条件只看剧本：**剧本里存在酒鬼（14）或疯子（38）** 时，隐士自带对应认知偏差，
+    并自动放上 token 179「是隐士」；不看随机配板有没有把酒鬼 / 疯子的假身份选成隐士。
+  · 固定板 / 自定义剧本 / 随机配板走同一个判定：BOTC_Deal 与 BOTC_RsApply 都调用
+    BOTC_HermitCogSync()，重复结算幂等，第二局与换身份不残留。
+  · 悟道者的认知外来者候选：剧本含酒鬼 / 疯子时排除 174，其余角色不变；
+    剧本不含时 174 照常可以当假身份（这时真身靠「是悟道者」140 读回 118）。
+
+行为用例直接执行 scripts/BOTC.galaxy 的真实函数体（galaxy_lite），
+调用点、顺序与清理点用原文断言锁定，避免另抄一份算法。
+"""
+
+import re
+import sys
+import unittest
+from pathlib import Path
+
+TOOL_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = TOOL_ROOT.parent
+sys.path.insert(0, str(TOOL_ROOT))
+sys.path.insert(0, str(TOOL_ROOT / "tests"))
+
+from galaxy_check import FUNCTION_DEF, mask_galaxy_comments_and_strings, matching_brace
+from galaxy_lite import Array, run_function_body
+
+SCRIPT = PROJECT_ROOT / "scripts" / "BOTC.galaxy"
+
+# 用例里用到的角色索引 → 阵营（与脚本 g_roleTeam 一致）
+TEAM_OF = {
+    0: 0,      # 洗衣妇（镇民）
+    1: 0,      # 图书管理员（镇民）
+    3: 0,      # 厨师（镇民）
+    14: 1,     # 酒鬼（外来者）
+    38: 1,     # 疯子（外来者）
+    118: 0,    # 悟道者（镇民）
+    174: 1,    # 隐士（外来者）
+    111: 3,    # 堤丰之首（恶魔）
+    112: 2,    # 小怪宝（爪牙）
+}
+
+
+def load_script() -> str:
+    return SCRIPT.read_text(encoding="utf-8-sig")
+
+
+def function_body(source: str, name: str, clean: bool = True) -> str:
+    """取指定函数的函数体（clean=True 时去掉注释与字符串）。"""
+    masked = mask_galaxy_comments_and_strings(source)
+    for match in FUNCTION_DEF.finditer(masked):
+        if match.group(1) != name:
+            continue
+        opening = match.end() - 1
+        closing = matching_brace(masked, opening)
+        if closing < 0:
+            continue
+        return (masked if clean else source)[opening + 1 : closing]
+    raise AssertionError(f"脚本里找不到函数 {name}()")
+
+
+def executable(body: str) -> str:
+    """把 galaxy_lite 不支持的字符串字面量换成 0（文案另用原文断言）。"""
+    return mask_galaxy_comments_and_strings(re.sub(r'"[^"]*"', "0", body))
+
+
+class _Recorder:
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+
+    def __call__(self, *args):
+        self.calls.append(args)
+
+
+class _Board:
+    """当前剧本（g_boardRole[board*256 + i]）与阵营查询的测试替身。"""
+
+    def __init__(self, board: int, roles: list[int]) -> None:
+        self.board = board
+        self.roles = list(roles)
+
+    def board_has_role(self, r: int) -> bool:
+        return r in self.roles
+
+
+def hermit_scope(board_roles: list[int], seat: int = 7, mark: int = 175) -> tuple[dict, dict, _Recorder]:
+    board = _Board(7, board_roles)
+    seat_on = Array(14, "g_seatOn")
+    for i in range(2, 14):
+        seat_on.set(i, True)
+    tokens = Array(14 * 14 * 256, "g_tokOn")
+    marks = Array(14 * 14, "g_mark")
+    marks.set((1 * 14) + seat, mark)
+    believe = Array(14, "g_hermitBelieveRole")
+    for i in range(14):
+        believe.set(i, -1)
+    board_role = Array(151 * 256, "g_boardRole")
+    board_role_n = Array(151, "g_boardRoleN")
+    for i, r in enumerate(board.roles):
+        board_role.set((board.board * 256) + i, r)
+    board_role_n.set(board.board, len(board.roles))
+    names = Array(1001, "g_roleName")
+    for r in TEAM_OF:
+        names.set(r, r)
+    pm = _Recorder()
+    used = Array(1001, "g_scrUsed")
+    scope = {
+        "g_seatOn": seat_on,
+        "g_tokOn": tokens,
+        "g_mark": marks,
+        "g_hermitSeat": 0,
+        "g_hermitBelieveRole": believe,
+        "g_scrUsed": used,
+        "g_boardRole": board_role,
+        "g_boardRoleN": board_role_n,
+        "g_board": board.board,
+        "g_teller": 1,
+        "g_roleName": names,
+    }
+    funcs = {
+        "BOTC_BoardHasRole": board.board_has_role,
+        "BOTC_RoleIdValid": lambda r: 0 <= r <= 1000,
+        "BOTC_RoleTeam": lambda r: TEAM_OF.get(r, -1),
+        "BOTC_PmStore": pm,
+        "BOTC_NameStr": lambda q: 0,
+        "RandomInt": lambda lo, hi: lo,
+    }
+    return scope, funcs, pm
+
+
+class HermitCogSyncTests(unittest.TestCase):
+    """BOTC_HermitCogSync()：剧本含酒鬼 / 疯子 → 隐士带认知偏差并自动打 179。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        cls.body = executable(function_body(cls.text, "BOTC_HermitCogSync", clean=False))
+
+    def run_sync(self, board_roles: list[int], seat: int = 7, mark: int = 175):
+        scope, funcs, pm = hermit_scope(board_roles, seat, mark)
+        result = run_function_body(
+            self.body, scope, funcs, params=["seat"], args=[seat]
+        )
+        return result, scope, pm
+
+    # ── 触发口径只看剧本 ──────────────────────────────────────
+    def test_board_with_drunk_gives_hermit_drunk_cognition(self) -> None:
+        result, scope, pm = self.run_sync([0, 14, 174])
+        self.assertTrue(result)
+        self.assertTrue(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 179))
+        self.assertEqual(scope["g_hermitSeat"], 7)
+        self.assertEqual(scope["g_hermitBelieveRole"].get(7), 0)      # 以为自己是洗衣妇
+        self.assertEqual(scope["g_mark"].get((1 * 14) + 7), 0 + 1)
+        self.assertTrue(scope["g_scrUsed"].get(0))                     # 认知卡算本局已用
+        # 只打「是隐士」：不再叠「是酒鬼」8
+        self.assertFalse(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 8))
+        self.assertTrue(pm.calls)                                     # 说书人私聊有一条
+
+    def test_board_with_lunatic_gives_hermit_lunatic_cognition(self) -> None:
+        result, scope, _ = self.run_sync([3, 38, 111, 174])
+        self.assertTrue(result)
+        self.assertTrue(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 179))
+        self.assertEqual(scope["g_hermitBelieveRole"].get(7), 111)     # 以为自己是堤丰之首
+        self.assertFalse(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 49))
+
+    def test_drunk_wins_when_board_has_both(self) -> None:
+        # 两者同时存在属违规配板（开局限定），这里只锁定「酒鬼优先」与随机发牌一致
+        result, scope, _ = self.run_sync([1, 14, 38, 174])
+        self.assertTrue(result)
+        self.assertEqual(scope["g_hermitBelieveRole"].get(7), 1)
+
+    def test_board_without_drunk_or_lunatic_places_nothing(self) -> None:
+        result, scope, pm = self.run_sync([0, 3, 174])
+        self.assertFalse(result)
+        self.assertFalse(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 179))
+        self.assertEqual(scope["g_hermitBelieveRole"].get(7), -1)      # 没写认知记录
+        self.assertEqual(scope["g_mark"].get((1 * 14) + 7), 175)       # 魔典仍是隐士
+        self.assertEqual(pm.calls, [])
+
+    def test_no_cognition_card_still_places_hermit_token(self) -> None:
+        # 剧本只有疯子、没有任何别的恶魔 → 认知卡取不到，但「是隐士」照样要放（真身标记）
+        result, scope, pm = self.run_sync([3, 38, 174])
+        self.assertTrue(result)
+        self.assertTrue(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 179))
+        self.assertEqual(scope["g_hermitBelieveRole"].get(7), -1)
+        self.assertEqual(scope["g_mark"].get((1 * 14) + 7), 175)
+        self.assertTrue(pm.calls)
+
+    # ── 其他假身份不打 179 ───────────────────────────────────
+    def test_other_fake_identities_are_not_touched(self) -> None:
+        # 酒鬼自己的假身份（g_mark 是镇民）、疯子自己的假身份（恶魔）都不是隐士
+        for mark in (1, 4, 112):
+            with self.subTest(mark=mark):
+                result, scope, _ = self.run_sync([0, 3, 14, 174], mark=mark)
+                self.assertFalse(result)
+                self.assertFalse(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 179))
+                self.assertEqual(scope["g_mark"].get((1 * 14) + 7), mark)
+
+    def test_unused_seat_is_ignored(self) -> None:
+        scope, funcs, _ = hermit_scope([0, 14, 174])
+        scope["g_seatOn"].set(7, False)
+        result = run_function_body(
+            self.body, scope, funcs, params=["seat"], args=[7]
+        )
+        self.assertFalse(result)
+        self.assertFalse(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 179))
+
+    def test_wudao_or_marionette_believing_hermit_is_skipped(self) -> None:
+        # 魔典写着 174 也可能是悟道者（140）或提线木偶（118）的假身份：不能补 179 改写真身
+        for tok in (140, 118):
+            with self.subTest(tok=tok):
+                scope, funcs, _ = hermit_scope([0, 14, 174])
+                scope["g_tokOn"].set(((1 * 14) + 7) * 256 + tok, True)
+                result = run_function_body(
+                    self.body, scope, funcs, params=["seat"], args=[7]
+                )
+                self.assertFalse(result)
+                self.assertEqual(scope["g_hermitSeat"], 0)
+                self.assertEqual(scope["g_mark"].get((1 * 14) + 7), 175)
+                self.assertFalse(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 179))
+
+    # ── 幂等 ────────────────────────────────────────────────
+    def test_repeated_settlement_is_idempotent(self) -> None:
+        scope, funcs, _ = hermit_scope([0, 14, 174])
+        first = run_function_body(self.body, scope, funcs, params=["seat"], args=[7])
+        believed = scope["g_hermitBelieveRole"].get(7)
+        second = run_function_body(self.body, scope, funcs, params=["seat"], args=[7])
+        third = run_function_body(self.body, scope, funcs, params=["seat"], args=[7])
+        self.assertTrue(first)
+        self.assertFalse(second)
+        self.assertFalse(third)
+        self.assertEqual(scope["g_hermitBelieveRole"].get(7), believed)   # 不重掷
+        self.assertTrue(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 179))
+
+
+class HermitCogWiringTests(unittest.TestCase):
+    """两条发牌路径共用同一入口，且都排在玩家看到身份之前。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+
+    def test_single_definition(self) -> None:
+        self.assertEqual(self.text.count("bool BOTC_HermitCogSync (int seat) {"), 1)
+
+    def test_deal_calls_the_shared_helper(self) -> None:
+        body = function_body(self.text, "BOTC_Deal")
+        self.assertEqual(body.count("BOTC_HermitCogSync(i)"), 1)
+        # 排在把身份发给玩家副本之前
+        self.assertLess(body.find("BOTC_HermitCogSync(i)"), body.find("BOTC_ClaimHint();"))
+
+    def test_rs_apply_calls_the_shared_helper(self) -> None:
+        body = function_body(self.text, "BOTC_RsApply")
+        self.assertEqual(body.count("BOTC_HermitCogSync(i)"), 1)
+        sync = body.find("BOTC_HermitCogSync(i)")
+        # 排在悟道者认知外来者抽取之后（隐士座位此时 g_mark 还是 174，不会被当成假身份）
+        self.assertGreater(sync, body.find("cgTok = 140;"))
+        # 排在把身份下发到玩家副本之前（玩家看到身份时标记已就位）
+        self.assertLess(sync, body.find("BOTC_GrimResetPerPlayer();", sync))
+        self.assertLess(sync, body.find("BOTC_GrimRender(i);", sync))
+
+    def test_rs_apply_runs_after_marionette_sync(self) -> None:
+        body = function_body(self.text, "BOTC_RsApply")
+        self.assertGreater(body.find("BOTC_HermitCogSync(i)"), body.find("BOTC_MarionetteSync();"))
+
+
+class HermitResidueTests(unittest.TestCase):
+    """换身份 / 换说书人 / 第二局不残留。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+
+    def test_set_seat_role_clears_token_and_records(self) -> None:
+        clean = mask_galaxy_comments_and_strings(self.text)
+        body = function_body(self.text, "BOTC_SetSeatRole")
+        self.assertIn("+ 179] = false;", body)
+        self.assertIn("g_hermitSeat = 0;", body)
+        self.assertIn("g_hermitBelieveRole[seat] = -1;", body)
+        self.assertTrue(clean)
+
+    def test_reset_game_vars_clears_hermit_state_and_all_token_rows(self) -> None:
+        body = function_body(self.text, "BOTC_ResetGameVars")
+        self.assertIn("g_hermitSeat = 0;", body)
+        self.assertIn("g_hermitBelieveRole[2] = -1;", body)
+        self.assertIn("g_hermitBelieveRole[13] = -1;", body)
+        # 换局清空 14×14×256 全部 token：换过说书人也不能把上一局的 179 带进新局
+        self.assertIn("g_tokOn[(((i * 14) + j) * 256) + k] = false;", body)
+
+    def test_pregame_token_whitelist_untouched(self) -> None:
+        # 手动打 / 撤 179 的局前白名单与说书人提示保持原样
+        body = function_body(self.text, "BOTC_TokToggleAt", clean=False)
+        self.assertIn("if (!g_started && ob == g_teller && seat >= 2 && seat <= 13", body)
+        self.assertIn("t == 179", body)
+
+
+class WudaoHermitCandidateTests(unittest.TestCase):
+    """悟道者（118）的认知外来者候选：剧本含酒鬼 / 疯子时排除 174。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        cls.body = executable(function_body(cls.text, "BOTC_WudaoCogHermitOk", clean=False))
+
+    def run_ok(self, board_roles: list[int]) -> bool:
+        board = _Board(7, board_roles)
+        scope = {}
+        funcs = {"BOTC_BoardHasRole": board.board_has_role}
+        return bool(run_function_body(self.body, scope, funcs))
+
+    def test_excludes_hermit_when_board_has_drunk(self) -> None:
+        self.assertFalse(self.run_ok([0, 14, 174]))
+
+    def test_excludes_hermit_when_board_has_lunatic(self) -> None:
+        self.assertFalse(self.run_ok([0, 38, 174]))
+
+    def test_keeps_hermit_when_board_has_neither(self) -> None:
+        self.assertTrue(self.run_ok([0, 3, 118, 174]))
+        self.assertTrue(self.run_ok([0, 3, 118]))
+
+    def test_other_outsiders_are_not_affected(self) -> None:
+        # 只有 174 受这条规则影响：判定只看 14 / 38，不看其它外来者
+        self.assertNotIn("== 15", self.body)
+        self.assertNotIn("== 101", self.body)
+        self.assertTrue(self.run_ok([15, 101, 174]))
+
+    def test_both_candidate_pools_are_guarded(self) -> None:
+        deal = function_body(self.text, "BOTC_Deal")
+        rs = function_body(self.text, "BOTC_RsApply")
+        self.assertIn("if (pick == 174 && !BOTC_WudaoCogHermitOk()) { continue; }", deal)
+        self.assertIn("if (s == 174 && !BOTC_WudaoCogHermitOk()) {", rs)
+        # 认知覆盖类照旧排除，候选池没有别的放宽
+        self.assertIn("if (pick == 14 || pick == 38) { continue; }", deal)
+        self.assertIn("if (s == 14 || s == 38 || s == 83 || s == 118 || (s >= 143 && s <= 146)) {", rs)
+
+    def test_wudao_believing_hermit_reads_true_role_118(self) -> None:
+        clean = mask_galaxy_comments_and_strings(self.text)
+        start = clean.index("if (g_mark[(g_teller * 14) + q] - 1 == 174 && !g_tokOn")
+        opening = clean.index("{", start)
+        closing = matching_brace(clean, opening)
+        block = executable(clean[start : closing + 1])
+        marks = Array(14 * 14, "g_mark")
+        tokens = Array(14 * 14 * 256, "g_tokOn")
+        marks.set((1 * 14) + 7, 175)
+        scope = {"g_mark": marks, "g_tokOn": tokens, "g_teller": 1, "q": 7}
+        self.assertEqual(run_function_body(block, scope, {}), 174)      # 普通隐士
+        tokens.set(((1 * 14) + 7) * 256 + 140, True)
+        self.assertIsNone(run_function_body(block, scope, {}))          # 悟道者：不按 174 读
+
+
+if __name__ == "__main__":
+    unittest.main()
