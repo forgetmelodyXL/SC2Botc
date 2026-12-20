@@ -112,6 +112,12 @@
   夜序表只有 `BOTC_GrimInitData()` 里那一张，同一索引只能出现一次（`role audit --all`
   会在初始化函数内出现重复赋值时直接报错）；位次有值不等于要唤醒，农夫 / 灵言师这类
   只给非唤醒节点定位，唤醒与否由 `g_roleAct` 与 `BOTC_CanWakeAt()` 决定。
+- 玩家自定义角色（`301..500`）**不写** `g_noAllFirst` / `g_noAllOther`（2026-12-20 夜序改造）：
+  它们的位次来自自定义剧本槽位的插入键 `nf{ID}` / `no{ID}`，运行时由 `BOTC_CustomOrdBuild()`
+  重建到 `g_cOrdFirstKey` / `g_cOrdOtherKey`，`BOTC_NoFirstOf` / `BOTC_NoOtherOf` 只返回
+  `base` 位次。旧的 `nm{ID}` / `ab{ID}`（夜间行动顺序 / 能力类型）已彻底删除。
+  排序键统一 `base × 100 + sub`（内置 sub=50、插在前 10..49、插在后 51..90），
+  自动唤醒排序分也改成 ×100，详见 [custom-night-order-plan.md](custom-night-order-plan.md)。
 - 接入能力总表文本、详情页文本、关键词、身份图、夜序图和相克说明。
 - 新 token 同步 `g_tokName`、`g_tokShort`、`g_tokIcon`、`g_tokRole`。
 - 认知偏差整包现在有 5 类：酒鬼 14（token 8）、疯子 38（49）、提线木偶 93（118）、悟道者 118（140）、
