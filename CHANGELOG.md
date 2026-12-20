@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-21
+
+### 新功能
+- 【洗脑师（66）/ 狐媚娘（153）× 疯子目标二次确认】这两个爪牙在夜间选人 / 选人加角色时，如果选中的玩家**真身**是疯子（`BOTC_SeatTrueRole()` 读回 38，酒鬼 / 提线木偶 / 悟道者的伪装一律还原成真身，每次现算不缓存），不再直接结算，先给说书人弹一个二次确认面板（复用说书人【是 / 否】判定框，新增判定类型 35，只发给 `g_teller`，玩家侧看不到）：**确认** → 恢复这一次选择并重入 `BOTC_SkillConfirmCore()`，洗脑 / 魅惑按原逻辑照常结算（含中毒 / 酒鬼失效分支，以及洗脑师原有的「目标登记为恶魔」判定）；**取消** → 本次选择不生效、不消耗能力，清掉目标（洗脑师连已选角色槽一起清）后由 `BOTC_SkillOpen()` 重新打开选择面板。拦截点：洗脑师在 `BOTC_ComboResolve()` 的 `r == 66` 分支（`BOTC_SkillWorks()` 之后、`BOTC_CerenApply()` 之前），狐媚娘在 `BOTC_SkillConfirmCore()` 的 `r == 153` 分支（`BOTC_TellSkillChoice()` / `BOTC_VixenChoose()` 之前）；其他角色、普通目标、以及「表面是疯子但真身不是 38」一律不弹。等待确认期间玩家重复点确认由 `g_lunAskOn` / `g_lunAskSeat` 直接忽略，重复点面板按钮只结算一次（`BOTC_LunaticAskAnswerCore()` 先清待确认标记再分支）；换座（发起人或目标）、换说书人、切阶段、第二局统一走 `BOTC_LunaticAskClose()`，不残留 `g_lunAsk*`。新增 `tools/tests/test_lunatic_target_confirm.py`（21 条：真身 / 表面疯子 / 普通目标与角色过滤、确认恢复选择、取消清空且不消耗、重复点击幂等、说书人可见与玩家侧不泄露、两个角色的接线顺序、重置点），同步 `roles/role_066_cerenovus.json`、`roles/role_153_vixen.json`、`docs/agents/game-flow.md`、`docs/agents/regression.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+
 ## 2026-12-20
 
 ### 新功能

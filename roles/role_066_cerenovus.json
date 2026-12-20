@@ -86,6 +86,11 @@
       "kind": "custom",
       "id": "cleanup",
       "notes": "BOTC_CerenDawnClear 黎明收掉上一夜记录，BOTC_CerenSourceGone 在洗脑师离场时撤销。"
+    },
+    {
+      "kind": "custom",
+      "id": "lunatic_target_confirm",
+      "notes": "夜间选中目标真身为疯子（BOTC_SeatTrueRole 读回 38）时先由 BOTC_JudgeAsk(35) 弹说书人二次确认；确认后重入 BOTC_SkillConfirmCore 照原逻辑结算，取消则本次不生效、不消耗能力，并由 BOTC_SkillOpen 重新打开选择面板。"
     }
   ],
   "randomness": {
@@ -97,7 +102,9 @@
       "BOTC_CerenApply",
       "BOTC_CerenSeatMad",
       "BOTC_CerenDawnClear",
-      "BOTC_CerenSourceGone"
+      "BOTC_CerenSourceGone",
+      "BOTC_LunaticAskOpen",
+      "BOTC_LunaticAskAnswer"
     ],
     "required_symbols": [
       "g_roleName[66]",
@@ -111,12 +118,14 @@
     "每晚指定一名玩家与一个善良角色，要求其疯狂证明。",
     "未疯狂证明的玩家可能被说书人处决。",
     "黎明清除上一夜的疯狂记录。",
-    "洗脑师离场时撤销其疯狂要求。"
+    "洗脑师离场时撤销其疯狂要求。",
+    "选中的目标真身是疯子时先弹说书人二次确认；取消后重选且不消耗当晚能力。"
   ],
   "acceptance": [
     "每晚指定一名玩家与一个善良角色，要求其疯狂证明。",
     "未疯狂证明的玩家可能被说书人处决。",
     "黎明清除上一夜的疯狂记录。",
-    "洗脑师离场时撤销其疯狂要求。"
+    "洗脑师离场时撤销其疯狂要求。",
+    "选中的目标真身是疯子时先弹说书人二次确认；取消后重选且不消耗当晚能力。"
   ]
 }

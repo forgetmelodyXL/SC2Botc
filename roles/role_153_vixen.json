@@ -91,6 +91,11 @@
       "kind": "custom",
       "id": "execution_turns_chosen_evil",
       "notes": "狐媚娘因处决死亡后，在下一夜她的触发位让仍为善良的受选者转为邪恶。"
+    },
+    {
+      "kind": "custom",
+      "id": "lunatic_target_confirm",
+      "notes": "首夜选中目标真身为疯子（BOTC_SeatTrueRole 读回 38）时先由 BOTC_JudgeAsk(35) 弹说书人二次确认；确认后重入 BOTC_SkillConfirmCore 照原逻辑结算，取消则本次不生效、不消耗能力，并由 BOTC_SkillOpen 重新打开选择面板。"
     }
   ],
   "randomness": {
@@ -105,7 +110,8 @@
     "受选者已经是邪恶阵营时阵营不变",
     "非处决死亡不会触发阵营变化",
     "被魅惑标记在触发处理或来源离场时移除",
-    "狐媚娘不进入全员追忆"
+    "狐媚娘不进入全员追忆",
+    "首夜选中的目标真身是疯子时先弹说书人二次确认；取消后重选且不消耗首夜能力"
   ],
   "implementation": {
     "required_functions": [
@@ -113,7 +119,9 @@
       "BOTC_VixenSync",
       "BOTC_VixenExecPending",
       "BOTC_VixenNightStep",
-      "BOTC_VixenClear"
+      "BOTC_VixenClear",
+      "BOTC_LunaticAskOpen",
+      "BOTC_LunaticAskAnswer"
     ],
     "required_symbols": [
       "g_vixenSeat",

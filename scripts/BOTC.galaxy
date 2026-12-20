@@ -1752,6 +1752,13 @@ int         g_judgeC;           // kind 1：角色索引
 int         g_judgeAskSec;       // 贞洁者 × 间谍、魔像 × 陌客：剩余 0.5 秒 tick 数（10 = 5 秒）
 int         g_judgeTimeoutAns;   // 上述特殊相克：超时按真实角色类型自动作答（-1 = 无，0/1 = 否/是）
 int         g_alcJudgePass;      // 【炼金术士】说书人已同意放行的座位，0 = 无；防止重入二次确认
+// 【洗脑师（66）/ 狐媚娘（153）× 疯子目标】（用户 2026-12-21）：目标真身是疯子时先让说书人二次确认
+int         g_lunAskOn;          // 1 = 正在等说书人确认；0 = 没有待确认
+int         g_lunAskSeat;        // 发起这一次选择的座位（逻辑格 1..13）
+int         g_lunAskRole;        // 66 = 洗脑师；153 = 狐媚娘
+int         g_lunAskTarget;      // 这次选中的目标座位
+int         g_lunAskPick;        // 洗脑师同一次选的角色（0 = 不适用）
+int         g_lunAskPass;        // 说书人已同意的座位，重入结算时跳过确认（一次性）
 // 【赏金猎人 · 首夜设置调整】（用户 2026-11-01）：每个座位上「先提醒调阵营」这一步做过没有
 bool[14]    g_bountySetupDone;
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
@@ -4032,6 +4039,13 @@ void   BOTC_CourtierApplyNow (int p, int seat, int role);   // 侍臣最终落�
 void   BOTC_CourtierTick ();            // 侍臣：昼夜各减 1，共 6 次
 void   BOTC_JudgeAsk (int kind, string title, int a, int b, int c);  // 说书人【是 / 否】判定
 void   BOTC_JudgeAnswer (int yes);
+// 【洗脑师 / 狐媚娘 × 疯子目标】（用户 2026-12-21）：目标真身是疯子 → 说书人二次确认
+bool   BOTC_LunaticAskNeeded (int role, int t);
+string BOTC_LunaticAskTitle (int role, int p, int t, int pick);
+int    BOTC_LunaticAskOpen (int role, int p, int t, int pick);
+int    BOTC_LunaticAskAnswerCore (int yes);
+void   BOTC_LunaticAskAnswer (int yes);
+void   BOTC_LunaticAskClose ();
 void   BOTC_MinstrelApply (int executed, int m);            // 吟游诗人：真正落全员醉酒
 void   BOTC_ProfessorResolve (int p, int seat);
 void   BOTC_RestoreOneShot (int q);
@@ -23500,6 +23514,7 @@ void BOTC_ResetGameVars () {
     g_hagConfirmOk = false;
     g_hagDamselBypass = false;
     BOTC_LleechSelfAskClose();          // 【痢蛭】第二局不残留「把自己选为宿主」的待确认状态
+    BOTC_LunaticAskClose();             // 【洗脑师 / 狐媚娘 × 疯子目标】第二局不残留待确认状态
     g_damselAsk = 0;
     g_damselAskA = 0;
     g_damselAskB = 0;
@@ -35868,6 +35883,7 @@ void BOTC_PhaseUiForceClose (bool keepPanels) {
     g_hagAskRole = 0;
     g_hagAskActor = 0;
     BOTC_LleechSelfAskClose();          // 【痢蛭】切阶段 / 中途取消不残留「把自己选为宿主」的待确认状态
+    BOTC_LunaticAskClose();             // 【洗脑师 / 狐媚娘 × 疯子目标】切阶段 / 中途取消不残留待确认状态
     // ② 说书人正在点的座位模式：换座位 / 换说书人 / 踢人 / 邀请 / 伪造魔典 / 处决 / 死亡
     BOTC_SwapCancelAll();
     g_tellerPick = 0;
@@ -66081,6 +66097,8 @@ void BOTC_JudgeAsk (int kind, string title, int a, int b, int c) {
     if (kind == 32) { yl = "是：同意结算"; nl = "否：退回重选"; }
     // 【暴乱×镇长】（2026-12-18）
     if (kind == 33) { yl = "是：停止提名链"; nl = "否：继续提名"; }
+    // 【洗脑师 / 狐媚娘 × 疯子目标】（用户 2026-12-21）：确认后按原逻辑继续，取消则重开选择面板。
+    if (kind == 35) { yl = "是：确认生效"; nl = "否：重新选择"; }
     if (g_judgeKind != 0) {
         BOTC_JudgeAnswer(0);                 // 上一个没答完 → 先按「否」收掉
     }
@@ -66442,6 +66460,11 @@ void BOTC_JudgeAnswer (int yes) {
         }
         return;
     }
+    // 【洗脑师 / 狐媚娘 × 疯子目标】（用户 2026-12-21）：确认 → 重入原结算；取消 → 不生效并重开面板。
+    if (kind == 35) {
+        BOTC_LunaticAskAnswer(yes);
+        return;
+    }
     if (kind == 32) {
         if (yes != 0) {
             g_alcJudgePass = a;
@@ -66459,6 +66482,139 @@ void BOTC_JudgeAnswer (int yes) {
             BOTC_SkillOpen(a);
         }
         return;
+    }
+}
+
+// ■ 【洗脑师（66）/ 狐媚娘（153）× 疯子目标】（用户 2026-12-21）
+//   这两个角色在夜间选人时，如果目标**真身**是疯子（38），不直接生效，先弹给说书人二次确认：
+//   确认 → 恢复这一次选择并重入 BOTC_SkillConfirmCore，按原逻辑照常结算；
+//   取消 → 这一次选择不生效、不消耗能力，清掉目标后用 BOTC_SkillOpen 重新打开选择面板。
+//   判定一律走 BOTC_SeatTrueRole()（酒鬼 / 疯子 / 提线木偶的伪装都读回真身），每次现算、不缓存。
+bool BOTC_LunaticAskNeeded (int role, int t) {
+    if (role != 66 && role != 153) {
+        return false;
+    }
+    if (t < 2 || t > 13) {
+        return false;
+    }
+    return (BOTC_SeatTrueRole(t) == 38);
+}
+
+string BOTC_LunaticAskTitle (int role, int p, int t, int pick) {
+    if (role == 66) {
+        return "【洗脑师】" + BOTC_NameStr(p) + " 选择了 " + BOTC_NameStr(t) +
+            "，并要求他疯狂证明自己是「" + BOTC_RoleNameSafe(pick) + "」。目标是疯子，是否确认这次洗脑？";
+    }
+    return "【狐媚娘】" + BOTC_NameStr(p) + " 选择了 " + BOTC_NameStr(t) + "。目标是疯子，是否确认这次选择？";
+}
+
+// 弹出说书人二次确认（1 = 已弹出 / 0 = 不需要）：先收掉上一份，绝不同时开两个面板。
+int BOTC_LunaticAskOpen (int role, int p, int t, int pick) {
+    if (p < 1 || p > 13) {
+        return 0;
+    }
+    if (!BOTC_LunaticAskNeeded(role, t)) {
+        return 0;
+    }
+    BOTC_LunaticAskClose();
+    g_lunAskOn = 1;
+    g_lunAskSeat = p;
+    g_lunAskRole = role;
+    g_lunAskTarget = t;
+    g_lunAskPick = pick;
+    g_skillPicking[p] = false;
+    DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), false);
+    BOTC_JudgeAsk(35, BOTC_LunaticAskTitle(role, p, t, pick), p, t, pick);
+    return 1;
+}
+
+// 说书人的答复（幂等）：1 = 确认（置一次性 g_lunAskPass）/ 2 = 取消（已清掉这一次选择）/ 0 = 没有待确认。
+//   重复点击 / 重复派发只会拿到 0，不会二次结算，也不会重复消耗能力。
+int BOTC_LunaticAskAnswerCore (int yes) {
+    int seat;
+    int role;
+    if (g_lunAskOn == 0) {
+        return 0;
+    }
+    seat = g_lunAskSeat;
+    role = g_lunAskRole;
+    g_lunAskOn = 0;
+    if (seat < 1 || seat > 13) {
+        g_lunAskPass = 0;
+        return 0;
+    }
+    if (yes != 0) {
+        g_lunAskPass = seat;
+        g_skillPicking[seat] = false;
+        g_skillT1[seat] = g_lunAskTarget;
+        if (role == 66) {
+            g_skillRoleSel[seat] = g_lunAskPick + 1;
+        }
+        return 1;
+    }
+    // 取消：这一次选择整体作废（不消耗能力），由调用方重新打开选择面板
+    g_lunAskPass = 0;
+    g_skillPicking[seat] = false;
+    g_skillT1[seat] = 0;
+    g_skillT2[seat] = 0;
+    g_skillT3[seat] = 0;
+    g_skillRoleSel[seat] = 0;
+    return 2;
+}
+
+void BOTC_LunaticAskAnswer (int yes) {
+    int act;
+    int p;
+    int role;
+    int t;
+    p = g_lunAskSeat;
+    role = g_lunAskRole;
+    t = g_lunAskTarget;
+    act = BOTC_LunaticAskAnswerCore(yes);
+    if (act == 0 || p < 1 || p > 13) {
+        return;
+    }
+    if (act == 1) {
+        BOTC_PmStore(g_teller, "【" + BOTC_RoleNameSafe(role) + "】说书人确认 " + BOTC_NameStr(p) +
+            " 选择疯子 " + BOTC_NameStr(t) + " → 按原逻辑照常结算。");
+        // 重入统一结算入口：g_lunAskPass 让这一次选择跳过二次确认，其余分支完全照原逻辑跑；
+        //   借来的能力（炼金术士）已经在这一份选择上同意过一次，重入时不再重复弹「是否同意结算」。
+        g_alcJudgePass = p;
+        BOTC_SkillConfirmCore(p);
+        g_alcJudgePass = 0;
+        g_lunAskPass = 0;
+        return;
+    }
+    BOTC_PmStore(g_teller, "【" + BOTC_RoleNameSafe(role) + "】说书人取消 " + BOTC_NameStr(p) +
+        " 对疯子 " + BOTC_NameStr(t) + " 的选择 → 本次不生效、不消耗能力，已让他重新选择。");
+    BOTC_Notice(BOTC_SeatPid(p), "说书人不同意这次选择：请重新选择一名玩家。");
+    if (g_skillDlg[p] != 0) {
+        DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), false);
+    }
+    BOTC_SkillOpen(p);
+}
+
+// 撤回待确认状态（第二局 / 切阶段 / 换座 / 换说书人 / 被新面板顶掉）：不结算、不留状态。
+void BOTC_LunaticAskClose () {
+    if (g_lunAskOn == 0) {
+        return;
+    }
+    g_lunAskOn = 0;
+    g_lunAskSeat = 0;
+    g_lunAskRole = 0;
+    g_lunAskTarget = 0;
+    g_lunAskPick = 0;
+    g_lunAskPass = 0;
+    if (g_judgeKind == 35) {
+        g_judgeKind = 0;
+        g_judgeA = 0;
+        g_judgeB = 0;
+        g_judgeC = 0;
+        g_judgeAskSec = 0;
+        g_judgeTimeoutAns = -1;
+        if (g_judgeDlg != 0) {
+            DialogSetVisible(g_judgeDlg, PlayerGroupAll(), false);
+        }
     }
 }
 
@@ -71227,6 +71383,7 @@ void BOTC_ComboResolve (int p) {
     int t;
     int role;
     int k;
+    bool lunPass;              // 【洗脑师 × 疯子目标】这一次是否已获说书人确认（一次性放行）
     r = BOTC_ActRoleOf(p);
     if (!BOTC_ComboRole(r)) {
         return;
@@ -71277,8 +71434,16 @@ void BOTC_ComboResolve (int p) {
         BOTC_GambleGuess(p, role);
     }
     else if (r == 66) {
+        // 【洗脑师 × 疯子目标】（用户 2026-12-21）：一次性放行标记到这儿就消费掉，不残留到后续技能。
+        lunPass = (g_lunAskPass == p);
+        g_lunAskPass = 0;
         if (!BOTC_SkillWorks(p)) {
             BOTC_PmStore(g_teller, "【洗脑师】" + BOTC_NameStr(p) + " 中毒/酒鬼/提线木偶 → 这一次能力失效（没有让他疯狂）。");
+        }
+        // 【洗脑师 × 疯子目标】（用户 2026-12-21）：目标真身是疯子 → 先让说书人二次确认；
+        //   确认后重入统一结算入口照原逻辑跑，取消则清掉这一次选择、重开面板，不消耗能力。
+        else if (!lunPass && BOTC_LunaticAskOpen(66, p, t, role) != 0) {
+            return;
         }
         // 【洗脑师 × 恶魔目标二次确认】（用户 2026-12-08）：目标登记为恶魔时，先弹说书人判定弹窗；
         //   说书人同意 → 直接应用洗脑；不同意 → 清掉这次选择、重弹面板让玩家重新选择。
@@ -80355,6 +80520,7 @@ void BOTC_SkillConfirmCore (int p) {
     bool goonHit;
     bool noAttack;                // 【入殓师 × 痢蛭】本夜只跳过恶魔攻击，不跳过进场选宿主
     bool demonJudgePass;          // 本次重入已获说书人同意；进入函数即消费全局标记，避免提前 return 后残留
+    bool lunPass;                 // 【洗脑师 / 狐媚娘 × 疯子目标】这一次是否已获说书人确认（一次性放行）
     bool guideReal;               // 【引路人（156）× 数学家】：这次自动检测是否真的查到邪恶 token（不含相克补的"是"）
     int nr;                       // 舞蛇人（49）交换角色时用：新恶魔拿到的角色
     int nrP;                      // 【交换时"换给恶魔"的那个角色】（用户 2026-10-12）：= 选人这位的真身
@@ -80472,6 +80638,10 @@ void BOTC_SkillConfirmCore (int p) {
     //   18 间谍 / 75 寡妇按相克规则无法借到；84 精神病患者 / 99 哥布林是白天公开触发，不在这里拦截。
     //   弹窗等待期间重复点确认直接忽略；同意后用 g_alcJudgePass 放行本次重入。
     if (g_judgeKind == 32 && g_judgeA == p) {
+        return;
+    }
+    // 【洗脑师 / 狐媚娘 × 疯子目标】等说书人二次确认期间，玩家重复点确认直接忽略，不重复提交。
+    if (g_lunAskOn != 0 && g_lunAskSeat == p) {
         return;
     }
     if (g_alcJudgePass != p && p >= 2 && p <= 13 && g_who[p] != g_teller &&
@@ -80773,6 +80943,15 @@ void BOTC_SkillConfirmCore (int p) {
         t = g_skillT1[p];
         if (t < 2 || t > 13) {
             BOTC_NoticeSub(BOTC_SeatPid(p), "先选择一名玩家。");
+            return;
+        }
+        // 【狐媚娘 × 疯子目标】（用户 2026-12-21）：目标真身是疯子 → 先让说书人二次确认。
+        lunPass = (g_lunAskPass == p);
+        g_lunAskPass = 0;
+        if (!lunPass && BOTC_LunaticAskOpen(153, p, t, 0) != 0) {
+            g_skillT1[p] = 0;
+            g_skillT2[p] = 0;
+            g_skillT3[p] = 0;
             return;
         }
         BOTC_TellSkillChoice(p, -1);
@@ -90588,6 +90767,7 @@ void BOTC_SeatChangeUiCancel () {
     g_hagAskRole = 0;
     g_hagAskActor = 0;
     BOTC_LleechSelfAskClose();          // 【痢蛭】换座位取消不残留「把自己选为宿主」的待确认状态
+    BOTC_LunaticAskClose();             // 【洗脑师 / 狐媚娘 × 疯子目标】换座位取消不残留待确认状态
     // ② 说书人正在点的座位模式：换座位 / 踢人 / 邀请 / 伪造魔典 / 处决 / 死亡
     //   换座位的选择状态直接清空，不走 BOTC_SwapCancelAll()：调用点还要用 g_swapPickBy
     //   给发起人发「换位完成」的确认，这里不能让它再补一句「换座位已经关闭了…这一按取消」。
@@ -91955,6 +92135,10 @@ void BOTC_SeatSwap (int x, int y) {
     if (g_lleechAskP >= 2 && g_lleechAskP <= 13 && (g_lleechAskP == x || g_lleechAskP == y)) {
         BOTC_LleechSelfAskClose();
     }
+    // 【洗脑师 / 狐媚娘 × 疯子目标】换位牵涉到待确认的发起人或目标 → 撤回，换完让他重新选
+    if (g_lunAskOn != 0 && (g_lunAskSeat == x || g_lunAskSeat == y || g_lunAskTarget == x || g_lunAskTarget == y)) {
+        BOTC_LunaticAskClose();
+    }
     BOTC_BrewerRecClear(x);
     BOTC_BrewerRecClear(y);
     // 【换位前冻结双方原始「座位 + 名字」】（用户 2026-11-15）：播报 / 留档都用换位前的人，
@@ -92087,6 +92271,7 @@ void BOTC_TellerHandover (int p, int seat) {
     nNew = BOTC_FixedPlayerName(seat);
     // 【痢蛭 · 把自己选为宿主】换说书人同样会重排「谁是哪个座位」→ 撤回待确认，不残留旧格子的状态
     BOTC_LleechSelfAskClose();
+    BOTC_LunaticAskClose();    // 【洗脑师 / 狐媚娘 × 疯子目标】换说书人后不残留旧说书人的待确认
     BOTC_SwapOwnShownCapture();    // 【换位前】记下谁本来就看得见自己的身份（用户 2026-11-07）
     // ① 魔典「谁看到什么」的矩阵。⚠【行列是两套坐标系】（用户 2026-10-07 报「第二次换位就乱」）：
     //    · **行 = 观察者 = 物理座位**（谁知道什么）→ 老说书人 old 与 新说书人 newSeat 两行对调，
