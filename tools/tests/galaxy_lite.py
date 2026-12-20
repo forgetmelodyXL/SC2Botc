@@ -132,7 +132,7 @@ class Parser:
         kind, value = self.peek()
         if value == "{":
             return ("block", self.parse_block())
-        if value in ("int", "bool", "string"):
+        if value in ("int", "bool", "string", "bank"):
             self.next()
             name = self.expect_name()
             if value == "bool":
