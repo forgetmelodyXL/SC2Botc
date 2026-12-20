@@ -55,7 +55,7 @@
     {
       "kind": "custom",
       "id": "no_poison_drunk",
-      "notes": "在场且存活（已入座、真身 83、未死亡）的无神论者永远不会中毒 / 醉酒：中毒 / 醉酒会让他的能力失效，而场上本来就没有恶魔，BOTC_CheckWin 会立刻判善良胜，说书人事后无法再用打破规则挽回。效果取消统一收在 BOTC_SeatIsDrunkRaw / BOTC_SeatIsDrunk / BOTC_SeatIsPoisonedOther / BOTC_SeatIsPoisoned 的入口，token 清单见 BOTC_TokIsImpairTok；说书人手动放置由 BOTC_AtheistBlockTokAdd 拦在写入之前，自动来源由 0.5 秒 tick 的 BOTC_AtheistImpairSync 按「同一夜同一座位只提示一次」告知说书人，中途变成无神论者由 BOTC_AtheistImpairPurge 清掉身上已有标记。死亡后不再保护。"
+      "notes": "在场且存活（已入座、真身 83、未死亡）且场上没有存活恶魔（BOTC_DemonAliveOn 为假；口径与 BOTC_CheckWin 的无存活恶魔判胜一致：只看 BOTC_SettledDead 的确定死亡 + 真身阵营 3，小怪宝局按照看者 g_lmSeat 判）的无神论者永远不会中毒 / 醉酒：中毒 / 醉酒会让他的能力失效，而场上本来就没有恶魔，BOTC_CheckWin 会立刻判善良胜，说书人事后无法再用打破规则挽回。场上一旦存在存活恶魔（麻脸巫婆造出 / 召唤师召唤 / 小怪宝照看者），免疫立即失效、照常中毒醉酒，行为与加这条守卫之前完全一致；恶魔死亡或离开后免疫恢复，判定每次现算不做缓存。效果取消统一收在 BOTC_SeatIsDrunkRaw / BOTC_SeatIsDrunk / BOTC_SeatIsPoisonedOther / BOTC_SeatIsPoisoned 的入口，token 清单见 BOTC_TokIsImpairTok；说书人手动放置由 BOTC_AtheistBlockTokAdd 拦在写入之前，自动来源由 0.5 秒 tick 的 BOTC_AtheistImpairSync 按「同一夜同一座位只提示一次」告知说书人，中途变成无神论者由 BOTC_AtheistImpairPurge 清掉身上已有标记。死亡后不再保护。"
     }
   ],
   "randomness": {
@@ -67,6 +67,7 @@
       "BOTC_AtheistOn",
       "BOTC_DealAtheistKeep",
       "BOTC_AtheistImpairImmune",
+      "BOTC_DemonAliveOn",
       "BOTC_TokIsImpairTok",
       "BOTC_AtheistBlockTokAdd",
       "BOTC_AtheistImpairSync",
@@ -85,6 +86,7 @@
     "说书人被处决时善良阵营获胜，即使无神论者已死亡。",
     "说书人可以按规则例外处理能力结算。",
     "无神论者在场时不会中毒 / 醉酒，任何来源都被自动取消并提示说书人一次。",
+    "场上出现存活恶魔后不再免疫，照常中毒 / 醉酒；恶魔死亡或离开后免疫恢复。",
     "说书人手动给无神论者放置中毒 / 醉酒标记被拦住。",
     "无神论者死亡后不再保护，毒醉恢复正常。",
     "第二局恢复正常配板。"
@@ -94,6 +96,7 @@
     "说书人被处决时善良阵营获胜，即使无神论者已死亡。",
     "说书人可以按规则例外处理能力结算。",
     "无神论者在场时不会中毒 / 醉酒，任何来源都被自动取消并提示说书人一次。",
+    "场上出现存活恶魔后不再免疫，照常中毒 / 醉酒；恶魔死亡或离开后免疫恢复。",
     "说书人手动给无神论者放置中毒 / 醉酒标记被拦住。",
     "无神论者死亡后不再保护，毒醉恢复正常。",
     "第二局恢复正常配板。"

@@ -6,6 +6,8 @@
 覆盖：
   1. 中毒 / 醉酒 token 清单（BOTC_TokIsImpairTok）覆盖全部来源，且不误伤失去能力类 token；
   2. BOTC_AtheistImpairImmune：在场且存活的无神论者才免疫，死亡 / 离场 / 别的身份都不算；
+     并且免疫**只在场上没有存活恶魔时生效** —— 有存活恶魔（含小怪宝照看者）时照常可中毒 / 醉酒，
+     恶魔中途死亡 / 出现时判定立刻跟着变；
   3. 各个毒醉来源（通用中毒、侍臣、旅店老板、吟游诗人、解谜大师、水手、心上人、哲学家……）
      落在无神论者身上时 BOTC_SeatIsDrunk / BOTC_SeatIsPoisoned 一律返回 false，落到别人身上照旧；
   4. BOTC_SeatImpairedCore 因此返回 false → 能力不会失效（这才是「游戏不会立刻结束」的关键）；
@@ -125,6 +127,8 @@ def base_scope() -> dict:
         "g_nightNum": 1,
         "g_started": True,
         "g_philoDrunkEval": 0,
+        "g_lmOn": False,
+        "g_lmSeat": 0,
     }
 
 
@@ -135,8 +139,12 @@ def real(scope: dict, funcs: dict, *names: str) -> None:
         funcs[name] = lambda *args, _b=body: run_function_body(_b, scope, funcs)
 
 
+DEMON = 7
+IMP = 21                    # 小恶魔：恶魔阵营
+
+
 def base_funcs(scope: dict, roles=None, dead=None) -> dict:
-    """默认：3 号是无神论者且在场存活，5 号是普通镇民。"""
+    """默认：3 号是无神论者且在场存活，5 号是普通镇民；默认场上没有恶魔。"""
     role_map = {ATHEIST: 83, OTHER: 0} if roles is None else roles
     dead_set = set() if dead is None else dead
     calls = {"notice": [], "grim": 0}
@@ -146,6 +154,11 @@ def base_funcs(scope: dict, roles=None, dead=None) -> dict:
 
     funcs = {
         "BOTC_SeatRealRole": lambda q: role_map.get(q, 0),
+        "BOTC_SeatTrueRole": lambda q: role_map.get(q, 0),
+        "BOTC_RoleTeam": lambda r: 3 if r == IMP else 0,
+        "BOTC_RoleIsCustom": lambda r: 301 <= r <= 1000,
+        "BOTC_SettledDead": lambda q: q in dead_set,
+        "BOTC_SeatDead": lambda q: q in dead_set,
         "BOTC_SeatDead": lambda q: q in dead_set,
         "BOTC_SeatImpaired": lambda q: False,
         "BOTC_SeatImpairedRaw": lambda q: False,
@@ -176,6 +189,7 @@ def chain(scope: dict, funcs: dict) -> dict:
     real(
         scope,
         funcs,
+        "BOTC_DemonAliveOn",
         "BOTC_AtheistImpairImmune",
         "BOTC_TokIsImpairTok",
         "BOTC_SeatHasImpairMark",
@@ -484,6 +498,114 @@ class PurgeTests(unittest.TestCase):
         self.assertEqual(funcs["_calls"]["grim"], 0)
 
 
+class DemonConditionTests(unittest.TestCase):
+    """【追加口径】免疫只在场上没有存活恶魔时生效（用户 2026-12-20）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.immune_body = function_body("BOTC_AtheistImpairImmune")
+        cls.demon_body = function_body("BOTC_DemonAliveOn")
+
+    def build(self, roles=None, dead=None, lm_on=False, lm_seat=0):
+        scope = base_scope()
+        scope["g_lmOn"] = lm_on
+        scope["g_lmSeat"] = lm_seat
+        roles = {ATHEIST: 83, OTHER: 0} if roles is None else dict(roles)
+        funcs = chain(scope, base_funcs(scope, roles=roles, dead=dead))
+        return scope, funcs, roles
+
+    def demon_alive(self, scope, funcs) -> bool:
+        return bool(run_function_body(self.demon_body, scope, funcs))
+
+    def immune(self, scope, funcs, seat=ATHEIST) -> bool:
+        scope["q"] = seat
+        return bool(run_function_body(self.immune_body, scope, funcs))
+
+    def poisoned(self, scope, funcs, seat) -> bool:
+        scope["q"] = seat
+        return bool(run_function_body(function_body("BOTC_SeatIsPoisoned"), scope, funcs))
+
+    def drunk(self, scope, funcs, seat) -> bool:
+        scope["q"] = seat
+        return bool(run_function_body(function_body("BOTC_SeatIsDrunk"), scope, funcs))
+
+    def impaired(self, scope, funcs, seat) -> bool:
+        scope["q"] = seat
+        return bool(run_function_body(function_body("BOTC_SeatImpairedCore"), scope, funcs))
+
+    # ── 判定本身 ────────────────────────────────────────────────
+    def test_no_living_demon_detected_by_default(self) -> None:
+        scope, funcs, _ = self.build()
+        self.assertFalse(self.demon_alive(scope, funcs))
+
+    def test_living_demon_detected(self) -> None:
+        scope, funcs, _ = self.build(roles={ATHEIST: 83, DEMON: IMP})
+        self.assertTrue(self.demon_alive(scope, funcs))
+
+    def test_dead_demon_is_not_living(self) -> None:
+        scope, funcs, _ = self.build(roles={ATHEIST: 83, DEMON: IMP}, dead={DEMON})
+        self.assertFalse(self.demon_alive(scope, funcs))
+
+    def test_lil_monsta_carrier_counts_as_living_demon(self) -> None:
+        scope, funcs, _ = self.build(roles={ATHEIST: 83, DEMON: 0}, lm_on=True, lm_seat=DEMON)
+        self.assertTrue(self.demon_alive(scope, funcs))
+        scope, funcs, _ = self.build(
+            roles={ATHEIST: 83, DEMON: 0}, dead={DEMON}, lm_on=True, lm_seat=DEMON
+        )
+        self.assertFalse(self.demon_alive(scope, funcs))
+
+    # ── 免疫开关 ────────────────────────────────────────────────
+    def test_immune_only_without_living_demon(self) -> None:
+        scope, funcs, _ = self.build()
+        self.assertTrue(self.immune(scope, funcs))
+        scope, funcs, _ = self.build(roles={ATHEIST: 83, DEMON: IMP})
+        self.assertFalse(self.immune(scope, funcs))
+
+    def test_symptoms_apply_normally_while_demon_alive(self) -> None:
+        scope, funcs, _ = self.build(roles={ATHEIST: 83, DEMON: IMP})
+        scope["g_tokOn"].set(tok(ATHEIST, 7), True)      # 中毒
+        scope["g_tokOn"].set(tok(ATHEIST, 24), True)     # 醉酒
+        self.assertTrue(self.poisoned(scope, funcs, ATHEIST))
+        self.assertTrue(self.drunk(scope, funcs, ATHEIST))
+        self.assertTrue(self.impaired(scope, funcs, ATHEIST))
+
+    def test_immunity_returns_when_demon_dies(self) -> None:
+        scope, funcs, _ = self.build(roles={ATHEIST: 83, DEMON: IMP}, dead={DEMON})
+        scope["g_tokOn"].set(tok(ATHEIST, 7), True)
+        self.assertTrue(self.immune(scope, funcs))
+        self.assertFalse(self.poisoned(scope, funcs, ATHEIST))
+        self.assertFalse(self.impaired(scope, funcs, ATHEIST))
+
+    def test_immunity_drops_when_demon_appears(self) -> None:
+        """同一局内恶魔中途出现 / 死亡，判定必须动态跟着变。"""
+        scope, funcs, roles = self.build(roles={ATHEIST: 83})
+        self.assertTrue(self.immune(scope, funcs))
+        roles[DEMON] = IMP                       # 麻脸巫婆 / 召唤师造出恶魔
+        self.assertFalse(self.immune(scope, funcs))
+        roles[DEMON] = 0                         # 恶魔被换走 / 不再是恶魔
+        self.assertTrue(self.immune(scope, funcs))
+
+    def test_manual_block_respects_demon_condition(self) -> None:
+        scope, funcs, roles = self.build(roles={ATHEIST: 83})
+        scope["ob"] = TELLER
+        scope["seat"] = ATHEIST
+        scope["t"] = 7
+        scope["q"] = ATHEIST
+        add = function_body("BOTC_AtheistBlockTokAdd")
+        self.assertTrue(bool(run_function_body(add, scope, funcs)))
+        roles[DEMON] = IMP
+        self.assertFalse(bool(run_function_body(add, scope, funcs)), "有存活恶魔时不得拦")
+
+    def test_auto_notice_silent_while_demon_alive(self) -> None:
+        scope, funcs, roles = self.build(roles={ATHEIST: 83, DEMON: IMP})
+        scope["g_tokOn"].set(tok(ATHEIST, 24), True)
+        run_function_body(function_body("BOTC_AtheistImpairSync"), scope, funcs)
+        self.assertEqual(funcs["_calls"]["notice"], [], "有存活恶魔时不提示自动取消")
+        roles[DEMON] = 0
+        run_function_body(function_body("BOTC_AtheistImpairSync"), scope, funcs)
+        self.assertEqual(len(funcs["_calls"]["notice"]), 1, "恶魔没了就恢复提示")
+
+
 class WiringTests(unittest.TestCase):
     """接线顺序与文档文本。"""
 
@@ -514,6 +636,14 @@ class WiringTests(unittest.TestCase):
         body = self.flat("BOTC_SetSeatRole")
         self.assertIn("roleIdx == 83", body)
         self.assertIn("BOTC_AtheistImpairPurge(seat)", body)
+
+    def test_immunity_requires_no_living_demon(self) -> None:
+        self.assertIn("BOTC_DemonAliveOn()", self.flat("BOTC_AtheistImpairImmune"))
+        # 与 BOTC_CheckWin 的「无存活恶魔 → 善良胜」同口径：只看确定死亡 + 阵营 3
+        demon = self.flat("BOTC_DemonAliveOn")
+        self.assertIn("BOTC_SettledDead(i)", demon)
+        self.assertIn("BOTC_RoleTeam(r) == 3", demon)
+        self.assertIn("g_lmOn", demon)
 
     def test_tick_runs_auto_notice(self) -> None:
         self.assertIn("BOTC_AtheistImpairSync();", self.flat("BOTC_Tick_Func"))

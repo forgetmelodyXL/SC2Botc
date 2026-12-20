@@ -4408,6 +4408,7 @@ bool   BOTC_AbilityLost (int q, int role);   // 【失去能力 / 一次性已�
 bool   BOTC_SeatAbilityLost (int q);         // 这个座位自身当前那份能力是否已经失效（技能面板 / 技能效果统一入口）
 bool   BOTC_ExoBlockedNow (int q);           // 【驱魔人（25）】今晚被点名的座位（只当夜有效，不是永久失效）
 bool   BOTC_TokIsImpairTok (int t);          // 【无神论者（83）】这枚 token 是不是中毒 / 醉酒类（用户 2026-12-20）
+bool   BOTC_DemonAliveOn ();                 // 【无神论者（83）】场上还有没有存活恶魔（决定毒醉免疫是否生效）
 bool   BOTC_AtheistImpairImmune (int q);     // 【无神论者（83）】这个座位是不是「在场且存活的无神论者」（毒醉统一守卫）
 bool   BOTC_SeatHasImpairMark (int q);       // 【无神论者（83）】这一格身上有没有中毒 / 醉酒类标记（只看标记，不看是否生效）
 void   BOTC_AtheistImpairNotice (int seat, int kind, int t);   // 【无神论者（83）】统一提示：中毒 / 醉酒已按打破规则取消
@@ -50212,9 +50213,44 @@ bool BOTC_SkillWorks (int q) {
 // ■■ 【无神论者（83）· 强制不中毒 / 不醉酒】（用户 2026-12-20）
 //   无神论者一旦中毒 / 醉酒，能力失效 → 场上没有存活恶魔 → BOTC_CheckWin 立即判善良胜，
 //   而这时说书人已经没有补救手段（「打破规则」也拦不住已经发生的判胜），所以必须先拦。
-//   口径：**在场且存活**的无神论者永远不会中毒 / 醉酒，所有毒醉来源在这一层被统一取消；
-//   说书人手动放置同类 token 直接拦在写入之前（BOTC_TokToggleAt）；
+//   口径：**在场且存活、且场上没有存活恶魔**的无神论者永远不会中毒 / 醉酒，
+//   所有毒醉来源在这一层被统一取消；说书人手动放置同类 token 直接拦在写入之前（BOTC_TokToggleAt）；
 //   中途变成无神论者时清掉身上已有的标记（BOTC_SetSeatRole → BOTC_AtheistImpairPurge）。
+//   【用户 2026-12-20 追加口径】场上只要有**存活恶魔**（含小怪宝照看者、中途造出来 / 召唤出来的），
+//   就不再免疫、照常可以中毒 / 醉酒，行为和加这条守卫之前完全一样；
+//   恶魔一死 / 一离开，免疫立刻恢复。判定是每次现算的，不做缓存。
+// 场上还有没有「存活恶魔」：口径与 BOTC_CheckWin() 的「① 无存活恶魔 → 善良胜」完全一致 ——
+//   只看**确定死亡**（BOTC_SettledDead：红叉 + 真的死了），夜里刚记下、还没公开的不算死；
+//   真身阵营为恶魔（含 181 暴乱、自定义 301..500 与 DLC 501..1000）。
+//   小怪宝局（g_lmOn）的恶魔 = 说书人指定的照看者 g_lmSeat，还没指定时按「没有恶魔」算
+//   （BOTC_CheckWin 的对应分支同样要求 g_lmSeat >= 2 才判）。
+bool BOTC_DemonAliveOn () {
+    int i;
+    int r;
+    if (g_lmOn) {
+        if (g_lmSeat >= 2 && g_lmSeat <= 13 && g_seatOn[g_lmSeat]) {
+            return !BOTC_SettledDead(g_lmSeat);
+        }
+        return false;
+    }
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        if (BOTC_SettledDead(i)) {
+            continue;
+        }
+        r = BOTC_SeatTrueRole(i);
+        if (!((r >= 0 && r <= 181) || BOTC_RoleIsCustom(r))) {
+            continue;
+        }
+        if (BOTC_RoleTeam(r) == 3) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool BOTC_AtheistImpairImmune (int q) {
     bool r;
     if (q < 2 || q > 13) {
@@ -50232,6 +50268,10 @@ bool BOTC_AtheistImpairImmune (int q) {
         return false;
     }
     g_athImmuneEval = 1;
+    if (BOTC_DemonAliveOn()) {
+        g_athImmuneEval = 0;
+        return false;                     // 【用户 2026-12-20】场上有存活恶魔 → 不免疫，照常中毒 / 醉酒
+    }
     r = BOTC_SeatDead(q);
     g_athImmuneEval = 0;
     return !r;                            // 死了就不再保护
