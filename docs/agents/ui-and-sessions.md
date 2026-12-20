@@ -97,10 +97,27 @@
   `g_cPvDlg` 显示给 `PlayerGroupSingle(g_teller)`；`BOTC_CPvClick()` 再校验 `p != g_teller`。
 - 打开期间 `BOTC_CustomClick()` 先走 `if (g_cPvOpen) return BOTC_CPvClick(p, c);`，
   任何点击都被吃掉，不穿透到底层编辑器；关面板 / 退剧本页都会一并收起（`BOTC_CustomClose()`）。
-- 版面：左右两栏 = 首个夜晚 / 其他夜晚，各 22 行、按 6 行翻页（`g_cPvShift`）；
-  内置行灰显并带「（固定）」，自定义行按阵营色显示、选中行加「▶」；
+- 版面（2026-12-20 宽高比审计后重排）：面板 1560×1000，`c_anchorCenter` + 偏移 `(0,-20)`
+  （`c_pvW` / `c_pvH` / `c_pvOffX` / `c_pvOffY`），左右两栏各 730 宽（左栏 x=20、右栏 x=790），
+  一屏 14 行（`c_pvVisRows`）、行高 50（`c_pvRowH`），标题与按钮区压缩后所有控件都在
+  1000 高以内。旧版是 1900×1300 @ `c_anchorTopLeft(370,106)`，下边缘 1406、右边缘 2270，
+  而内部 UI 高度固定 1200、宽度只有 1600/1920/2133，底部那排按钮在任何分辨率下都在屏外，
+  这次一并改掉，不再使用 `topLeft` 绝对坐标。
+- 内置行灰显并带「（固定）」，自定义行按阵营色显示、选中行加「▶」。
+- 竖直滚动条（`g_cPvTrack[side]` / `g_cPvThumb[side]`）：滑块高度 =
+  轨道高 × 一屏行数 / 总行数（下限 36，不需要滚动时占满整条轨道），
+  按住滑块可拖动（`BOTC_CPvScrollPress()` → `BOTC_CPvScrollDrag()`，
+  接在全局鼠标按下 / 移动回调 `BOTC_DlgDragDown_Func` / `BOTC_DlgDragMove_Func` 上），
+  点滑块上 / 下空白区翻一页（`BOTC_CPvPage()`）；本版本没有原生滚轮事件，不接滚轮。
   每栏底部 上移 / 下移 / 移出 / ▲上一页 / ▼下一页，整栏最底部 放入首个夜晚 /
-  放入其他夜晚 / 恢复默认 / 关闭。
+  放入其他夜晚 / 恢复默认 / 关闭并保存 / 关闭。
+- 面板尺寸自检：`tools/tests/test_custom_night_order.py::PreviewLayoutTests` 断言
+  `c_pvW ≤ 1560`、`c_pvH ≤ 1120`、`DialogCreate(..., c_anchorCenter, ...)`、所有控件
+  `y < c_pvH`、`c_pvRowsTop + c_pvTrackH ≤ 900`，改尺寸时测试会直接失败。
+- 【关闭并保存】`BOTC_CPvSaveClose()`：`g_cPvDirty` 为假时等同【关闭】，不写盘；
+  有改动才先 `BOTC_CustomSaveBank()` 写回当前槽位（内部走 `BOTC_CustomInsSave()`，
+  只写 `nv` / `nf{ID}` / `no{ID}`），再用 `BOTC_CustomInsVerifySaved()` 回读校验，
+  失败时 `BOTC_Notice()` 提示「保存失败」并**留在面板**，成功才关闭并回自定义剧本页。
 - 排序口径与游戏内夜序面板完全一致，两边都走 `BOTC_OrdSeqBuild()` 合成的 `g_ordSeqRole` /
   `g_ordSeqKey`；预览只读，不改内置表 `g_noAllFirst` / `g_noAllOther`。
 - 「恢复默认」= `BOTC_CInsRestoreDefault()`：两侧已插入的自定义角色各自回到该侧最底部，
