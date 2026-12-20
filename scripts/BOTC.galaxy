@@ -4699,6 +4699,12 @@ void   BOTC_HdPick (int p, int v);
 void   BOTC_HdResolve ();
 void   BOTC_HdKill (int t);
 bool   BOTC_AtheistOn ();
+// 【无神论者（83）· 胜负判定】（用户 2026-12-20）：见 BOTC_AtheistTrueSeat 上方说明
+int    BOTC_AtheistTrueSeat ();
+bool   BOTC_AtheistTrueInPlay ();
+bool   BOTC_AtheistGameOn ();
+int    BOTC_TellerExecWinSide ();
+int    BOTC_LastTwoWinSide ();
 void   BOTC_RangerOpen (int p, int target);
 void   BOTC_RangerPick (int role);
 int    BOTC_PickBoardGood ();
@@ -44300,7 +44306,11 @@ void BOTC_ExecToggleAt (int q, int rpsOpp) {
     int twB;
     int psyOpp;
     if (q == 1) {
-        // 【处决说书人的胜负】（用户口径 + 百科）：真身是无神论者在场 → 善良胜；否则邪恶胜
+        // 【处决说书人的胜负】（用户 2026-12-20 定稿）：只有一条线 —— 处决这一刻，真无神论者的能力是否有效。
+        //   · 在（含哲学家 / 食人族 / 说书人【赋予能力】/ 麻脸巫婆中途创造；**已死亡也算**，见角色卡「即使你已死亡」）
+        //     → 善良胜，在场的邪恶一并落败；
+        //   · 不在（伪装 / 剧本挂名 / 中毒 / 醉酒 / 失去能力）→ 邪恶胜。
+        //   这里只结算胜负：不移动、不复活、不改任何玩家（含邪恶玩家）的存活与阵营，也不给说书人加阵营归属。
         g_execPick = false;
         libNtve_gf_SetDialogItemText(g_execBtn, StringToText("处决标记"), PlayerGroupSingle(g_teller));
         g_deadShown[1] = true;
@@ -44308,18 +44318,13 @@ void BOTC_ExecToggleAt (int q, int rpsOpp) {
             BOTC_GrimRender(ob);
         }
         BOTC_PubAnnounce("【处决】说书人 被处决");
-        if (BOTC_AtheistOn()) {
-            BOTC_Notice(g_teller, "说书人被处决：真身无神论者在场 → 善良阵营获胜。");
-            other = 0;
-            for (ob = 2; ob <= 13; ob += 1) {
-                if (BOTC_SeatTrueRole(ob) == 83) {
-                    other = ob;
-                }
-            }
+        other = BOTC_AtheistTrueSeat();
+        if (BOTC_TellerExecWinSide() == 0) {
+            BOTC_Notice(g_teller, "说书人被处决：真无神论者（" + BOTC_NameStr(other) + "）此刻能力有效（死亡也算） → 善良阵营获胜，在场的邪恶一并落败。");
             BOTC_ShowWin(0, "在无神论者" + BOTC_NameStr(other) + "的带领下你们联手终结了邪恶说书人的谬论，", "小镇从此恢复平静");
         }
         else {
-            BOTC_Notice(g_teller, "说书人被处决：场上没有无神论者 → 邪恶阵营获胜。");
+            BOTC_Notice(g_teller, "说书人被处决：处决这一刻场上没有能力有效的真无神论者 → 邪恶阵营获胜。");
             BOTC_ShowWin(1, "当所谓的「无神论者」煽动镇民们把说书人处刑时，", "还有谁能拯救他们呢？");
         }
         return;
@@ -87113,12 +87118,83 @@ void BOTC_MayorCancel () {
     BOTC_MayorResolveSelf();
 }
 
-// 通用胜负检查：每次有人死之后都可以调
-//   善良胜：场上没有活着的恶魔；邪恶胜：场上只剩 2 人活着；
-//   两条同时满足（比如剩 3 人时恶魔被处决）时判善良胜。
+// ■■ 【无神论者（83）· 胜负判定】（用户 2026-12-20 定稿）
+//   说书人**不是**邪恶阵营的队友，也不并入善良方：他只是一个规则例外位，
+//   不参与阵营结算，也不给说书人自己加任何阵营归属。
+//   无神论者对局的胜负只有一条线：**处决说书人那一刻，真无神论者在不在场**。
+//     a) 恶魔活着、只剩两名玩家存活 → 常规邪恶胜（与无神论者无关，见 BOTC_LastTwoWinSide）；
+//     b) 处决说书人 + 真无神论者在场 → 善良胜（在场的邪恶一并落败）；
+//     c) 处决说书人 + 真无神论者不在场 → 邪恶胜（伪装 / 能力被移除 / 中毒 / 醉酒 都算不在场；已死亡**仍然算在场**）。
+//   「真无神论者在场」= 处决那一刻有座位真的拥有 83 这项能力（**死亡也算**，与角色卡「即使你已死亡」一致）：
+//     · 真身 83、哲学家（70）借的、食人族（97）吃的、说书人【赋予能力】、麻脸巫婆中途创造的都算；
+//     · 酒鬼（14）/ 提线木偶（93）那种「以为自己是无神论者」的伪装不算（BOTC_AbilityWorks 天然排除）；
+//     · 中毒 / 醉酒 / token 224「失去能力」→ 能力失效，不算；
+//     · 已经死亡 → 仍算在场（83 属于「死后能力保留」类别；活尸那种「死了却按活着」的豁免例外，按能力不生效处理）；
+//     · 只是剧本里挂了 83 / 玩家口头声称 → 不算。
+int BOTC_AtheistTrueSeat () {
+    int q;
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) {
+            continue;                     // 没入座 / 已离开 → 不在场
+        }
+        if (BOTC_AbilityWorks(q, 83)) {
+            return q;                     // 这份能力确实生效（未中毒 / 未醉酒 / 未失去能力），死亡不影响
+        }
+    }
+    return 0;
+}
+
+bool BOTC_AtheistTrueInPlay () {
+    return (BOTC_AtheistTrueSeat() >= 2);
+}
+
+// 本局是不是「无神论者对局」：剧本里挂了 83，或者场上已经有人真的拥有 83 这项能力
+//   （含已死亡 / 已失能的那种）。只给「只剩两人」那条判定用 —— 纯无神论者局里一个邪恶都没有，
+//   这时判「邪恶胜」等于没有任何人获胜，所以那条不结束游戏。
+bool BOTC_AtheistGameOn () {
+    int q;
+    if (BOTC_BoardHasRole(83)) {
+        return true;
+    }
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) {
+            continue;
+        }
+        if (BOTC_HasAbility(q, 83)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 处决说书人的胜负线（用户 2026-12-20）：0 = 善良胜（真无神论者能力有效，**死亡也算在场**）；1 = 邪恶胜。
+int BOTC_TellerExecWinSide () {
+    if (BOTC_AtheistTrueInPlay()) {
+        return 0;
+    }
+    return 1;
+}
+
+// 只剩两名玩家存活时的胜负线（用户 2026-12-20）：
+//   1 = 照常判邪恶胜（路径 a，常规口径，与无神论者无关）；
+//   0 = 这条不判 —— 纯无神论者局里没有任何邪恶阵营玩家可赢，游戏继续，
+//       只有处决说书人（路径 b / c）才能收局。
+int BOTC_LastTwoWinSide () {
+    if (BOTC_AtheistGameOn() && BOTC_EvilTotalAll() <= 0) {
+        return 0;
+    }
+    return 1;
+}
+
 bool BOTC_AtheistOn () {
     return BOTC_AbilityInPlay(83);
 }
+
+// 通用胜负检查：每次有人死之后都可以调
+//   善良胜：场上没有活着的恶魔；邪恶胜：场上只剩 2 人活着；
+//   两条同时满足（比如剩 3 人时恶魔被处决）时判善良胜。
+//   【无神论者对局】（用户 2026-12-20）不走「说书人胜」：说书人不属于任何阵营，
+//   胜负只看「处决说书人那一刻真无神论者在不在场」与常规的「只剩两人」，见上面四个函数。
 
 void BOTC_CheckWin () {
     int i;
@@ -87276,9 +87352,11 @@ void BOTC_CheckWin () {
         }
     }
     if (alive <= 2) {
-        // 【无神论者的特殊胜利】（用户 2026-09-26）：真身无神论者在场 + 只剩 2 人活着（说书人没被处决）→ 说书人胜
-        if (BOTC_AtheistOn()) {
-            BOTC_ShowWin(2, "只剩 " + IntToString(alive) + " 名玩家存活，说书人没有被处决", "");
+        // 【无神论者对局 · 只剩两人】（用户 2026-12-20）：说书人不属于任何阵营，旧的「说书人胜」（side 2）作废。
+        //   · 场上有邪恶（恶魔 / 爪牙 / 被转成邪恶的玩家）→ 照常判邪恶胜（路径 a，与无神论者无关）；
+        //   · 一个邪恶都没有（纯无神论者局）→ 这条不判，游戏继续，只有处决说书人才能收局（路径 b / c）。
+        if (BOTC_LastTwoWinSide() == 0) {
+            BOTC_PmStore(g_teller, "【无神论者】只剩 " + IntToString(alive) + " 名玩家存活，但场上没有任何邪恶阵营玩家 → 本局还不分胜负：只有处决说书人才能结束游戏。");
             return;
         }
         // 【军团局 · 有发动能力的报丧女妖 → 走普通局分支】（用户 2026-12-13）：
@@ -87515,6 +87593,21 @@ bool BOTC_WinAdminClick (int p, int c) {
     return false;
 }
 
+// 【善良落败但没有邪恶阵营玩家 → 说书人胜利】（用户 2026-12-20）
+//   全图判负只有 side 1（善良落败）；如果结算这一刻 `BOTC_EvilTotalAll() == 0`，
+//   说明没有任何邪恶阵营玩家可以获胜，这时统一改走 side 2（说书人胜利）的展示与统计口径：
+//   说书人单独获胜，所有玩家按落败计，结算画面显示「说书人胜利」而不是「邪恶阵营胜利」。
+//   其它结果（善良胜 0 / 平局 3 / 已经是 2）原样返回；有邪恶玩家时 side 1 也不改。
+int BOTC_WinSideForDisplay (int side) {
+    if (side != 1) {
+        return side;
+    }
+    if (BOTC_EvilTotalAll() > 0) {
+        return side;
+    }
+    return 2;
+}
+
 void BOTC_ShowWin (int side, string why1, string why2) {
     if (g_gameOver) {
         return;
@@ -87541,7 +87634,7 @@ void BOTC_ShowWin (int side, string why1, string why2) {
     //     一律不许被这条改写。
     //     （原来用「处决结算中」那个标记会被处决函数里的早退 `return` 漏掉，标记一直留着，
     //       把后面的教派投票也抢成善良胜 —— 用户 2026-10-11 报的就是这个。）
-    //   ⚠ 无神论者那局（本来就没有恶魔）不套这条，免得把「说书人胜」也盖掉。
+    //   ⚠ 无神论者那局（本来就没有恶魔）不套这条，免得把「处决说书人」的结局也盖掉。
     //   ⚠ 主谋加时中的处决必须按被处决者阵营结算，哪怕 `g_lastDeadSeat` 仍然指向
     //     加时开始前死掉的恶魔，也不能改写为善良胜。
     //   ⚠ **还要再确认「场上真的没有别的恶魔活着」**（用户 2026-10-13 报的方古 BUG）：
@@ -87567,8 +87660,8 @@ void BOTC_ShowWin (int side, string why1, string why2) {
     //     无神论者被处决 / 处决说书人 …… 全图只有这一个出口，所以都是在同一处对调。
     //   ⚠ 「手动宣布优先」口径（2026-12-07 定稿）：说书人通过胜负控制面板点【善良胜利】/【邪恶胜利】/
     //     【平局】时 g_manualWin = true，对调能力**不再改写**说书人指定的结果——即手动宣布的胜利不被异端分子反转。
-    //   ⚠ 自动结算时没有例外：连「说书人胜」（side 2 = 无神论者那条「只剩两人存活且说书人没被处决」）也一起反转，
-    //     说书人那一侧是对局里的「邪恶」方 → 反转后记成**善良胜**（side 0）。
+    //   ⚠ 自动结算时没有例外：side 2「特殊胜利」也一起反转（2026-12-20 起无神论者不再产生 side 2，
+    //     这条留作通用兜底），反转后记成**善良胜**（side 0）。
     //   ⚠ 多份异端分子能力按次数叠加对调（2 份 = 对调两次 → 抵消；3 份 = 对调一次）。
     if (!g_manualWin && BOTC_HereticOn()) {
         if (side == 0) {
@@ -87599,6 +87692,13 @@ void BOTC_ShowWin (int side, string why1, string why2) {
         BOTC_PmStore(g_teller, "【戏子（改）】能力生效 → 这次胜负对调。");
     }
 
+    // 【善良落败但没有邪恶阵营玩家 → 说书人胜利】（用户 2026-12-20）：
+    //   结算时场上一个邪恶阵营玩家都没有，却判「善良落败」（side 1）→ 根本不存在能获胜的邪恶方，
+    //   所以不按「邪恶阵营胜利」展示，改走 side 2（说书人胜利）的展示与统计口径：
+    //   说书人单独获胜，所有玩家按落败计（50 积分），也不弹政客转阵营（side 2 不触发）。
+    //   典型场景：处决说书人但真无神论者不在场、而这一局没有任何邪恶玩家。
+    side = BOTC_WinSideForDisplay(side);
+
     // 【政客（97）】（用户 2026-11-10）：政客所在阵营落败时，先问说书人是否让他改换阵营一起获胜。
     //   弹窗期间先不封盘（g_gameOver 还是 false），回答后由 BOTC_PoliticianAnswer 走同一个封盘出口。
     if (BOTC_PoliticianAsk(side, why1, why2)) {
@@ -87611,6 +87711,10 @@ void BOTC_ShowWin (int side, string why1, string why2) {
 //   政客判定问完（或者根本不需要问）之后才走到这里，全图仍然只有这一个封盘出口。
 void BOTC_WinFinalize (int side, string why1, string why2) {
     int p;
+    // 【善良落败但没有邪恶阵营玩家 → 说书人胜利】（用户 2026-12-20）：
+    //   BOTC_ShowWin 已经归一过一次；这里再兜一次，覆盖少数直接调 WinFinalize 的路径
+    //   （政客回答、阶段强制收尾等），保证「没有邪恶玩家却按邪恶胜利结算」不会再出现。
+    side = BOTC_WinSideForDisplay(side);
     // 【幂等】（2026-11-16）：BOTC_PhaseUiForceClose 在政客待答时也会调进来，
     //   WinFinalize 内部 ChatModeSet(2) 又会回调 PhaseUiForceClose → 同一局会封盘两遍。
     if (g_winFinalized) {
@@ -87686,8 +87790,8 @@ void BOTC_WinFinalize (int side, string why1, string why2) {
 //   返回 true = 已经弹窗、正在等说书人回答（这一拍先别封盘）。
 //   · 已经在获胜方阵营的政客不用问，本来就跟着赢。
 //   · 中毒 / 醉酒 / 提线木偶 / 悟道者 / 酒鬼 由 BOTC_AbilityWorks 统一排除。
-//   · （用户 2026-12-04 改口径）无神论者对局「说书人胜」（side 2）只算说书人本人获胜，
-//     不存在「跟获胜阵营一起赢」一说，此时政客弹窗直接跳过。
+//   · （历史）side 2「说书人胜」只算说书人本人获胜；2026-12-20 起无神论者不再产生 side 2，
+//     这条留作通用兜底：万一以后还有 side 2，政客弹窗仍然跳过。
 //   · 只有一名落败政客 → 原来的【是】/【否】判定框。
 //   · 多名落败政客 → 只有唯一一名能对落败负最大责任，改成单选面板：
 //      点一名让他转变阵营并获胜（其余都不转变），或点取消 = 都不转变。
@@ -87929,8 +88033,8 @@ void BOTC_ShowWinNow () {
     // 【屏蔽】（用户 2026-11-06）：结算时自动解除所有玩家的屏蔽，复盘阶段大家都能看到全部发言。
     BOTC_BlockClearAll();
     if (g_winSide == 2) {
-        libNtve_gf_SetDialogItemText(g_winLabel, StringToText("特殊胜利"), PlayerGroupAll());
-        BOTC_PubAnnounce("【胜负】特殊胜利 ---- 说书人获胜：" + g_winChat1);
+        libNtve_gf_SetDialogItemText(g_winLabel, StringToText("说书人胜利"), PlayerGroupAll());
+        BOTC_PubAnnounce("【胜负】说书人胜利 ---- 场上没有任何邪恶阵营玩家，善良阵营落败：" + g_winChat1);
         if (StringLength(g_winChat2) > 0) {
             BOTC_PubAnnounce(g_winChat2);
         }
@@ -88234,9 +88338,9 @@ text BOTC_CongratsText () {
     return t + StringToText(" 获胜");
 }
 
-// 【特殊胜利】（无神论者在场 + 只剩 2 人活着）：说书人获胜；
-//   （用户 2026-12-04 改口径）无神论者局说书人胜只算说书人本人获胜，
-//   真实在场的邪恶玩家不再跟着一起算赢。
+// 【说书人胜利 · side 2】只有说书人本人获胜的横幅；
+//   由 BOTC_WinSideForDisplay 在「善良落败但场上没有任何邪恶阵营玩家」时产出（用户 2026-12-20），
+//   所有玩家按落败计，不并进任何一方。
 text BOTC_CongratsStText () {
     return StringToText("恭喜 ") + BOTC_PlayerNameText(1) + StringToText(" 获胜");
 }
@@ -110133,8 +110237,9 @@ void BOTC_StatsRecord (int winSide) {
         BOTC_MatchAppend(bk, g_matchMid, al);            // 最近场次记录（环形 8 条）
         // 【评分后发积分】（用户 2026-11-26）：先按物理座位暂存本局应得的 100 / 50 积分，
         //   只有该玩家在 BOTC_RateSubmit 成功给说书人评分后才写入自己的 stats/pt；未评分不发放。
-        // 【说书人胜】（用户 2026-12-04 改口径）：无神论者对局说书人胜只算说书人本人获胜，
-        //   真实在场的邪恶玩家不再跟着算胜方，统一按落败发 50 积分。
+        // 【胜负是整队判定】（用户 2026-12-20）：阵营对得上就发 100 —— 死掉的同阵营玩家照样算赢，
+        //   不存在「死了就不算获胜」或中立玩家。side 2（说书人胜利）是「善良落败但场上没有邪恶玩家」
+        //   的展示口径（BOTC_WinSideForDisplay），所有玩家一律按落败发 50 积分。
         if (winSide == 2) {
             g_pointPendP[pid] = 50;
         }
