@@ -6,8 +6,8 @@
     · 三条路径：a) 恶魔活着、只剩两名玩家存活 → 常规邪恶胜；
                 b) 处决说书人 + 真无神论者在场 → 善良胜（在场邪恶一并落败）；
                 c) 处决说书人 + 真无神论者不在场 → 邪恶胜；
-    · 「在场」= 活着且能力有效（未中毒 / 未醉酒 / 未失去能力）；哲学家 / 食人族 / 赋予能力 /
-      麻脸巫婆中途创造的都算；仅剧本挂名、伪装、死亡不算。
+    · 「在场」= 能力有效（未中毒 / 未醉酒 / 未失去能力），**死亡也算在场**（角色卡「即使你已死亡」）；
+      哲学家 / 食人族 / 赋予能力 / 麻脸巫婆中途创造的都算；仅剧本挂名、伪装不算。
 
 行为用例直接执行 scripts/BOTC.galaxy 的真实函数体（galaxy_lite），
 流程接线（判胜分支、提名条件、整队结算、政客）用结构断言锁定，避免另抄一份算法。
@@ -67,6 +67,12 @@ def function_body(name: str) -> str:
     return clean_source()[opening + 1 : closing]
 
 
+def raw_function_body(name: str) -> str:
+    """取未屏蔽字符串的函数体（只用来核对 UI 文案字面量）。"""
+    opening, closing = function_span(name)
+    return SCRIPT.read_bytes().decode("utf-8-sig")[opening + 1 : closing]
+
+
 def sub_block(name: str, marker: str) -> str:
     """取函数里第一处 marker 之后的 { ... } 整块（含大括号）。"""
     clean = clean_source()
@@ -104,8 +110,17 @@ class AtheistTrueSeatTests(unittest.TestCase):
         # 哲学家借 / 食人族吃 / 说书人【赋予能力】/ 麻脸巫婆中途创造 都走 BOTC_AbilityWorks。
         self.assertEqual(self.scan(works=(5,)), 5)
 
-    def test_dead_does_not_count(self) -> None:
-        self.assertEqual(self.scan(dead=(3,), works=(3,)), 0)
+    def test_dead_still_counts(self) -> None:
+        # 角色卡「即使你已死亡」：死亡不 disqualify，只要能力仍然有效就在场。
+        self.assertEqual(self.scan(dead=(3,), works=(3,)), 3)
+
+    def test_dead_but_ability_removed_does_not_count(self) -> None:
+        # 死亡 + token 224「失去能力」→ 能力失效，邪恶胜。
+        self.assertEqual(self.scan(dead=(3,), works=()), 0)
+
+    def test_dead_and_poisoned_or_drunk_does_not_count(self) -> None:
+        # 死亡 + 中毒 / 醉酒（合并免疫分支后只有死者能被打上）→ 能力失效，邪恶胜。
+        self.assertEqual(self.scan(dead=(3,), works=()), 0)
 
     def test_poison_or_drunk_does_not_count(self) -> None:
         # 中毒 / 醉酒 / token 224「失去能力」都由 BOTC_AbilityWorks 判 false。
@@ -123,10 +138,11 @@ class AtheistTrueSeatTests(unittest.TestCase):
         self.assertIn("BOTC_AbilityWorks(q, 83)", body)
         self.assertNotIn("BOTC_SeatTrueRole", body)
 
-    def test_death_checked_before_ability(self) -> None:
+    def test_death_not_used_as_filter(self) -> None:
+        # 死亡不再是排除条件：函数体里不得出现 BOTC_SeatDead / BOTC_SettledDead。
         body = self.body
-        self.assertIn("BOTC_SeatDead(q)", body)
-        self.assertLess(body.index("BOTC_SeatDead(q)"), body.index("BOTC_AbilityWorks(q, 83)"))
+        self.assertNotIn("BOTC_SeatDead", body)
+        self.assertNotIn("BOTC_SettledDead", body)
 
 
 class AtheistTrueInPlayTests(unittest.TestCase):
@@ -223,6 +239,55 @@ class AtheistGameOnTests(unittest.TestCase):
 
     def test_atheist_seat_must_be_on_table(self) -> None:
         self.assertFalse(self.run_with(False, seats=(3,), owners=(2,)))
+
+
+class StorytellerWinDisplayTests(unittest.TestCase):
+    """善良落败但场上没有任何邪恶玩家 → 说书人胜利（side 2），不按邪恶胜利展示。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.body = function_body("BOTC_WinSideForDisplay")
+
+    def run_with(self, side: int, evil: int) -> int:
+        return run_function_body(
+            self.body, {"side": side}, {"BOTC_EvilTotalAll": lambda: evil}
+        )
+
+    def test_no_evil_and_good_loses_shows_storyteller_win(self) -> None:
+        # 路径 c（处决说书人但真无神论者能力无效）且整局没有邪恶玩家 → 说书人胜利。
+        self.assertEqual(self.run_with(1, 0), 2)
+
+    def test_evil_players_present_keeps_evil_win(self) -> None:
+        self.assertEqual(self.run_with(1, 2), 1)
+
+    def test_good_win_untouched(self) -> None:
+        self.assertEqual(self.run_with(0, 0), 0)
+
+    def test_draw_untouched(self) -> None:
+        self.assertEqual(self.run_with(3, 0), 3)
+
+    def test_showwin_normalizes_before_politician_ask(self) -> None:
+        body = function_body("BOTC_ShowWin")
+        self.assertIn("BOTC_WinSideForDisplay(side)", body)
+        self.assertLess(
+            body.index("BOTC_WinSideForDisplay(side)"),
+            body.index("BOTC_PoliticianAsk"),
+        )
+
+    def test_winfinalize_also_normalizes(self) -> None:
+        # 直接调 WinFinalize 的路径（政客回答等）同样不得按邪恶胜利结算。
+        self.assertIn("BOTC_WinSideForDisplay(side)", function_body("BOTC_WinFinalize"))
+
+    def test_storyteller_label_is_used(self) -> None:
+        body = raw_function_body("BOTC_ShowWinNow")
+        self.assertIn("说书人胜利", body)
+        self.assertNotIn("特殊胜利", body)
+
+    def test_storyteller_win_players_all_lose(self) -> None:
+        body = function_body("BOTC_StatsRecord")
+        self.assertIn("if (winSide == 2)", body)
+        branch = body[body.index("if (winSide == 2)") : body.index("else if (al == winSide)")]
+        self.assertIn("g_pointPendP[pid] = 50", branch)
 
 
 class WinPathWiringTests(unittest.TestCase):
