@@ -768,6 +768,26 @@ int         g_cBootLbl;          // 【私货商人】自定义规则输入框�
 int         g_cBootEdit;         // 【私货商人】长输入框
 int         g_cNameLbl;          // 【自定义剧本名】标签（用户 2026-12-05）
 int         g_cNameEdit;         // 【自定义剧本名】输入框（槽位按钮左侧）
+// ---- 【自定义剧本 · 文本分享码】（用户 2026-12-20）----
+//   二级面板：导出 / 导入都只读写当前槽位（g_customSlot 1..12），
+//   只覆盖「仅使用内置角色、且不含传奇 / 奇遇角色」的剧本；剧本名不进码。
+bool        g_shareOpen;         // 分享码面板是否开着
+int         g_shareOpenBtn;      // 自定义剧本页顶部的【分享码】入口
+int         g_shareDlg;          // 分享码二级面板对话框
+int         g_shareTitle;        // 标题
+int         g_shareInfoLbl;      // 当前槽位 / 已选统计
+int         g_shareCodeLbl;      // 导出区标签
+int         g_shareCodeEdit;     // 导出码（单行，供 Ctrl+A / Ctrl+C 复制）
+int         g_shareExportBtn;    // 生成分享码
+int         g_sharePasteLbl;     // 导入区标签
+int         g_sharePasteEdit;    // 导入码（单行，供粘贴）
+int         g_shareImportBtn;    // 导入到槽位
+int         g_shareCloseBtn;     // 关闭
+int         g_shareStatusLbl;    // 成功 / 失败原因（红绿两色）
+int[40]     g_shareParsed;       // 解析出来的角色 ID（整份校验通过后才写 g_csel）
+int         g_shareParsedN;      // 解析出来的角色数量
+string      g_sharePending;      // 等待二次确认的分享码（覆盖已有槽位）
+bool        g_shareConfirm;      // 是否已经点过一次【导入到槽位】
 int         g_cClearBtn;
 int         g_cBackBtn;
 // ---- 【自定义角色编辑器】（用户 2026-12-04）：301..500 共 200 个槽位 ----
@@ -5218,6 +5238,7 @@ void   BOTC_BuildCustom ();
 void   BOTC_CustomOpen ();
 void   BOTC_CustomOpenSlot (int slot);
 void   BOTC_CustomClose ();
+void   BOTC_ShareClose ();                     // 【自定义剧本 · 文本分享码】收起二级面板（用户 2026-12-20）
 void   BOTC_CustomClear ();
 void   BOTC_CustomToggle (int i);
 void   BOTC_CustomUnpick (int k);
@@ -91853,6 +91874,9 @@ void BOTC_BoardOpen () {
     g_boardOpen = true;
     g_nameStarMode = false;        // 【星际名称】只在本局生效，回到选剧本页即解除
     g_cOpen = false;                                  // 自定义剧本面板：每次开选板子页都先收起来
+    if (g_shareOpen) {
+        BOTC_ShareClose();                            // 【分享码二级面板】跟着一起收（用户 2026-12-20）
+    }
     DialogSetVisible(g_cDlg, PlayerGroupAll(), false);
     // 开局第 0 秒就全黑：立刻铺黑布，同时把光照切成纯黑（藏在黑布后面完成）。
     // 之后撤掉黑布时背景仍是黑的，再由光照渐变回白天。
@@ -107051,6 +107075,9 @@ void BOTC_BuildCustom () {
     }
     // 【自定义角色编辑器入口】（用户 2026-12-04）：放在 6 个分类按钮右侧，独立打开管理面板
     g_cMgrOpenBtn = BOTC_NewButton(g_cDlg, 200, 50, 1490, 70, "自定义角色");
+    // 【分享码入口】（用户 2026-12-20）：底部按钮行已排满，入口放在顶部分类行右侧，
+    //   点开后是独立的二级面板（导出 / 导入都在那一层完成）。
+    g_shareOpenBtn = BOTC_NewButton(g_cDlg, 200, 50, 1710, 70, "分享码");
     // 左盘块：标题 + 4 x 4 角色格（每页 16 个）
     g_cInfoLbl = BOTC_NewLabelC(g_cDlg, 500, 30, 30, 140, StringToText("左：点图标 = 选中 / 取消"));
     libNtve_gf_SetDialogItemStyle(g_cInfoLbl, "ModLeftSize16", PlayerGroupAll());
@@ -107207,6 +107234,9 @@ void BOTC_CustomOpen () {
 void BOTC_CustomClose () {
     g_cStormPick = false;
     g_cOpen = false;
+    if (g_shareOpen) {
+        BOTC_ShareClose();             // 【分享码二级面板】（用户 2026-12-20）：随自定义剧本页一起收起
+    }
     DialogSetVisible(g_cDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_preDlg, PlayerGroupAll(), true);
     BOTC_BoardRender();             // 还原标题 / 板子 / 人数修正
@@ -110841,6 +110871,566 @@ bool BOTC_CustomValidateReady () {
     return true;
 }
 
+//==================================================================================================
+// 【自定义剧本 · 文本分享码】（用户 2026-12-20）
+//   范围：只支持「仅使用内置角色、且不含传奇 / 奇遇角色」的自定义剧本。
+//     · 剧本里有任意自定义角色（301..500，含其它自定义区间）→ 导出直接拒绝并提示；
+//       导入解析到 >300 的 ID 同样判非法码。
+//     · 传奇（team 4）/ 奇遇（team 5）→ 导出与导入都拒绝。
+//     · 其余被隐藏 / 占位身份（143..146、123、124）也拒绝，绝不静默丢弃角色。
+//   码格式（全部使用 31 个聊天安全字符，去掉 0/O/1/I/L）：
+//     "B7" + 版本('A' = 1) + 角色数(2 位 31 进制) + 角色 ID(每个 2 位 31 进制) + 校验和(2 位)
+//     31² = 961 ≥ 301，2 位足够表示 0..300；40 个角色 = 7 + 80 = 87 字符，3 个角色 = 13 字符。
+//   校验和覆盖「版本 + 数量 + 角色列表」；导入先整份解析 + 校验，任何一步失败都不写 g_csel。
+//   剧本名不进码：导入后统一命名为「分享剧本 + 日期」，说书人可再自己改。
+//==================================================================================================
+const string c_shareChars = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+const int    c_shareVer = 8;          // 版本字符 'A' 在 c_shareChars 里的 0 基下标
+const int    c_shareMarkB = 9;        // 前缀第 1 位 'B'
+const int    c_shareMark7 = 5;        // 前缀第 2 位 '7'
+const int    c_shareMin = 3;          // 最少 3 个角色（沿用 BOTC_CustomStart 的校验）
+const int    c_shareMax = 40;         // 最多 40 个角色（与面板 40 格一致）
+const int    c_shareMaxLen = 87;      // 7 + 2 × 40
+const int    c_shareOk = 0;
+const int    c_shareErrEmpty = -1;    // 空码
+const int    c_shareErrLong = -2;     // 超长
+const int    c_shareErrShort = -3;    // 过短
+const int    c_shareErrPrefix = -4;   // 不是 B7 开头
+const int    c_shareErrVer = -5;      // 版本不兼容
+const int    c_shareErrChar = -6;     // 非法字符
+const int    c_shareErrSum = -7;      // 校验和不符
+const int    c_shareErrCount = -8;    // 角色数量不在 3..40
+const int    c_shareErrLen = -9;      // 长度与角色数量不符
+const int    c_shareErrCustom = -10;  // 含自定义角色（301..1000）
+const int    c_shareErrLegend = -11;  // 含传奇 / 奇遇角色
+const int    c_shareErrNaN = -12;     // 角色不存在 / 阵营非法
+const int    c_shareErrDup = -13;     // 角色重复
+const int    c_shareErrCap = -14;     // 分类数量超上限
+const int    c_shareErrDemon = -15;   // 没有恶魔
+const int    c_shareErrFew = -16;     // 不足 3 个角色
+const int    c_shareErrHidden = -17;  // 含隐藏 / 占位身份
+
+// 角色存在性单独一层：测试执行 BOTC_ShareCheck() 时替换成桩函数，
+// 避免把 string 数组塞进片段解释器。
+bool BOTC_ShareRoleNameOk (int r) {
+    if (r < 0 || r > c_roleIdMax) {
+        return false;
+    }
+    return g_roleName[r] != "";
+}
+
+int BOTC_ShareCharIndex (string ch) {
+    if (StringLength(ch) != 1) {
+        return -1;
+    }
+    return StringFind(c_shareChars, ch, true);
+}
+
+// 解析分享码（纯编解码 + 结构校验），通过时把角色 ID 写进 g_shareParsed。
+// 返回 c_shareOk 或上面的错误码；任何失败都不保留半份结果。
+int BOTC_ShareDecode (string s) {
+    int len;
+    int i;
+    int idx;
+    int cnt;
+    int c;
+    int hi;
+    int lo;
+    int r;
+    g_shareParsedN = 0;
+    len = StringLength(s);
+    if (len <= 0) {
+        return c_shareErrEmpty;
+    }
+    if (len > c_shareMaxLen) {
+        return c_shareErrLong;
+    }
+    if (len < 7 + (2 * c_shareMin)) {
+        return c_shareErrShort;
+    }
+    // ① 字符集：所有字符都必须在 c_shareChars 里（大小写不敏感会让 a/A 混用，这里按敏感查）
+    for (i = 1; i <= len; i += 1) {
+        idx = BOTC_ShareCharIndex(StringSub(s, i, i));
+        if (idx < 0) {
+            return c_shareErrChar;
+        }
+    }
+    // ② 前缀 B7 + 版本 A
+    if (BOTC_ShareCharIndex(StringSub(s, 1, 1)) != c_shareMarkB) {
+        return c_shareErrPrefix;
+    }
+    if (BOTC_ShareCharIndex(StringSub(s, 2, 2)) != c_shareMark7) {
+        return c_shareErrPrefix;
+    }
+    if (BOTC_ShareCharIndex(StringSub(s, 3, 3)) != c_shareVer) {
+        return c_shareErrVer;
+    }
+    // ③ 角色数量
+    cnt = (BOTC_ShareCharIndex(StringSub(s, 4, 4)) * 31) + BOTC_ShareCharIndex(StringSub(s, 5, 5));
+    if (cnt < c_shareMin || cnt > c_shareMax) {
+        return c_shareErrCount;
+    }
+    if (len != 7 + (2 * cnt)) {
+        return c_shareErrLen;
+    }
+    // ④ 校验和（第 3 位到倒数第 3 位参与计算，初值 17，模 961）
+    c = 17;
+    for (i = 3; i <= len - 2; i += 1) {
+        idx = BOTC_ShareCharIndex(StringSub(s, i, i));
+        c = ((c * 31) + idx) % 961;
+    }
+    if (BOTC_ShareCharIndex(StringSub(s, len - 1, len - 1)) != (c / 31)) {
+        return c_shareErrSum;
+    }
+    if (BOTC_ShareCharIndex(StringSub(s, len, len)) != (c % 31)) {
+        return c_shareErrSum;
+    }
+    // ⑤ 角色 ID 列表（> 300 = 自定义 / DLC，分享码不收）
+    for (i = 0; i < cnt; i += 1) {
+        hi = BOTC_ShareCharIndex(StringSub(s, 6 + (i * 2), 6 + (i * 2)));
+        lo = BOTC_ShareCharIndex(StringSub(s, 7 + (i * 2), 7 + (i * 2)));
+        r = (hi * 31) + lo;
+        if (r > c_roleBuiltinMax) {
+            g_shareParsedN = 0;
+            return c_shareErrCustom;
+        }
+        g_shareParsed[i] = r;
+        g_shareParsedN = i + 1;
+    }
+    return c_shareOk;
+}
+
+// 语义校验：角色存在、非传奇 / 奇遇、不重复、分类上限、至少 1 恶魔。
+int BOTC_ShareCheck () {
+    int i;
+    int n;
+    int r;
+    int t;
+    int t0;
+    int t1;
+    int t2;
+    int t3;
+    int demon;
+    t0 = 0;
+    t1 = 0;
+    t2 = 0;
+    t3 = 0;
+    demon = 0;
+    if (g_shareParsedN < c_shareMin) {
+        return c_shareErrFew;
+    }
+    if (g_shareParsedN > c_shareMax) {
+        return c_shareErrCount;
+    }
+    for (i = 0; i < g_shareParsedN; i += 1) {
+        r = g_shareParsed[i];
+        if (r < 0 || r > c_roleBuiltinMax) {
+            return c_shareErrCustom;
+        }
+        if (!BOTC_ShareRoleNameOk(r)) {
+            return c_shareErrNaN;
+        }
+        if (!BOTC_CustomRoleVisible(r)) {
+            return c_shareErrHidden;
+        }
+        t = BOTC_RoleTeam(r);
+        if (t == 4 || t == 5) {
+            return c_shareErrLegend;
+        }
+        if (t < 0 || t > 3) {
+            return c_shareErrNaN;
+        }
+        for (n = 0; n < i; n += 1) {
+            if (g_shareParsed[n] == r) {
+                return c_shareErrDup;
+            }
+        }
+        if (t == 0) { t0 = t0 + 1; }
+        if (t == 1) { t1 = t1 + 1; }
+        if (t == 2) { t2 = t2 + 1; }
+        if (t == 3) { t3 = t3 + 1; demon = demon + 1; }
+    }
+    if (t0 > BOTC_CatCap(0) || t1 > BOTC_CatCap(1) || t2 > BOTC_CatCap(2) || t3 > BOTC_CatCap(3)) {
+        return c_shareErrCap;
+    }
+    if (demon < 1) {
+        return c_shareErrDemon;
+    }
+    return c_shareOk;
+}
+
+// 导出前检查：先把「自定义 / 传奇奇遇」这类硬拒绝挑出来，再统计数量。
+//   顺序固定：自定义 > 传奇奇遇 > 隐藏占位 > 数量 / 恶魔，保证提示始终指向真正原因。
+int BOTC_ShareExportCheck () {
+    int r;
+    int n;
+    int demon;
+    n = 0;
+    demon = 0;
+    for (r = c_roleCustomMin; r <= c_roleIdMax; r += 1) {
+        if (!g_csel[r]) {
+            continue;
+        }
+        return c_shareErrCustom;
+    }
+    for (r = 0; r <= c_roleBuiltinMax; r += 1) {
+        if (!g_csel[r]) {
+            continue;
+        }
+        if (BOTC_RoleTeam(r) == 4 || BOTC_RoleTeam(r) == 5) {
+            return c_shareErrLegend;
+        }
+    }
+    for (r = 0; r <= c_roleBuiltinMax; r += 1) {
+        if (!g_csel[r]) {
+            continue;
+        }
+        if (!BOTC_CustomRoleVisible(r)) {
+            return c_shareErrHidden;
+        }
+        if (!BOTC_ShareRoleNameOk(r)) {
+            return c_shareErrNaN;
+        }
+        n = n + 1;
+        if (BOTC_RoleTeam(r) == 3) {
+            demon = demon + 1;
+        }
+    }
+    if (n < c_shareMin) {
+        return c_shareErrFew;
+    }
+    if (n > c_shareMax) {
+        return c_shareErrCount;
+    }
+    if (demon < 1) {
+        return c_shareErrDemon;
+    }
+    return c_shareOk;
+}
+
+// 把当前槽位拼成分享码（调用前必须先通过 BOTC_ShareExportCheck）。
+string BOTC_ShareBuild () {
+    int r;
+    int n;
+    int c;
+    int idx;
+    string s;
+    n = 0;
+    for (r = 0; r <= c_roleBuiltinMax; r += 1) {
+        if (!g_csel[r]) {
+            continue;
+        }
+        if (!BOTC_CustomRoleVisible(r)) {
+            continue;
+        }
+        if (BOTC_RoleTeam(r) < 0 || BOTC_RoleTeam(r) > 3) {
+            continue;
+        }
+        n = n + 1;
+    }
+    s = StringSub(c_shareChars, c_shareMarkB + 1, c_shareMarkB + 1);
+    s = s + StringSub(c_shareChars, c_shareMark7 + 1, c_shareMark7 + 1);
+    s = s + StringSub(c_shareChars, c_shareVer + 1, c_shareVer + 1);
+    s = s + StringSub(c_shareChars, (n / 31) + 1, (n / 31) + 1);
+    s = s + StringSub(c_shareChars, (n % 31) + 1, (n % 31) + 1);
+    for (r = 0; r <= c_roleBuiltinMax; r += 1) {
+        if (!g_csel[r]) {
+            continue;
+        }
+        if (!BOTC_CustomRoleVisible(r)) {
+            continue;
+        }
+        if (BOTC_RoleTeam(r) < 0 || BOTC_RoleTeam(r) > 3) {
+            continue;
+        }
+        s = s + StringSub(c_shareChars, (r / 31) + 1, (r / 31) + 1);
+        s = s + StringSub(c_shareChars, (r % 31) + 1, (r % 31) + 1);
+    }
+    c = 17;
+    for (idx = 3; idx <= StringLength(s); idx += 1) {
+        c = ((c * 31) + BOTC_ShareCharIndex(StringSub(s, idx, idx))) % 961;
+    }
+    s = s + StringSub(c_shareChars, (c / 31) + 1, (c / 31) + 1);
+    s = s + StringSub(c_shareChars, (c % 31) + 1, (c % 31) + 1);
+    return s;
+}
+
+string BOTC_ShareErrText (int code) {
+    if (code == c_shareErrEmpty) {
+        return "请先把分享码粘贴到输入框。";
+    }
+    if (code == c_shareErrLong) {
+        return "分享码太长（最多 " + IntToString(c_shareMaxLen) + " 个字符），请检查是否粘进了别的内容。";
+    }
+    if (code == c_shareErrShort) {
+        return "分享码太短，至少要有 " + IntToString(7 + (2 * c_shareMin)) + " 个字符。";
+    }
+    if (code == c_shareErrPrefix) {
+        return "这不是本图的分享码：必须以 B7 开头。";
+    }
+    if (code == c_shareErrVer) {
+        return "分享码版本不兼容：本图只认版本 A（第 3 位）。";
+    }
+    if (code == c_shareErrChar) {
+        return "分享码里有非法字符：只允许 2-9、A-Z（不含 I / L / O），也没有 0 / 1。";
+    }
+    if (code == c_shareErrSum) {
+        return "校验和不符：分享码可能被抄错 / 少抄 / 顺序错乱，请重新复制。";
+    }
+    if (code == c_shareErrCount) {
+        return "分享码里的角色数量不在 " + IntToString(c_shareMin) + ".." + IntToString(c_shareMax) + " 之间。";
+    }
+    if (code == c_shareErrLen) {
+        return "分享码长度和角色数量对不上，请重新复制整段码。";
+    }
+    if (code == c_shareErrCustom) {
+        return "该分享码包含自定义角色（301 以上），本图分享码只支持内置角色。";
+    }
+    if (code == c_shareErrLegend) {
+        return "该分享码包含传奇 / 奇遇角色，本图分享码只支持镇民 / 外来者 / 爪牙 / 恶魔。";
+    }
+    if (code == c_shareErrNaN) {
+        return "分享码里有不存在的角色 ID，可能来自其它版本的地图。";
+    }
+    if (code == c_shareErrDup) {
+        return "分享码里有重复角色，无法导入。";
+    }
+    if (code == c_shareErrCap) {
+        return "角色数量超出板 7 上限（镇民 14 / 外来者 6 / 爪牙 6 / 恶魔 6），无法导入。";
+    }
+    if (code == c_shareErrDemon) {
+        return "分享码里至少要有 1 个恶魔。";
+    }
+    if (code == c_shareErrFew) {
+        return "分享码里至少要有 " + IntToString(c_shareMin) + " 个角色。";
+    }
+    if (code == c_shareErrHidden) {
+        return "该分享码包含隐藏 / 占位身份（如失忆的镇民 143..146），无法导入。";
+    }
+    return "分享码解析失败。";
+}
+
+// 去掉首尾空白（聊天窗口复制常带空格 / 换行）
+string BOTC_ShareTrim (string s) {
+    int len;
+    int a;
+    int b;
+    string ch;
+    len = StringLength(s);
+    a = 1;
+    b = len;
+    while (a <= b) {
+        ch = StringSub(s, a, a);
+        if (ch != " " && ch != "\r" && ch != "\n" && ch != "\t") {
+            break;
+        }
+        a = a + 1;
+    }
+    while (b >= a) {
+        ch = StringSub(s, b, b);
+        if (ch != " " && ch != "\r" && ch != "\n" && ch != "\t") {
+            break;
+        }
+        b = b - 1;
+    }
+    if (b < a) {
+        return "";
+    }
+    return StringSub(s, a, b);
+}
+
+string BOTC_ShareDefaultName () {
+    datetime dt;
+    dt = CurrentDateTimeGet();
+    return "分享剧本" + IntToString(GetDateTimeYear(dt)) + "-" + IntToString(GetDateTimeMonth(dt))
+        + "-" + IntToString(GetDateTimeDay(dt));
+}
+
+void BOTC_ShareStatus (string s, bool ok) {
+    if (ok) {
+        libNtve_gf_SetDialogItemText(g_shareStatusLbl, TextWithColor(StringToText(s), Color(120, 255, 120)), PlayerGroupAll());
+    }
+    else {
+        libNtve_gf_SetDialogItemText(g_shareStatusLbl, TextWithColor(StringToText(s), Color(255, 120, 120)), PlayerGroupAll());
+    }
+}
+
+void BOTC_ShareInfoRender () {
+    string s;
+    if (g_customSlot >= 1 && g_customSlot <= 12) {
+        s = "当前槽位：" + IntToString(g_customSlot) + "　已选 " + IntToString(BOTC_CatPickedAll()) + " 个角色（镇民 "
+            + IntToString(BOTC_CatPicked(0)) + " / 外来者 " + IntToString(BOTC_CatPicked(1)) + " / 爪牙 "
+            + IntToString(BOTC_CatPicked(2)) + " / 恶魔 " + IntToString(BOTC_CatPicked(3)) + "）";
+    }
+    else {
+        s = "当前没有选中槽位：先关闭本面板，在底部点 1..12 选一个槽位。";
+    }
+    libNtve_gf_SetDialogItemText(g_shareInfoLbl, StringToText(s), PlayerGroupAll());
+}
+
+void BOTC_ShareExport () {
+    int rc;
+    string code;
+    if (g_customSlot < 1 || g_customSlot > 12) {
+        BOTC_ShareStatus("先在底部选择槽位 1..12，再生成分享码。", false);
+        return;
+    }
+    rc = BOTC_ShareExportCheck();
+    if (rc != c_shareOk) {
+        libNtve_gf_SetDialogItemEditorValue(g_shareCodeEdit, "", PlayerGroupAll());
+        if (rc == c_shareErrCustom) {
+            BOTC_ShareStatus("该剧本带有自定义角色，无法分享；请删掉自定义角色后再生成。", false);
+            return;
+        }
+        if (rc == c_shareErrLegend) {
+            BOTC_ShareStatus("该剧本包含传奇 / 奇遇角色，无法分享；本图分享码只支持镇民 / 外来者 / 爪牙 / 恶魔。", false);
+            return;
+        }
+        BOTC_ShareStatus(BOTC_ShareErrText(rc), false);
+        return;
+    }
+    code = BOTC_ShareBuild();
+    libNtve_gf_SetDialogItemEditorValue(g_shareCodeEdit, code, PlayerGroupAll());
+    BOTC_ShareStatus("已生成 " + IntToString(StringLength(code)) + " 个字符：点上面那行 → Ctrl+A → Ctrl+C 复制。", true);
+}
+
+// 把已经通过两层校验的 g_shareParsed 写进当前槽位，并立刻落盘。
+void BOTC_ShareApply () {
+    int i;
+    int r;
+    int n;
+    for (r = 0; r <= c_roleIdMax; r += 1) {
+        g_csel[r] = false;
+    }
+    n = 0;
+    for (i = 0; i < g_shareParsedN; i += 1) {
+        r = g_shareParsed[i];
+        if (!BOTC_RoleIdValid(r)) {
+            continue;
+        }
+        if (g_csel[r]) {
+            continue;
+        }
+        g_csel[r] = true;
+        n = n + 1;
+    }
+    // 分享码不带私货商人规则：整份覆盖时清空旧规则，避免带进上一份剧本的文案。
+    g_bootText = "";
+    g_cStormPick = false;
+    g_cStormRole = 106;
+    g_stormRole = 106;
+    g_cScriptName = BOTC_ShareDefaultName();
+    g_shareConfirm = false;
+    g_sharePending = "";
+    libNtve_gf_SetDialogItemText(g_shareImportBtn, StringToText("导入到槽位"), PlayerGroupAll());
+    BOTC_BootleggerEditRefresh();
+    BOTC_ScriptNameRefresh();
+    BOTC_CustomRender();
+    BOTC_CustomSaveBank();
+    BOTC_ShareInfoRender();
+    BOTC_ShareStatus("已导入 " + IntToString(n) + " 个角色到槽位 " + IntToString(g_customSlot)
+        + "，剧本名默认「" + g_cScriptName + "」，可直接在下方改名后再保存。", true);
+}
+
+void BOTC_ShareImport () {
+    string code;
+    int rc;
+    if (g_customSlot < 1 || g_customSlot > 12) {
+        BOTC_ShareStatus("先在底部选择槽位 1..12，再导入分享码。", false);
+        return;
+    }
+    code = BOTC_ShareTrim(libNtve_gf_DialogItemEditValue(g_sharePasteEdit, g_teller));
+    if (StringLength(code) <= 0) {
+        BOTC_ShareStatus("请先把分享码粘贴到输入框。", false);
+        return;
+    }
+    rc = BOTC_ShareDecode(code);
+    if (rc == c_shareOk) {
+        rc = BOTC_ShareCheck();
+    }
+    if (rc != c_shareOk) {
+        g_shareConfirm = false;
+        g_sharePending = "";
+        libNtve_gf_SetDialogItemText(g_shareImportBtn, StringToText("导入到槽位"), PlayerGroupAll());
+        BOTC_ShareStatus(BOTC_ShareErrText(rc), false);
+        return;
+    }
+    // 覆盖已有槽位：第一次点只提示，同一个码再点一次才真正写入。
+    if (BOTC_CatPickedAll() > 0) {
+        if (g_shareConfirm && StringCompare(code, g_sharePending, true) == 0) {
+            BOTC_ShareApply();
+            return;
+        }
+        g_shareConfirm = true;
+        g_sharePending = code;
+        libNtve_gf_SetDialogItemText(g_shareImportBtn, StringToText("再点一次：确认覆盖"), PlayerGroupAll());
+        BOTC_ShareStatus("槽位 " + IntToString(g_customSlot) + " 已有 " + IntToString(BOTC_CatPickedAll())
+            + " 个角色，导入会整份覆盖（含剧本名和私货商人规则）；确认请再点一次【再点一次：确认覆盖】。", false);
+        return;
+    }
+    BOTC_ShareApply();
+}
+
+void BOTC_ShareOpen () {
+    if (!g_boardOpen || !g_cOpen) {
+        return;
+    }
+    g_shareOpen = true;
+    g_shareConfirm = false;
+    g_sharePending = "";
+    libNtve_gf_SetDialogItemText(g_shareImportBtn, StringToText("导入到槽位"), PlayerGroupAll());
+    libNtve_gf_SetDialogItemEditorValue(g_shareCodeEdit, "", PlayerGroupAll());
+    libNtve_gf_SetDialogItemEditorValue(g_sharePasteEdit, "", PlayerGroupAll());
+    BOTC_ShareInfoRender();
+    BOTC_ShareStatus("只支持仅使用内置角色的剧本（不含传奇 / 奇遇 / 自定义角色）；剧本名不进码。", true);
+    DialogSetVisible(g_cDlg, PlayerGroupAll(), false);
+    DialogSetVisible(g_shareDlg, PlayerGroupAll(), true);
+}
+
+void BOTC_ShareClose () {
+    g_shareOpen = false;
+    g_shareConfirm = false;
+    g_sharePending = "";
+    libNtve_gf_SetDialogItemText(g_shareImportBtn, StringToText("导入到槽位"), PlayerGroupAll());
+    DialogSetVisible(g_shareDlg, PlayerGroupAll(), false);
+    if (g_cOpen) {
+        DialogSetVisible(g_cDlg, PlayerGroupAll(), true);
+        BOTC_CustomRender();
+    }
+}
+
+void BOTC_BuildShare () {
+    DialogCreate(2640, 1512, c_anchorTopLeft, 0, 0, false);
+    g_shareDlg = DialogLastCreated();
+    DialogSetImageVisible(g_shareDlg, false);
+    DialogSetVisible(g_shareDlg, PlayerGroupAll(), false);
+    g_shareTitle = BOTC_NewLabelC(g_shareDlg, 1200, 44, 20, 60, StringToText("自定义剧本分享码（文本）"));
+    libNtve_gf_SetDialogItemStyle(g_shareTitle, "ModLeftSize20", PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_shareTitle, false, PlayerGroupAll());
+    g_shareInfoLbl = BOTC_NewLabel(g_shareDlg, 1700, 30, 20, 120, StringToText(""));
+    libNtve_gf_SetDialogItemStyle(g_shareInfoLbl, "ModLeftSize16", PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_shareInfoLbl, false, PlayerGroupAll());
+    // ① 导出
+    g_shareCodeLbl = BOTC_NewLabel(g_shareDlg, 1700, 28, 20, 170, StringToText("① 导出：点【生成分享码】，再把下面这一行整段复制出去"));
+    libNtve_gf_SetDialogItemStyle(g_shareCodeLbl, "ModLeftSize16", PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_shareCodeLbl, false, PlayerGroupAll());
+    g_shareExportBtn = BOTC_NewButton(g_shareDlg, 220, 48, 20, 204, "生成分享码");
+    g_shareCodeEdit = BOTC_NewEdit(g_shareDlg, 1560, 44, 260, 206);
+    libNtve_gf_SetDialogItemEditorValue(g_shareCodeEdit, "", PlayerGroupAll());
+    // ② 导入
+    g_sharePasteLbl = BOTC_NewLabel(g_shareDlg, 1700, 28, 20, 300, StringToText("② 导入：把分享码粘贴到下面这一行（单行），再点【导入到槽位】"));
+    libNtve_gf_SetDialogItemStyle(g_sharePasteLbl, "ModLeftSize16", PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_sharePasteLbl, false, PlayerGroupAll());
+    g_sharePasteEdit = BOTC_NewEdit(g_shareDlg, 1800, 44, 20, 336);
+    libNtve_gf_SetDialogItemEditorValue(g_sharePasteEdit, "", PlayerGroupAll());
+    g_shareImportBtn = BOTC_NewButton(g_shareDlg, 260, 48, 20, 400, "导入到槽位");
+    g_shareCloseBtn = BOTC_NewButton(g_shareDlg, 160, 48, 300, 400, "关闭");
+    g_shareStatusLbl = BOTC_NewLabel(g_shareDlg, 1800, 60, 20, 464, StringToText(""));
+    libNtve_gf_SetDialogItemStyle(g_shareStatusLbl, "ModLeftSize16", PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_shareStatusLbl, false, PlayerGroupAll());
+}
+
+
 // 【选用此剧本】把选好的角色写成第 7 张板子，然后回到选板页打钩
 void BOTC_CustomStart () {
     int r;
@@ -110929,6 +111519,27 @@ bool BOTC_CustomClick (int p, int c) {
     }
     if (p != g_teller) {
         return true;                 // 面板开着的时候只有说书人能操作
+    }
+    // 【自定义剧本 · 分享码二级面板】（用户 2026-12-20）：开着时吃掉所有点击，
+    //   只认自己的 3 个按钮，避免穿透到底下的编辑器 / 槽位。
+    if (g_shareOpen) {
+        if (c == g_shareExportBtn) {
+            BOTC_ShareExport();
+            return true;
+        }
+        if (c == g_shareImportBtn) {
+            BOTC_ShareImport();
+            return true;
+        }
+        if (c == g_shareCloseBtn) {
+            BOTC_ShareClose();
+            return true;
+        }
+        return true;
+    }
+    if (c == g_shareOpenBtn) {
+        BOTC_ShareOpen();
+        return true;
     }
     // 【自定义角色编辑器入口】（用户 2026-12-04）
     if (c == g_cMgrOpenBtn) {
@@ -121721,6 +122332,7 @@ void BOTC_Init () {
     BOTC_BuildBluffAsk();      // 【首夜不在场身份弹窗】（用户 2026-11-04）
     BOTC_BuildBoard();
     BOTC_BuildCustom();            // 【自定义剧本】面板（用户 2026-10-03）
+    BOTC_BuildShare();             // 【自定义剧本 · 文本分享码】二级面板（用户 2026-12-20）
     BOTC_CMgrBuild();              // 【自定义角色编辑器】（用户 2026-12-04）：藏在自定义剧本页后面的独立面板
     BOTC_CIconPickBuild();         // 【自定义角色图标选择弹窗】
     // 【自定义角色读档时机修复】（2026-12-13）：原位置（g_teller 还是默认 1 时）读 bank，

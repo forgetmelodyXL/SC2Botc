@@ -131,10 +131,15 @@ class Parser:
         kind, value = self.peek()
         if value == "{":
             return ("block", self.parse_block())
-        if value in ("int", "bool"):
+        if value in ("int", "bool", "string"):
             self.next()
             name = self.expect_name()
-            literal_kind = "bool" if value == "bool" else "int"
+            if value == "bool":
+                literal_kind = "bool"
+            elif value == "string":
+                literal_kind = "string"
+            else:
+                literal_kind = "int"
             init = None
             if self.accept("="):
                 init = self.parse_expression()
@@ -334,7 +339,12 @@ class Interpreter:
                 self.exec(statement)
         elif kind == "decl":
             _, name, literal_kind, init = node
-            default = False if literal_kind == "bool" else 0
+            if literal_kind == "bool":
+                default = False
+            elif literal_kind == "string":
+                default = ""
+            else:
+                default = 0
             self.scope[name] = default if init is None else self.eval(init)
         elif kind == "assign":
             _, op, target, expr = node

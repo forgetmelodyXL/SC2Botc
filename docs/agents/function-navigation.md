@@ -15,6 +15,7 @@
 - 角色数据：`BOTC_GrimInitData()`、`BOTC_InitRoleTexts()`、`BOTC_BoardHasRole()`、`BOTC_RoleOnBoard()`。
 - 板子：`BOTC_BoardOpen()`、`BOTC_BoardRender()`、`BOTC_BoardPick()`、`BOTC_BoardFinish()`、`BOTC_BoardSwitch()`。
 - 自定义板：`BOTC_CustomOpenSlot()`、`BOTC_CustomSection()`、`BOTC_CustomSaveBank()`、`BOTC_CustomLoadBank()`、`BOTC_CustomBankApply()`。
+- 自定义剧本分享码：`BOTC_BuildShare()`、`BOTC_ShareOpen()`、`BOTC_ShareClose()`、`BOTC_ShareExport()`、`BOTC_ShareImport()`、`BOTC_ShareDecode()`、`BOTC_ShareCheck()`、`BOTC_ShareBuild()`、`BOTC_ShareApply()`。
 - 私货商人：`BOTC_BootleggerCapture()`、`BOTC_BootleggerEditRefresh()`、`BOTC_BootleggerEffectiveText()`、`BOTC_BootleggerSyncText()`、`BOTC_BootleggerAnnounce()`。
 - 积分商店：`BOTC_BuildShop()`、`BOTC_ShopRender()`、`BOTC_ShopBuyColor()`、`BOTC_ShopHasColor()`、`BOTC_ShopBuyIntro()`、`BOTC_ShopHasIntro()`、`BOTC_ShopIntroText()`、`BOTC_ShopIntroCheck()`、`BOTC_ShopIntroSave()`、`BOTC_ShopIntroPreview()`、`BOTC_ShopIntroClear()`、`BOTC_ShopIntroTick()`。
 - 发牌：`BOTC_Deal()`、`BOTC_ConfirmDeal()`、`BOTC_RsOpen()`、`BOTC_RsRender()`、`BOTC_RsApply()`、`BOTC_ResetGameVars()`。

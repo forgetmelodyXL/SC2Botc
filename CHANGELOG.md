@@ -4,6 +4,9 @@
 
 ## 2026-12-20
 
+### 新功能
+- 【自定义剧本 · 文本分享码】自定义剧本页顶部新增【分享码】按钮，打开独立二级面板（底部按钮行已排满，不动原布局）：导出把当前槽位 1..12 的角色生成单行分享码显示在 EditBox 里供复制，导入把分享码粘贴到另一行 EditBox 后整份校验再写入当前槽位。码内容 = `B7` + 版本 `A` + 角色数量 + 角色 ID 列表 + 2 位校验和，字符集为 `23456789ABCDEFGHJKMNPQRSTUVWXYZ`（31 个，避开 0/O/1/I/L），每个角色 2 位（`31² = 961 ≥ 301`），40 个角色 87 字符、3 个角色 13 字符；剧本名不进码。范围只覆盖仅使用内置角色的剧本：含自定义角色（`301..1000`）导出直接提示「该剧本带有自定义角色，无法分享」，含传奇（team 4）/ 奇遇（team 5）或隐藏占位身份（143..146、123、124）同样拒绝，不静默丢弃；导入解析到 `> 300` 的 ID 也判非法，传奇 / 奇遇 ID 同样拒绝。校验项覆盖版本、字符集、长度、校验和、角色存在、数量 3..40、板 7 的 14/6/6/6 分类上限与至少 1 个恶魔；任何一步失败只报原因，`g_shareParsedN` 归零、不写半份数据。目标槽位已有角色时第一次点【导入到槽位】只提示，同一个码再点一次才覆盖；导入成功后剧本名默认「分享剧本 + 日期」并立刻写入 bank，私货商人规则清空。新增 `tools/tests/test_share_code.py`（28 条：合法码往返、错校验和、非法字符、超长、未知角色、自定义 / 传奇 / 奇遇 / 隐藏占位、重复、无恶魔、分类上限、二次确认与落盘顺序），同步 `docs/agents/game-flow.md`、`docs/agents/function-navigation.md` 与 `docs/agents/regression.md`。本轮未 build、未实机。
+
 ### Bug 修复
 - 【加载屏提示 · 压掉内置提示池】`assets/game/Base.SC2Data/GameData/GameUIData.xml` 原来只写了 3 条不带 `index` 的 `LoadingScreenHelp`，误以为会整组替换 `CGameUI id="Dflt"` 的数组；实际地图级 GameData 对数组是**按 `index` 合并**，Liberty 的 60 条内置提示（`Help00..Help59`）和 Swarm 追加的 `Help60..Help62` 仍留在池里，所以本图 3 条提示生效的同时内置提示继续轮播。现在显式把 `Help11/12/13` 放到 `index="0..2"`，并对 `index="3..64"` 逐条 `removed="1"`，加载屏只在这 3 条里随机抽；三条文案仍由 `assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt` 覆盖。与 `fa384a1` 的基础图瘦身无关：该提交只删 `BOTC_CustomLogic.galaxy`，未触碰 `GameUIData.xml`。新增 `tools/tests/test_loading_screen_tips.py`（3 条：保留槽位、3..64 全部移除、三条文案已本地化），同步 `docs/agents/workflow.md` 的数组覆盖说明。未改 `scripts/BOTC.galaxy`；本轮未 build、未实机。
 
