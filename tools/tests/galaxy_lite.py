@@ -52,6 +52,7 @@ TOKEN_RE = re.compile(
     r"""
       (?P<space>\s+)
     | (?P<number>\d+)
+    | (?P<string>"[^"\n]*")
     | (?P<name>[A-Za-z_][A-Za-z_0-9]*)
     | (?P<op>==|!=|<=|>=|&&|\|\||\+=|-=|\*=|/=|[+\-*/%<>=!(){}\[\];,])
     """,
@@ -284,6 +285,8 @@ class Parser:
         kind, value = self.next()
         if kind == "number":
             return ("number", int(value))
+        if kind == "string":
+            return ("str", value[1:-1])
         if kind == "name":
             if value == "true":
                 return ("bool", True)
@@ -469,6 +472,8 @@ class Interpreter:
             return node[1]
         if kind == "bool":
             return node[1]
+        if kind == "str":
+            return node[1]
         if kind == "name":
             if self.lenient and self.frame.lookup_optional(node[1]) is None:
                 self.frame.vars[node[1]] = 0
@@ -516,6 +521,8 @@ class Interpreter:
         if op == ">=":
             return left >= right
         if op == "+":
+            if isinstance(left, str) or isinstance(right, str):
+                return f"{left}{right}"
             return left + right
         if op == "-":
             return left - right
