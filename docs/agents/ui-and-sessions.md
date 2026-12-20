@@ -73,6 +73,22 @@
   后续接入玩法时另加发送与判定，不要在这块面板里直接改游戏状态。
 - 文案节点数与关闭接线由 `tools/tests/test_scholar_panel.py` 守卫（10 个分类 + 40 条逐条对照）。
 
+### 2.3 自定义剧本页 / 自定义角色编辑器的「传奇/奇遇」合并
+
+- 2026-12-20 起两个页面都只保留 5 个分类按钮：镇民 / 外来者 / 爪牙 / 恶魔 / 传奇/奇遇。
+  第 5 个按钮同时管 team 4（传奇）与 team 5（奇遇），选中态、计数、列表、右侧已选槽位与
+  取消选中统一走 `BOTC_CUIRoleCatOf()` / `BOTC_CUIRoleCatName()` / `BOTC_CUIRoleCatN()` /
+  `BOTC_CUIRoleCatAt()` / `BOTC_CUIRoleCatPicked()` / `BOTC_CUIRoleCatCap()` / `BOTC_CUISlotBase()` /
+  `BOTC_CUISlotMax()`；底层 `g_roleTeam` 仍是 0..5，只改入口与展示。
+- 右侧已选面板里传奇与奇遇合成一组（槽位 34..41）：前 4 个占第 1 行，第 5 个起自动换到第 2 行；
+  `BOTC_CustomRender()` 与 `BOTC_CustomUnpick()` 必须用同一套「UI 分类 + 角色号升序」顺序，
+  否则点掉一个会删错人。
+- 自定义角色编辑器里点「传奇/奇遇」时：已有角色保持自己的底层 team（4 仍是 4、5 仍是 5），
+  从别的阵营切进来时落到 team 5；默认图标统一取私货商人 130（`BOTC_CRoleDefaultIcon()`），
+  已有角色的灯神 176 / 私货商人 130 都保留（`BOTC_CRoleIconMatchTeam()` 允许两类图标互通）。
+- 图标选择页（`BOTC_CIconPickRender()`）仍按「传奇角色」「奇遇角色」两个分类展示候选，
+  编辑传奇 / 奇遇角色时这两个按钮同时可见、可切换；选图标只改图标，不改角色的底层 team。
+
 ## 3. 私聊请求、审批与房间
 
 - 私聊提示使用 `BOTC_PmInfo()`；系统提示使用 `BOTC_Notice()`。

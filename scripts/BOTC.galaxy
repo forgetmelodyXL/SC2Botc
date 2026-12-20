@@ -682,7 +682,7 @@ int         g_legendN;          // 自定义剧本：当前已选传奇角色数
 int         g_miracleN;         // 自定义剧本：当前已选奇遇角色数（最多4）
 // ---- 【自定义剧本】（用户 2026-10-03）----
 bool[1001]   g_csel;             // 自定义剧本：已选角色（true = 选中；长度必须 ≥ 角色上限 +1，301..500 = 自定义角色）
-int         g_cat;               // 当前分类 0 镇民 / 1 外来者 / 2 爪牙 / 3 恶魔 / 4 传奇 / 5 奇遇
+int         g_cat;               // 当前 UI 分类（2026-12-20 合并）：0 镇民 / 1 外来者 / 2 爪牙 / 3 恶魔 / 4 传奇/奇遇（含 team 4 与 team 5）
 int         g_cpage;             // 左盘块当前页（0 起）
 bool        g_cOpen;             // 自定义面板是不是开着
 bool        g_customBankOk;      // 当前自定义槽位是否已经从 bank 读到存档（读档重试）
@@ -707,14 +707,14 @@ bool[14]    g_bankOn;            // 【存档】逐座位标记句柄是否真�
 int         g_cDlg;              // 自定义面板对话框
 int[12]     g_customSlotBtn;     // 自定义编辑器底部：槽位 1..12（用户 2026-12-14：从 6 扩到 12，7..12 放在第二行）
 int         g_customSlot;        // 当前编辑 / 保存 / 开局的槽位（1..12）
-int[6]      g_cCatBtn;           // 6 个分类按钮
+int[6]      g_cCatBtn;           // 分类按钮：实际只建 5 个（0..3 + 「传奇/奇遇」，下标 5 已停用）
 int[54]     g_cIcon;             // 左侧：图标按钮（9 x 6 = 每页 54 个）
 int[54]     g_cIconImg;          // 左侧：图标本体（图片控件）
 int[54]     g_cName;             // 左侧：角色名
 int[42]     g_cSelIcon;          // 右侧：已选图标按钮（42 = 16 镇民槽 + 6 外来者 + 6 爪牙 + 6 恶魔 + 4 传奇 + 4 奇遇）
 int[42]     g_cSelIconImg;       // 右侧：图标本体（图片控件）
 int[42]     g_cSelName;          // 右侧：已选名字
-int[6]      g_cGrpLbl;           // 右侧：阵营分组标题（镇民 / 外来者 / 爪牙 / 恶魔 / 传奇 / 奇遇）
+int[6]      g_cGrpLbl;           // 右侧：阵营分组标题（镇民 / 外来者 / 爪牙 / 恶魔 / 传奇/奇遇合并组；下标 5 停用）
 // ---- 【炼金术士 × 间谍/寡妇】声称流程（用户 2026-10-03）----
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 bool[14]    g_alcPick;          // 正在等炼金术士点一个座位（活人）
@@ -838,7 +838,7 @@ int          g_cMgrTipEdit3;     // 【自定义角色·第 3 条能力输入框
 int          g_cMgrTipLbl2;     // 【传奇/奇遇分类专用】（用户 2026-12-07）：第 2 条能力标签（传奇/奇遇时隐藏）
 int          g_cMgrTipLbl3;     // 【传奇/奇遇分类专用】（用户 2026-12-07）：第 3 条能力标签（传奇/奇遇时隐藏）
 int          g_cMgrTipLblMain;   // 【传奇/奇遇分类专用】（用户 2026-12-07）：第 1 条能力标签（传奇/奇遇时改为「规则内容」）
-int[6]       g_cMgrTeamBtn;      // 6 个阵营切换按钮（镇民/外来者/爪牙/恶魔/传奇/奇遇）（用户 2026-12-11 拆分传奇奇遇）
+int[6]       g_cMgrTeamBtn;      // 阵营切换按钮：实际只建 5 个（镇民/外来者/爪牙/恶魔/传奇/奇遇合并按钮，下标 5 停用）
 int[6]       g_cMgrTeamMark;     // 每个阵营按钮右上角的「√」选中角标
 int[54]      g_cMgrListBtn;       // 自定义角色列表（每页 54 个槽）
 int[54]      g_cMgrListIcon;      // 列表图标图
@@ -859,7 +859,7 @@ int          g_cIconPickPageLbl;
 int          g_cIconPickPrevBtn;
 int          g_cIconPickNextBtn;
 int          g_cIconPickCancelBtn;
-int[6]       g_cIconCatBtn;      // 顶部 6 个分类按钮（镇民/外来者/爪牙/恶魔/传奇/奇遇）（用户 2026-12-11 拆分）
+int[6]       g_cIconCatBtn;      // 顶部 6 个分类按钮（镇民/外来者/爪牙/恶魔/传奇/奇遇）：图标页仍按两类传奇分别展示候选
 int[6]       g_cIconCatSec;      // 每个分块的彩色类别标题
 int          g_cIconPickPage;    // 当前分类内的页码（0 起）
 int          g_cIconCat;         // 当前分类（0..5 = 镇民/外来者/爪牙/恶魔/传奇/奇遇）
@@ -5248,6 +5248,17 @@ int    BOTC_CatRoleN (int cat);
 int    BOTC_CatRoleAt (int cat, int i);
 int    BOTC_CatPicked (int cat);
 int    BOTC_CatPickedAll ();
+// 【传奇/奇遇 · UI 合并分类】（用户 2026-12-20）：只在界面上合并，底层 team 4 / team 5 不变。
+int    BOTC_CUIRoleCatCount ();
+int    BOTC_CUIRoleCatOf (int team);
+string BOTC_CUIRoleCatName (int cat);
+bool   BOTC_CUIRoleCatHas (int cat, int r);
+int    BOTC_CUIRoleCatN (int cat);
+int    BOTC_CUIRoleCatAt (int cat, int i);
+int    BOTC_CUIRoleCatPicked (int cat);
+int    BOTC_CUIRoleCatCap (int cat);
+int    BOTC_CUISlotBase (int cat);
+int    BOTC_CUISlotMax (int cat);
 void   BOTC_CustomRender ();
 void   BOTC_BuildCustom ();
 void   BOTC_CustomOpen ();
@@ -106786,8 +106797,130 @@ string BOTC_CustomCatName (int cat) {
 
 // 【拆分传奇/奇遇为两个独立分类】（用户 2026-12-11）：之前合并成「传奇/奇遇角色」一个按钮，
 //   导致自定义私货商人无法归到 team=5 奇遇、自定义灯神无法归到 team=4 传奇。现在直接复用 BOTC_CustomCatName。
+//   【2026-12-20 合并入口】：分类名称本身保持不变（图标选择页仍按两类展示候选），只在自定义剧本页与
+//   自定义角色编辑器里改用下面的 UI 分类（0..4）把 team 4 / team 5 合并成「传奇/奇遇」。
 string BOTC_CRoleEditCatName (int cat) {
     return BOTC_CustomCatName(cat);
+}
+
+//--------------------------------------------------------------------------------------------------
+// 【传奇/奇遇 · UI 合并分类】（用户 2026-12-20）
+//   只在界面上合并：自定义剧本页与自定义角色编辑器用 UI 分类 0..4
+//   （0 镇民 / 1 外来者 / 2 爪牙 / 3 恶魔 / 4 传奇+奇遇）。
+//   底层 g_roleTeam 仍然是 0..5（4 传奇 / 5 奇遇），存储、角色规格、相克与胜负逻辑一行不改；
+//   BOTC_CustomCatName / BOTC_CatCap / BOTC_CustomSlotBase 等按 team 取值的函数保持原语义，
+//   随机配板（g_legendN / g_miracleN）与分享码（拒绝 team 4/5）继续按两个 team 分别处理。
+//--------------------------------------------------------------------------------------------------
+int BOTC_CUIRoleCatCount () {
+    return 5;
+}
+
+// team（0..5）→ UI 分类：team 5 并入 4；-1 / 越界返回 -1（渲染时不会有按钮带 √）。
+int BOTC_CUIRoleCatOf (int team) {
+    if (team == 4 || team == 5) {
+        return 4;
+    }
+    if (team >= 0 && team <= 3) {
+        return team;
+    }
+    return -1;
+}
+
+string BOTC_CUIRoleCatName (int cat) {
+    if (cat == 4) {
+        return "传奇/奇遇";
+    }
+    return BOTC_CustomCatName(cat);
+}
+
+// 该角色是否属于 UI 分类 cat（第 5 类同时收 team 4 与 team 5）。
+bool BOTC_CUIRoleCatHas (int cat, int r) {
+    if (cat == 4) {
+        return g_roleTeam[r] == 4 || g_roleTeam[r] == 5;
+    }
+    return g_roleTeam[r] == cat;
+}
+
+int BOTC_CUIRoleCatN (int cat) {
+    int r;
+    int n;
+    n = 0;
+    for (r = 0; r <= c_roleIdMax; r += 1) {
+        if (!BOTC_CustomRoleVisible(r)) {
+            continue;
+        }
+        if (!BOTC_CUIRoleCatHas(cat, r)) {
+            continue;
+        }
+        if (g_roleName[r] == "") {
+            continue;
+        }
+        n = n + 1;
+    }
+    return n;
+}
+
+int BOTC_CUIRoleCatAt (int cat, int i) {
+    int r;
+    int n;
+    n = 0;
+    for (r = 0; r <= c_roleIdMax; r += 1) {
+        if (!BOTC_CustomRoleVisible(r)) {
+            continue;
+        }
+        if (!BOTC_CUIRoleCatHas(cat, r)) {
+            continue;
+        }
+        if (g_roleName[r] == "") {
+            continue;
+        }
+        if (n == i) {
+            return r;
+        }
+        n = n + 1;
+    }
+    return -1;
+}
+
+int BOTC_CUIRoleCatPicked (int cat) {
+    int r;
+    int n;
+    n = 0;
+    for (r = 0; r <= c_roleIdMax; r += 1) {
+        if (!BOTC_CustomRoleVisible(r)) {
+            continue;
+        }
+        if (!BOTC_CUIRoleCatHas(cat, r)) {
+            continue;
+        }
+        if (g_csel[r]) {
+            n = n + 1;
+        }
+    }
+    return n;
+}
+
+// UI 分类的展示上限：传奇/奇遇合并显示 4 + 4 = 8；底层每一类仍然各 4 个（BOTC_CatCap 不变）。
+int BOTC_CUIRoleCatCap (int cat) {
+    if (cat == 4) {
+        return BOTC_CatCap(4) + BOTC_CatCap(5);
+    }
+    return BOTC_CatCap(cat);
+}
+
+// UI 分类在右侧「已选」面板占用的槽位区间：传奇/奇遇合起来用 34..41（前 4 个在第 1 行，超出换第 2 行）。
+int BOTC_CUISlotBase (int cat) {
+    if (cat == 4) {
+        return BOTC_CustomSlotBase(4);
+    }
+    return BOTC_CustomSlotBase(cat);
+}
+
+int BOTC_CUISlotMax (int cat) {
+    if (cat == 4) {
+        return BOTC_CustomSlotMax(4) + BOTC_CustomSlotMax(5);
+    }
+    return BOTC_CustomSlotMax(cat);
 }
 
 // 【自定义角色 · 配板修正后缀描述】（用户 2026-12-13）：把该自定义角色配置的「数量修正」+ 「强制入场角色」
@@ -106922,30 +107055,28 @@ bool BOTC_CRoleIsLegendTeam (int team) {
     return team == 4 || team == 5;
 }
 
-// 【2026-12-11 用户新规则】：图标必须与角色类型**同组且同类**——
-//   传奇（team=4）只能用传奇图标，奇遇（team=5）只能用奇遇图标，其余只能用 0..3 类图标。
+// 【2026-12-11 用户新规则】：图标必须与角色类型同组——
+//   【传奇/奇遇合并】（用户 2026-12-20）：界面上 team 4 / team 5 合成「传奇/奇遇」一个入口，
+//     所以两类图标互相通用（传奇角色也能用私货商人 130，奇遇角色也能用灯神 176）；
+//     其余阵营仍然只能用 0..3 类图标，不能跨到传奇/奇遇。
 bool BOTC_CRoleIconMatchTeam (int team, int icon) {
     int iconTeam;
     if (icon < 0 || icon > 178) {
         return false;
     }
     iconTeam = BOTC_RoleTeam(icon);
-    if (team == 4) {
-        return iconTeam == 4;
-    }
-    if (team == 5) {
-        return iconTeam == 5;
+    if (BOTC_CRoleIsLegendTeam(team)) {
+        return BOTC_CRoleIsLegendTeam(iconTeam);
     }
     return iconTeam >= 0 && iconTeam <= 3;
 }
 
-// 【2026-12-11 用户新规则】：默认图标按类型精确匹配——
-//   传奇角色（team=4）默认灯神 176；奇遇角色（team=5）默认私货商人 130；其余默认失忆者 73。
+// 【2026-12-11 用户新规则】：默认图标按类型匹配——
+//   【传奇/奇遇合并】（用户 2026-12-20）：选「传奇/奇遇」新建角色时默认图标统一为私货商人 130；
+//     其余阵营默认失忆者 73。只影响新建 / 跨类型切换，已有自定义角色保留原图标
+//     （旧图标仍满足上面的同组匹配，不会被重置）。
 int BOTC_CRoleDefaultIcon (int team) {
-    if (team == 4) {
-        return 176;
-    }
-    if (team == 5) {
+    if (BOTC_CRoleIsLegendTeam(team)) {
         return 130;
     }
     return 73;
@@ -106962,6 +107093,8 @@ int BOTC_CatCap (int cat) {
 }
 
 // 这个分类目前有几个角色（分类号 = 阵营号：0 镇民 / 1 外来者 / 2 爪牙 / 3 恶魔 / 4 传奇 / 5 奇遇）
+// 【2026-12-20 合并】：界面分类改走 BOTC_CUIRoleCatN / BOTC_CUIRoleCatAt（把 4 与 5 合成一类），
+//   这里保留按 team 取值的底层函数，供后续按底层阵营统计的调用方使用。
 int BOTC_CatRoleN (int cat) {
     int r;
     int n;
@@ -107052,9 +107185,10 @@ void BOTC_CustomRender () {
     int cx;
     int cy;
     string s;
-    // 6 个分类按钮 + 计数，当前分类用金色高亮（不再加 ▶ 前缀：按钮文字居中，加前缀会让文字重心右移「往后跳一点」）
-    for (i = 0; i < 6; i += 1) {
-        s = BOTC_CustomCatName(i) + " " + IntToString(BOTC_CatPicked(i)) + "/" + IntToString(BOTC_CatCap(i));
+    // 5 个分类按钮 + 计数，当前分类用金色高亮（不再加 ▶ 前缀：按钮文字居中，加前缀会让文字重心右移「往后跳一点」）
+    // 【传奇/奇遇合并】（用户 2026-12-20）：第 5 个分类同时统计 team 4 与 team 5，显示上限 8。
+    for (i = 0; i < 5; i += 1) {
+        s = BOTC_CUIRoleCatName(i) + " " + IntToString(BOTC_CUIRoleCatPicked(i)) + "/" + IntToString(BOTC_CUIRoleCatCap(i));
         if (i == g_cat) {
             libNtve_gf_SetDialogItemText(g_cCatBtn[i], TextWithColor(StringToText(s), Color(255, 215, 0)), PlayerGroupAll());
         }
@@ -107063,7 +107197,7 @@ void BOTC_CustomRender () {
         }
     }
     // 左盘块
-    n = BOTC_CatRoleN(g_cat);
+    n = BOTC_CUIRoleCatN(g_cat);
     pages = (n + 53) / 54;
     if (pages < 1) {
         pages = 1;
@@ -107086,7 +107220,7 @@ void BOTC_CustomRender () {
         DialogControlSetPosition(g_cIcon[i], PlayerGroupAll(), c_anchorTopLeft, cx + 29, cy);
         DialogControlSetPosition(g_cIconImg[i], PlayerGroupAll(), c_anchorTopLeft, cx + 18, cy - 8);   // 【图标偏移】（用户 2026-10-04 定稿：X=18 / Y=-8）
         DialogControlSetPosition(g_cName[i], PlayerGroupAll(), c_anchorTopLeft, cx + 2, cy + 66);
-        r = BOTC_CatRoleAt(g_cat, (g_cpage * 54) + i);
+        r = BOTC_CUIRoleCatAt(g_cat, (g_cpage * 54) + i);
         if (r < 0) {
             DialogControlSetVisible(g_cIcon[i], PlayerGroupAll(), false);
             DialogControlSetVisible(g_cIconImg[i], PlayerGroupAll(), false);
@@ -107115,7 +107249,7 @@ void BOTC_CustomRender () {
             libNtve_gf_SetDialogItemText(g_cInfoLbl, StringToText("左：点图标 = 选中 / 取消"), PlayerGroupAll());
         }
     }
-    libNtve_gf_SetDialogItemText(g_cPageLbl, StringToText(BOTC_CustomCatName(g_cat) + "：第 " + IntToString(g_cpage + 1) + " / " + IntToString(pages) + " 页（共 " + IntToString(n) + " 个）"), PlayerGroupAll());
+    libNtve_gf_SetDialogItemText(g_cPageLbl, StringToText(BOTC_CUIRoleCatName(g_cat) + "：第 " + IntToString(g_cpage + 1) + " / " + IntToString(pages) + " 页（共 " + IntToString(n) + " 个）"), PlayerGroupAll());
     // 右盘块：按阵营分组往下排（每组一行彩色标题 + 图标，名字在图标下面）
     used = 0;
     cc = 0;
@@ -107130,21 +107264,23 @@ void BOTC_CustomRender () {
     for (i = 0; i < 6; i += 1) {
         DialogControlSetVisible(g_cGrpLbl[i], PlayerGroupAll(), false);
     }
-    for (i = 0; i < 6; i += 1) {
-        r = BOTC_CatRoleAt(i, 0);
+    // 【传奇/奇遇合并成一组】（用户 2026-12-20）：team 4 与 team 5 的已选角色统一排在
+    //   「传奇/奇遇」这一组（槽位 34..41），前 4 个占第 1 行，第 5 个起自动换到第 2 行。
+    for (i = 0; i < 5; i += 1) {
+        r = BOTC_CUIRoleCatAt(i, 0);
         if (r < 0) {
             r = 88;
         }
-        libNtve_gf_SetDialogItemText(g_cGrpLbl[i], TextWithColor(StringToText(BOTC_CustomCatName(i)), BOTC_RoleTeamColor(r)), PlayerGroupAll());
-        used = BOTC_CustomSlotBase(i);
+        libNtve_gf_SetDialogItemText(g_cGrpLbl[i], TextWithColor(StringToText(BOTC_CUIRoleCatName(i)), BOTC_RoleTeamColor(r)), PlayerGroupAll());
+        used = BOTC_CUISlotBase(i);
         for (r = 0; r <= c_roleIdMax; r += 1) {
             if (!g_csel[r] || !BOTC_CustomRoleVisible(r)) {
                 continue;
             }
-            if (g_roleTeam[r] != i) {
+            if (!BOTC_CUIRoleCatHas(i, r)) {
                 continue;
             }
-            if (used >= BOTC_CustomSlotBase(i) + BOTC_CustomSlotMax(i)) {
+            if (used >= BOTC_CUISlotBase(i) + BOTC_CUISlotMax(i)) {
                 break;
             }
             libNtve_gf_SetDialogItemImage(g_cSelIconImg[used], BOTC_NightIconName(r), PlayerGroupAll());
@@ -107153,7 +107289,7 @@ void BOTC_CustomRender () {
             DialogControlSetVisible(g_cSelIconImg[used], PlayerGroupAll(), true);
             used = used + 1;
         }
-        for (r = used; r < BOTC_CustomSlotBase(i) + BOTC_CustomSlotMax(i); r += 1) {
+        for (r = used; r < BOTC_CUISlotBase(i) + BOTC_CUISlotMax(i); r += 1) {
             DialogControlSetVisible(g_cSelIcon[r], PlayerGroupAll(), false);
             DialogControlSetVisible(g_cSelIconImg[r], PlayerGroupAll(), false);
             libNtve_gf_SetDialogItemText(g_cSelName[r], StringToText(""), PlayerGroupAll());
@@ -107171,11 +107307,11 @@ void BOTC_CustomRender () {
     else {
         s = "请选择下方自定义板 1..12　已选 0 / 40　";
     }
-    for (i = 0; i < 6; i += 1) {
+    for (i = 0; i < 5; i += 1) {
         if (i > 0) {
             s = s + " · ";
         }
-        s = s + BOTC_CustomCatName(i) + " " + IntToString(BOTC_CatPicked(i));
+        s = s + BOTC_CUIRoleCatName(i) + " " + IntToString(BOTC_CUIRoleCatPicked(i));
     }
     libNtve_gf_SetDialogItemText(g_cSelTitle, StringToText(s), PlayerGroupAll());
     if (g_csel[130]) {
@@ -107380,11 +107516,11 @@ void BOTC_BuildCustom () {
     libNtve_gf_SetDialogItemAcceptMouse(g_cNameLbl, false, PlayerGroupAll());
     g_cNameEdit = BOTC_NewEdit(g_cDlg, 1000, 44, 230, 950);
     libNtve_gf_SetDialogItemEditorValue(g_cNameEdit, "", PlayerGroupAll());
-    // 顶部 6 个分类按钮
-    for (i = 0; i < 6; i += 1) {
-        g_cCatBtn[i] = BOTC_NewButton(g_cDlg, 190, 50, 25 + (i * 240), 70, BOTC_CustomCatName(i));
+    // 顶部 5 个分类按钮（【传奇/奇遇合并】用户 2026-12-20：原来 6 个，第 5 个同时管 team 4 与 team 5）
+    for (i = 0; i < 5; i += 1) {
+        g_cCatBtn[i] = BOTC_NewButton(g_cDlg, 190, 50, 25 + (i * 240), 70, BOTC_CUIRoleCatName(i));
     }
-    // 【自定义角色编辑器入口】（用户 2026-12-04）：放在 6 个分类按钮右侧，独立打开管理面板
+    // 【自定义角色编辑器入口】（用户 2026-12-04）：放在分类按钮右侧，独立打开管理面板
     g_cMgrOpenBtn = BOTC_NewButton(g_cDlg, 200, 50, 1490, 70, "自定义角色");
     // 【分享码入口】（用户 2026-12-20）：底部按钮行已排满，入口放在顶部分类行右侧，
     //   点开后是独立的二级面板（导出 / 导入都在那一层完成）。
@@ -107697,11 +107833,12 @@ void BOTC_CMgrRender () {
     else {
         team = -1;
     }
-    // 6 个类型按钮：选中的类型在**文字最前面**打绿色「√」
-    // 【拆分传奇/奇遇】（用户 2026-12-11）：循环扩到 6，不再把 team=5 合并到 i=4。
-    for (i = 0; i < 6; i += 1) {
-        s = BOTC_CRoleEditCatName(i);
-        if (hasSel && team == i) {
+    // 5 个类型按钮：选中的类型在**文字最前面**打绿色「√」
+    // 【传奇/奇遇合并】（用户 2026-12-20）：第 5 个按钮同时代表 team 4 与 team 5，
+    //   两类中的任意一个都算选中，底层 team 值不动。
+    for (i = 0; i < 5; i += 1) {
+        s = BOTC_CUIRoleCatName(i);
+        if (hasSel && BOTC_CUIRoleCatOf(team) == i) {
             libNtve_gf_SetDialogItemText(g_cMgrTeamBtn[i], TextWithColor(StringToText("√ " + s), Color(120, 255, 120)), PlayerGroupAll());
         }
         else {
@@ -107819,11 +107956,11 @@ void BOTC_CMgrBuild () {
     // 右盘块：编辑区
     // 【2026-12-11 用户反馈：右半边编辑区向左偏移】：原起点 x=1140 在 1920×1080 渲染下贴近屏幕右边缘，
     //   整体左移到 x=1000，右侧留 2640-1000-900 = 740 的内边距，视觉更平衡。
-    // 6 个阵营按钮（选中时文字前带「√」）
-    // 【拆分传奇/奇遇为两个独立按钮】（用户 2026-12-11）：原来合并成「传奇/奇遇角色」一个按钮，
-    //   现在拆成「传奇角色」「奇遇角色」两个独立按钮，等宽 150。
-    for (i = 0; i < 6; i += 1) {
-        g_cMgrTeamBtn[i] = BOTC_NewButton(g_cMgrDlg, 150, 44, 1000 + (i * 170), 130, BOTC_CRoleEditCatName(i));
+    // 5 个阵营按钮（选中时文字前带「√」）
+    // 【传奇/奇遇合并】（用户 2026-12-20）：第 5 个按钮「传奇/奇遇」同时管 team 4 与 team 5，
+    //   底层 team 值、存储与判定都不变，只合并入口；等宽 150。
+    for (i = 0; i < 5; i += 1) {
+        g_cMgrTeamBtn[i] = BOTC_NewButton(g_cMgrDlg, 150, 44, 1000 + (i * 170), 130, BOTC_CUIRoleCatName(i));
         g_cMgrTeamMark[i] = BOTC_NewLabelC(g_cMgrDlg, 30, 30, (1000 + (i * 170)) + 118, 128, StringToText(""));
         DialogControlSetVisible(g_cMgrTeamMark[i], PlayerGroupAll(), false);
     }
@@ -109110,10 +109247,12 @@ void BOTC_CIconPickRender () {
     team = g_roleTeam[g_cMgrSel];
     legend = BOTC_CRoleIsLegendTeam(team);
     t = g_cIconCat;
-    // 【拆分传奇/奇遇】（用户 2026-12-11）：legend 时按 team 精确落到 t=4（传奇）或 t=5（奇遇），
-    //   不再强制统一到 t=4。非 legend 时仍按 team 选 0..3。
+    // 【传奇/奇遇合并】（用户 2026-12-20）：legend 时两个分类都可切换——用户点过 4 / 5 就保持，
+    //   否则默认落在角色自己的 team（4 传奇 / 5 奇遇）。非 legend 时仍只允许 0..3。
     if (legend) {
-        t = team;
+        if (t != 4 && t != 5) {
+            t = team;
+        }
     }
     else if (t < 0 || t > 3) {
         if (team >= 0 && team <= 3) {
@@ -109138,14 +109277,15 @@ void BOTC_CIconPickRender () {
         shown = cap;
     }
     // 顶部只显示与当前角色类型匹配的分类：
-    //   【2026-12-11 用户新规则】：传奇（team=4）只显示「传奇」按钮；奇遇（team=5）只显示「奇遇」按钮；
-    //   其余（0..3）显示镇民/外来者/爪牙/恶魔。不再让传奇和奇遇互相看到对方的分类。
+    //   【传奇/奇遇合并】（用户 2026-12-20）：编辑传奇 / 奇遇角色时同时显示「传奇角色」「奇遇角色」
+    //   两个分类按钮，两类候选图标都能选（底层 team 值不变，选完图标只改图标不改阵营）；
+    //   其余（0..3）显示镇民/外来者/爪牙/恶魔。
     //   【2026-12-11 弹窗居中修复】：按当前显示的按钮数动态计算居中起点，
-    //     单个按钮（传奇/奇遇）时 x = (1600-190)/2 = 705；4 个按钮（镇民..恶魔）时 x = (1600-820)/2 = 390。
+    //     2 个按钮（传奇/奇遇）时 x = (1600-380-20)/2 = 600；4 个按钮（镇民..恶魔）时 x = (1600-820)/2 = 390。
     vis = 0;
     for (i = 0; i < 6; i += 1) {
         s = BOTC_CRoleEditCatName(i);
-        if ((team == 4 && i == 4) || (team == 5 && i == 5) || (team >= 0 && team <= 3 && i <= 3)) {
+        if ((legend && i >= 4) || (team >= 0 && team <= 3 && i <= 3)) {
             vis += 1;
         }
     }
@@ -109156,7 +109296,7 @@ void BOTC_CIconPickRender () {
     vis = 0;
     for (i = 0; i < 6; i += 1) {
         s = BOTC_CRoleEditCatName(i);
-        if ((team == 4 && i == 4) || (team == 5 && i == 5) || (team >= 0 && team <= 3 && i <= 3)) {
+        if ((legend && i >= 4) || (team >= 0 && team <= 3 && i <= 3)) {
             DialogControlSetVisible(g_cIconCatBtn[i], PlayerGroupAll(), true);
             DialogControlSetPosition(g_cIconCatBtn[i], PlayerGroupAll(), c_anchorTopLeft, btnStartX + (vis * 210), 90);
             vis += 1;
@@ -109279,8 +109419,10 @@ bool BOTC_CMgrClick (int p, int c) {
     bool found;
     int r2;
     int j2;
+    int tm;
     bool dup;
     r = 0;
+    tm = 0;
     cap2 = 0;
     start2 = 0;
     fr = 0;
@@ -109461,17 +109603,12 @@ bool BOTC_CMgrClick (int p, int c) {
     // 图标选择弹窗优先级最高
     if (g_cIconPickOpen) {
         // 顶部 6 个分类按钮：切换分类，页码归零
-        // 【2026-12-11 用户新规则】：传奇（team=4）只允许切 t=4；奇遇（team=5）只允许切 t=5；
-        //   其余（0..3）只允许切 0..3。即使隐藏的按钮收到点击也不允许切过去。
+        // 【传奇/奇遇合并】（用户 2026-12-20）：编辑传奇 / 奇遇角色时「传奇角色」「奇遇角色」两个分类
+        //   都能切（4 与 5 互通）；其余（0..3）只允许切 0..3。隐藏的按钮收到点击也不允许切过去。
         for (i = 0; i < 6; i += 1) {
             if (c == g_cIconCatBtn[i]) {
-                if (g_roleTeam[g_cMgrSel] == 4) {
-                    if (i != 4) {
-                        return true;
-                    }
-                }
-                else if (g_roleTeam[g_cMgrSel] == 5) {
-                    if (i != 5) {
+                if (BOTC_CRoleIsLegendTeam(g_roleTeam[g_cMgrSel])) {
+                    if (i < 4) {
                         return true;
                     }
                 }
@@ -109561,25 +109698,36 @@ bool BOTC_CMgrClick (int p, int c) {
             return true;
         }
     }
-    // 6 个阵营按钮（镇民/外来者/爪牙/恶魔/传奇/奇遇）
-    // 【拆分传奇/奇遇】（用户 2026-12-11）：循环从 5 扩到 6，i=4 传奇、i=5 奇遇。
-    for (i = 0; i < 6; i += 1) {
+    // 5 个阵营按钮（镇民/外来者/爪牙/恶魔/传奇/奇遇）
+    // 【传奇/奇遇合并】（用户 2026-12-20）：第 5 个按钮（i=4）同时管 team 4 与 team 5。
+    //   已有角色保持原来的底层 team（4 仍是 4、5 仍是 5），只是界面上不再分两个入口；
+    //   从其它阵营切进来时落到 team 5（奇遇），默认图标随之统一成私货商人 130。
+    for (i = 0; i < 5; i += 1) {
         if (c == g_cMgrTeamBtn[i]) {
             if (!BOTC_RoleIsCustom(g_cMgrSel)) {
                 BOTC_Notice(g_teller, "先选一个要编辑的自定义角色。");
                 return true;
             }
-            g_roleTeam[g_cMgrSel] = i;
-            g_cMgrLastTeam = i;       // 【记录最近阵营】（用户 2026-12-07）：新建角色时沿用
-            if (i == 2 || i == 3) {
+            tm = i;
+            if (i == 4) {
+                if (BOTC_CRoleIsLegendTeam(g_roleTeam[g_cMgrSel])) {
+                    tm = g_roleTeam[g_cMgrSel];
+                }
+                else {
+                    tm = 5;
+                }
+            }
+            g_roleTeam[g_cMgrSel] = tm;
+            g_cMgrLastTeam = tm;      // 【记录最近阵营】（用户 2026-12-07）：新建角色时沿用
+            if (tm == 2 || tm == 3) {
                 g_roleAlign[g_cMgrSel] = 1;
             }
             else {
                 g_roleAlign[g_cMgrSel] = 0;
             }
             // 切换类型后若旧图标属于另一组，自动换成该类型默认图标；同组则保留原图标。
-            if (!BOTC_CRoleIconMatchTeam(i, g_cRoleIcon[g_cMgrSel])) {
-                g_cRoleIcon[g_cMgrSel] = BOTC_CRoleDefaultIcon(i);
+            if (!BOTC_CRoleIconMatchTeam(tm, g_cRoleIcon[g_cMgrSel])) {
+                g_cRoleIcon[g_cMgrSel] = BOTC_CRoleDefaultIcon(tm);
             }
             BOTC_CMgrRender();
             // 【切阵营后刷新能力定义块显隐】（用户 2026-12-12）：镇民/爪牙才显示整个块。
@@ -109737,7 +109885,7 @@ void BOTC_CustomToggle (int i) {
         BOTC_Notice(g_teller, "请先点击底部 1..12 的槽位，再选择该槽位要配置的角色。");
         return;
     }
-    r = BOTC_CatRoleAt(g_cat, (g_cpage * 54) + i);
+    r = BOTC_CUIRoleCatAt(g_cat, (g_cpage * 54) + i);
     if (r < 0) {
         return;
     }
@@ -109754,11 +109902,18 @@ void BOTC_CustomToggle (int i) {
         return;
     }
     if (BOTC_CatPickedAll() >= 40) {
-        BOTC_Notice(g_teller, "右侧一共只能摆 40 个角色（14 镇民 + 6 外来者 + 6 爪牙 + 6 恶魔 + 4 传奇 + 4 奇遇）。");
+        BOTC_Notice(g_teller, "右侧一共只能摆 40 个角色（14 镇民 + 6 外来者 + 6 爪牙 + 6 恶魔 + 传奇/奇遇 8）。");
         return;
     }
     if (BOTC_CatPicked(cat) >= BOTC_CatCap(cat)) {
-        BOTC_Notice(g_teller, BOTC_CustomCatName(cat) + "最多只能选 " + IntToString(BOTC_CatCap(cat)) + " 个。");
+        // 【传奇/奇遇合并显示】（用户 2026-12-20）：界面上是一类，但底层各自仍限 4 个，
+        //   超限提示要点明是哪一个底层分类满了。
+        if (BOTC_CUIRoleCatOf(cat) == 4) {
+            BOTC_Notice(g_teller, "【传奇/奇遇】中" + BOTC_CustomCatName(cat) + "最多只能选 " + IntToString(BOTC_CatCap(cat)) + " 个。");
+        }
+        else {
+            BOTC_Notice(g_teller, BOTC_CustomCatName(cat) + "最多只能选 " + IntToString(BOTC_CatCap(cat)) + " 个。");
+        }
         return;
     }
     g_csel[r] = true;
@@ -109795,21 +109950,21 @@ void BOTC_CustomUnpick (int k) {
         return;
     }
     // 【槽号 → 角色】（用户 2026-10-04 报「只有镇民点得掉、还会删错人」）：
-    //   右边那块的排法是**按阵营分组**（镇民 0..15 / 外来者 16..20 / 爪牙 21..25 / 恶魔 26..30 /
-    //   传奇 31..34 / 奇遇 35..38，2026-12-13 传奇/奇遇各扩到 4 个槽位），每组按角色号升序填。
+    //   右边那块的排法是**按 UI 分类分组**（镇民 0..15 / 外来者 16..21 / 爪牙 22..27 / 恶魔 28..33 /
+    //   传奇/奇遇 34..41），每组按角色号升序填；传奇/奇遇合并后共用 34..41 共 8 格。
     //   老写法是按「全部已选角色按角色号升序数第 k 个」，跟这个排法对不上 ——
     //   只有镇民那一段碰巧吻合，别的阵营槽号早超出已选数量 → 点了没反应，偶尔还会删到别人。
     //   现在照 BOTC_CustomRender 的排法逐组扫一遍，槽号对上才删。（两组循环必须保持一致）
-    for (t = 0; t < 6; t += 1) {
-        used = BOTC_CustomSlotBase(t);
+    for (t = 0; t < 5; t += 1) {
+        used = BOTC_CUISlotBase(t);
         for (r = 0; r <= c_roleIdMax; r += 1) {
             if (!g_csel[r]) {
                 continue;
             }
-            if (g_roleTeam[r] != t) {
+            if (!BOTC_CUIRoleCatHas(t, r)) {
                 continue;
             }
-            if (used >= BOTC_CustomSlotBase(t) + BOTC_CustomSlotMax(t)) {
+            if (used >= BOTC_CUISlotBase(t) + BOTC_CUISlotMax(t)) {
                 break;
             }
             if (used == k) {
@@ -111866,7 +112021,8 @@ bool BOTC_CustomClick (int p, int c) {
             return true;
         }
     }
-    for (i = 0; i < 6; i += 1) {
+    // 5 个分类按钮（【传奇/奇遇合并】用户 2026-12-20）
+    for (i = 0; i < 5; i += 1) {
         if (c == g_cCatBtn[i]) {
             g_cat = i;
             g_cpage = 0;
@@ -111878,7 +112034,7 @@ bool BOTC_CustomClick (int p, int c) {
         if (c == g_cIcon[i]) {
             // 【暴风捕手选保护对象】（用户 2026-10-10）：这一模式下点图标 = 指定保护角色，**不改**这个角色选没选中
             if (g_cStormPick) {
-                r = BOTC_CatRoleAt(g_cat, (g_cpage * 54) + i);
+                r = BOTC_CUIRoleCatAt(g_cat, (g_cpage * 54) + i);
                 if (r >= 0) {
                     g_cStormRole = r;
                     g_stormRole = r;
