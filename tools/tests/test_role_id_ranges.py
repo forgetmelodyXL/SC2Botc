@@ -29,9 +29,12 @@ ROLE_ARRAYS = {
     "g_cRoleTip2": 1001,
     "g_cRoleTip3": 1001,
     "g_cRoleIcon": 1001,
-    "g_cRoleNightMode": 1001,
-    "g_cRoleAbility": 1001,
     "g_cRoleOnce": 1001,
+    # 【2026-12-20 夜序改造】旧 nm / ab 两个下拉字段已删除；新增插入表与有效键层。
+    "g_cInsFirst": 1001,
+    "g_cInsOther": 1001,
+    "g_cOrdFirstKey": 1001,
+    "g_cOrdOtherKey": 1001,
     "g_cAdjCount": 1001,
     "g_cAdjTeam": 6006,      # 1001 × 6
     "g_cAdjDelta": 6006,

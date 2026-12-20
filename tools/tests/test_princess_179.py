@@ -141,7 +141,7 @@ class PrincessExecCheckTests(unittest.TestCase):
         scope["execSeat"] = seat
         if real_trig:
             def trig(p):
-                run_function_body(function_body("BOTC_PrincessTrig"), scope, funcs)
+                run_function_body(function_body("BOTC_PrincessTrig"), scope, funcs, ["p"], [p])
 
             funcs["BOTC_PrincessTrig"] = trig
         return bool(run_function_body(self.body, scope, funcs))

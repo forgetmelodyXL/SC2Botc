@@ -525,11 +525,13 @@ class RiotJinxBehaviorTests(unittest.TestCase):
         }
         funcs = {
             "BOTC_RoleIdValid": lambda r: True,
+            "BOTC_RoleIsCustom": lambda r: False,
             "BOTC_RiotJinxNightOn": lambda: True,
         }
         self.assertEqual(run_function_body(body, scope, funcs), 14)
         funcs = {
             "BOTC_RoleIdValid": lambda r: True,
+            "BOTC_RoleIsCustom": lambda r: False,
             "BOTC_RiotJinxNightOn": lambda: False,
         }
         self.assertEqual(run_function_body(body, scope, funcs), 0)
@@ -570,7 +572,7 @@ class RiotJinxStructureTests(unittest.TestCase):
         self.assertIn("g_riotTanukiNight != g_nightNum", wake)
         self.assertIn("BOTC_RiotTanukiNightOn()", wake)
         self.assertIn("BOTC_NightOrder(170)", wake)
-        self.assertIn("(riotTanukiOrd * 10) + 7", wake)
+        self.assertIn("(riotTanukiOrd * 100) + 7", wake)
         self.assertIn("g_riotTanukiActing[best] = true", wake)
         self.assertIn("g_riotTanukiNight = g_nightNum", wake)
         # 既有的位次 14 步骤不能被挪走：NoOtherOf 仍返回 14。
@@ -869,16 +871,14 @@ class RiotNightPanelTests(unittest.TestCase):
         self.assertFalse(self.panel_row(1, -1, 2, True, True))
 
     def test_renderer_adds_row_only_in_other_night_column(self) -> None:
+        # 【2026-12-20 夜序改造】渲染改成「一侧一条合成序列」，181 仍然只在其他夜晚补行。
         render = self.body("BOTC_NightOrderRender")
-        split = render.index("右栏：第二夜起")
-        left = render[:split]
-        right = render[split:]
-        # 左栏（首夜）不补 181；右栏在扫描完自定义角色后按位次补一行。
-        self.assertNotIn("BOTC_RiotPanelRowAt", left)
-        self.assertIn("BOTC_RiotPanelRowAt(1, o)", right)
-        self.assertIn("BOTC_NightOrderRow(p, 1, row - g_noShift[p], 181)", right)
-        # 补行位置在自定义角色循环之后，且仍走同一套翻页裁剪。
-        self.assertLess(right.index("c_roleCustomMax"), right.index("BOTC_RiotPanelRowAt(1, o)"))
+        self.assertIn("riotBase = 14", render)
+        self.assertIn("if (side == 1 && !riotDone && riotBase > 0)", render)
+        self.assertIn("BOTC_NightOrderRow(p, 1, row - g_noShift[p], 181)", render)
+        # 补行只在 side == 1 的分支里出现，首夜那一栏不会补 181
+        self.assertIn("if (side == 0) {", render)
+        self.assertEqual(render.count("BOTC_NightOrderRow(p, 1, row - g_noShift[p], 181)"), 2)
 
     def test_riot_stays_out_of_static_night_tables(self) -> None:
         # 181 仍不写进两张夜序表：面板显示完全由当晚动作决定。

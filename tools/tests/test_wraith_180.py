@@ -649,11 +649,13 @@ class WraithStepOrderTests(unittest.TestCase):
         return int(run_function_body(self.body, {}, {"BOTC_NightOrder": lambda r: ord_value}))
 
     def test_score_is_strictly_before_the_wake_at_same_position(self) -> None:
-        # 排序分 = 位次 * 10 - 1，必须严格小于同位次的任何唤醒分（正常 +5、疯子 +0）。
+        # 排序分 = 位次 * 100 - 1（2026-12-20 夜序改造），必须严格小于同位次的任何唤醒分
+        # （正常 sub=50、疯子 sub=0、自定义 sub=10..90）。
         for ord_value in (1, 3):
-            self.assertEqual(self.score(ord_value), ord_value * 10 - 1)
-            self.assertLess(self.score(ord_value), ord_value * 10 + 5)
-            self.assertLess(self.score(ord_value), ord_value * 10 + 0)
+            self.assertEqual(self.score(ord_value), ord_value * 100 - 1)
+            self.assertLess(self.score(ord_value), ord_value * 100 + 50)
+            self.assertLess(self.score(ord_value), ord_value * 100 + 0)
+            self.assertLess(self.score(ord_value), ord_value * 100 + 10)
         self.assertEqual(self.score(0), -1)   # 没有夜序位时不会被选中（ord <= 0 提前返回）
 
     def test_table_positions(self) -> None:
@@ -662,14 +664,14 @@ class WraithStepOrderTests(unittest.TestCase):
         self.assertIn("g_noAllOther[180] = 1;", self.text)
         self.assertNotIn("g_noAllFirst[180] = 1;", self.text)
         # 首夜实测顺序：堤丰之首（1）→ 卡扎力（2）→ 亡魂（3）→ 科学怪人（4）。
-        self.assertEqual(self.score(2), 19)   # 卡扎力：20
-        self.assertEqual(self.score(3), 29)   # 亡魂：29
-        self.assertEqual(self.score(4), 39)   # 科学怪人：40
+        self.assertEqual(self.score(2), 199)   # 卡扎力：250
+        self.assertEqual(self.score(3), 299)   # 亡魂：299
+        self.assertEqual(self.score(4), 399)   # 科学怪人：450
         self.assertLess(self.score(2), self.score(3))
         self.assertLess(self.score(3), self.score(4))
         # 其他夜晚实测顺序：亡魂（1）→ 失忆者（2）→ 哲学家（3）→ 帽匠（4）。
-        self.assertLess(self.score(1), 2 * 10 + 0)
-        self.assertLess(self.score(1), 2 * 10 + 5)
+        self.assertLess(self.score(1), 2 * 100 + 0)
+        self.assertLess(self.score(1), 2 * 100 + 50)
 
     def test_step_is_wired_before_other_nodes(self) -> None:
         wake = function_body(self.text, "BOTC_AutoWakeNext")

@@ -512,7 +512,7 @@ class RoleSpecTests(unittest.TestCase):
         )
         for marker in (
             "if (g_lmOn && q == g_lmSeat) {\n        r = 112;",
-            "showRole[112] = true;",
+            "g_ordShow[112] = true;",   # 2026-12-20：夜序渲染改成共用 g_ordShow 集合
             # 渲染不再写表（用户 2026-12-15）：位次只在 BOTC_GrimInitData() 登记。
             "// 位次由 BOTC_GrimInitData() 唯一登记（26 / 59）；渲染不再写表（用户 2026-12-15）。",
             "g_noAllFirst[112] = 26;",
@@ -1278,7 +1278,7 @@ class MergeRegressionTests(unittest.TestCase):
 
         auto_wake = self._function_text(source, "void BOTC_AutoWakeNext () {")
         self.assertIn("g_noAllFirst[152] = 20;", source)
-        self.assertIn("partyOrd = (BOTC_NightOrder(152) * 10) + 7;", auto_wake)
+        self.assertIn("partyOrd = (BOTC_NightOrder(152) * 100) + 7;", auto_wake)
         self.assertNotIn("1147", auto_wake)
         for function in (
             "BOTC_CultChoiceStep",

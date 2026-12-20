@@ -31,7 +31,7 @@ sys.path.insert(0, str(TOOL_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from galaxy_check import FUNCTION_DEF, mask_galaxy_comments_and_strings, matching_brace  # noqa: E402
-from galaxy_lite import Array, run_function_body  # noqa: E402
+from galaxy_lite import Array, param_names, run_function_body  # noqa: E402
 
 SCRIPT = PROJECT_ROOT / "scripts" / "BOTC.galaxy"
 
@@ -133,10 +133,12 @@ def base_scope() -> dict:
 
 
 def real(scope: dict, funcs: dict, *names: str) -> None:
-    """把脚本里的真实函数体装进 funcs，便于串起来跑。"""
+    """把脚本里的真实函数体装进 funcs，便于串起来跑（形参按名字绑定，局部变量互不干扰）。"""
+    clean = mask_galaxy_comments_and_strings(SCRIPT.read_text(encoding="utf-8-sig"))
     for name in names:
         body = function_body(name)
-        funcs[name] = lambda *args, _b=body: run_function_body(_b, scope, funcs)
+        params = param_names(clean, name)
+        funcs[name] = lambda *args, _b=body, _p=params: run_function_body(_b, scope, funcs, _p, args)
 
 
 DEMON = 7

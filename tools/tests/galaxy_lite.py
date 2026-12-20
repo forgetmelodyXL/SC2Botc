@@ -58,7 +58,7 @@ TOKEN_RE = re.compile(
     re.VERBOSE,
 )
 
-KEYWORDS = {"if", "else", "for", "continue", "break", "return", "int", "bool", "true", "false"}
+KEYWORDS = {"if", "else", "for", "while", "continue", "break", "return", "int", "bool", "true", "false"}
 
 
 def tokenize(text: str) -> list[tuple[str, str]]:
@@ -157,6 +157,12 @@ class Parser:
             return ("if", cond, then_body, else_body)
         if value == "for":
             return self.parse_for()
+        if value == "while":
+            self.next()
+            self.expect("(")
+            cond = self.parse_expression()
+            self.expect(")")
+            return ("while", cond, self.parse_statement())
         if value in ("continue", "break"):
             self.next()
             self.expect(";")
@@ -306,15 +312,50 @@ class _Return(Exception):
         self.value = value
 
 
+class Frame:
+    """一层作用域：``vars`` 是这一层声明的局部变量，``parent`` 指向上层（全局）。"""
+
+    __slots__ = ("vars", "parent")
+
+    def __init__(self, vars: dict | None = None, parent: "Frame | None" = None) -> None:
+        self.vars = {} if vars is None else vars
+        self.parent = parent
+
+    def lookup(self, name: str) -> tuple[object, "Frame"]:
+        frame: Frame | None = self
+        while frame is not None:
+            if name in frame.vars:
+                return frame.vars[name], frame
+            frame = frame.parent
+        raise GalaxyRuntimeError(f"未声明的变量：{name}")
+
+    def lookup_optional(self, name: str) -> "Frame | None":
+        frame: Frame | None = self
+        while frame is not None:
+            if name in frame.vars:
+                return frame
+            frame = frame.parent
+        return None
+
+
 class Interpreter:
-    """执行解析后的 AST；变量和数组放在 ``scope`` 里。"""
+    """执行解析后的 AST。
+
+    每个函数调用都从 ``run_function_body`` 新建一层 ``Frame``，
+    局部变量不会互相覆盖；上层 ``scope`` 充当全局变量。
+    """
 
     MAX_STEPS = 200000
 
-    def __init__(self, scope: dict, funcs: dict[str, Callable]) -> None:
-        self.scope = scope
+    def __init__(self, scope: dict | Frame, funcs: dict[str, Callable], lenient: bool = True) -> None:
+        root = scope if isinstance(scope, Frame) else Frame(scope)
+        self.scope = root.vars
+        self.frame = Frame({}, root)
         self.funcs = funcs
         self.steps = 0
+        # 老测试直接跑函数体、不绑定形参：读不到的名字按 0 处理（Galaxy 里形参就是局部变量）。
+        # 需要严格校验时传 lenient=False。
+        self.lenient = lenient
 
     def run(self, statements: Iterable[tuple]):
         self.steps = 0
@@ -345,7 +386,7 @@ class Interpreter:
                 default = ""
             else:
                 default = 0
-            self.scope[name] = default if init is None else self.eval(init)
+            self.frame.vars[name] = default if init is None else self.eval(init)
         elif kind == "assign":
             _, op, target, expr = node
             value = self.eval(expr)
@@ -382,6 +423,18 @@ class Interpreter:
                     break
                 if step is not None:
                     self.exec(step)
+        elif kind == "while":
+            _, cond, body = node
+            while True:
+                self.tick()
+                if not self.eval(cond):
+                    break
+                try:
+                    self.exec(body)
+                except _Continue:
+                    pass
+                except _Break:
+                    break
         elif kind == "continue":
             raise _Continue()
         elif kind == "break":
@@ -395,9 +448,10 @@ class Interpreter:
 
     def store(self, target: tuple, value) -> None:
         if target[0] == "name":
-            if target[1] not in self.scope:
+            owner = self.frame.lookup_optional(target[1])
+            if owner is None:
                 raise GalaxyRuntimeError(f"未声明的变量：{target[1]}")
-            self.scope[target[1]] = value
+            owner.vars[target[1]] = value
             return
         if target[0] == "index":
             container = self.eval(target[1])
@@ -416,9 +470,11 @@ class Interpreter:
         if kind == "bool":
             return node[1]
         if kind == "name":
-            if node[1] not in self.scope:
-                raise GalaxyRuntimeError(f"未声明的变量：{node[1]}")
-            return self.scope[node[1]]
+            if self.lenient and self.frame.lookup_optional(node[1]) is None:
+                self.frame.vars[node[1]] = 0
+                return 0
+            value, _ = self.frame.lookup(node[1])
+            return value
         if kind == "index":
             container = self.eval(node[1])
             if not isinstance(container, Array):
@@ -472,7 +528,42 @@ class Interpreter:
         raise GalaxySyntaxError(f"未知运算符：{op!r}")
 
 
-def run_function_body(body: str, scope: dict, funcs: dict[str, Callable]):
-    """解析并执行一段 Galaxy 函数体（不含最外层大括号）。"""
+def run_function_body(
+    body: str,
+    scope: dict,
+    funcs: dict[str, Callable],
+    params: Iterable[str] | None = None,
+    args: Iterable = (),
+    lenient: bool = False,
+) -> object:
+    """解析并执行一段 Galaxy 函数体（不含最外层大括号）。
+
+    ``params`` / ``args`` 用于绑定形参；不传时按严格模式执行，
+    读到未声明的名字会直接报错（避免写坏变量名后测试悄悄失效）。
+    """
     statements = Parser(tokenize(body)).parse_program()
-    return Interpreter(scope, funcs).run(statements)
+    interp = Interpreter(scope, funcs, lenient=lenient)
+    if params is not None:
+        for name, value in zip(params, args):
+            interp.frame.vars[name] = value
+    return interp.run(statements)
+
+
+SIG_DEF = re.compile(
+    r"^[A-Za-z_][A-Za-z0-9_]*\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*\{",
+    re.MULTILINE,
+)
+
+
+def param_names(source: str, name: str) -> list[str]:
+    """从（已遮罩字符串的）脚本源码里取某个函数的形参名。"""
+    for match in SIG_DEF.finditer(source):
+        if match.group(1) != name:
+            continue
+        names = []
+        for part in match.group(2).split(","):
+            part = part.strip()
+            if part:
+                names.append(part.split()[-1])
+        return names
+    return []
