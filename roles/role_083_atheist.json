@@ -51,6 +51,11 @@
       "kind": "custom",
       "id": "storyteller_exec_win",
       "notes": "说书人被处决时善良阵营获胜，即使无神论者已死亡。"
+    },
+    {
+      "kind": "custom",
+      "id": "no_poison_drunk",
+      "notes": "在场且存活（已入座、真身 83、未死亡）的无神论者永远不会中毒 / 醉酒：中毒 / 醉酒会让他的能力失效，而场上本来就没有恶魔，BOTC_CheckWin 会立刻判善良胜，说书人事后无法再用打破规则挽回。效果取消统一收在 BOTC_SeatIsDrunkRaw / BOTC_SeatIsDrunk / BOTC_SeatIsPoisonedOther / BOTC_SeatIsPoisoned 的入口，token 清单见 BOTC_TokIsImpairTok；说书人手动放置由 BOTC_AtheistBlockTokAdd 拦在写入之前，自动来源由 0.5 秒 tick 的 BOTC_AtheistImpairSync 按「同一夜同一座位只提示一次」告知说书人，中途变成无神论者由 BOTC_AtheistImpairPurge 清掉身上已有标记。死亡后不再保护。"
     }
   ],
   "randomness": {
@@ -60,7 +65,13 @@
   "implementation": {
     "required_functions": [
       "BOTC_AtheistOn",
-      "BOTC_DealAtheistKeep"
+      "BOTC_DealAtheistKeep",
+      "BOTC_AtheistImpairImmune",
+      "BOTC_TokIsImpairTok",
+      "BOTC_AtheistBlockTokAdd",
+      "BOTC_AtheistImpairSync",
+      "BOTC_AtheistImpairPurge",
+      "BOTC_AtheistImpairNotice"
     ],
     "required_symbols": [
       "g_roleName[83]",
@@ -73,12 +84,18 @@
     "开局没有邪恶角色。",
     "说书人被处决时善良阵营获胜，即使无神论者已死亡。",
     "说书人可以按规则例外处理能力结算。",
+    "无神论者在场时不会中毒 / 醉酒，任何来源都被自动取消并提示说书人一次。",
+    "说书人手动给无神论者放置中毒 / 醉酒标记被拦住。",
+    "无神论者死亡后不再保护，毒醉恢复正常。",
     "第二局恢复正常配板。"
   ],
   "acceptance": [
     "开局没有邪恶角色。",
     "说书人被处决时善良阵营获胜，即使无神论者已死亡。",
     "说书人可以按规则例外处理能力结算。",
+    "无神论者在场时不会中毒 / 醉酒，任何来源都被自动取消并提示说书人一次。",
+    "说书人手动给无神论者放置中毒 / 醉酒标记被拦住。",
+    "无神论者死亡后不再保护，毒醉恢复正常。",
     "第二局恢复正常配板。"
   ]
 }

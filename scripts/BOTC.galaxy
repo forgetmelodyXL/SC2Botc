@@ -752,6 +752,9 @@ int         g_tickSeq;          // 【每拍序号】0.5 秒 tick 每拍 +1：�
 int         g_cannSyncSeq;      // 【食人族】上一次做 BOTC_CannSync 的拍号（同一拍内 13 次重绘只算一次）
 int         g_abilityDepth;     // 【防死循环兜底】能力判定递归深度（超过上限按不生效返回）
 int         g_impairedDepth;    // 【防死循环兜底】中毒 / 醉酒判定递归深度（超过上限按未受影响返回）
+int         g_athImmuneEval;    // 【无神论者（83）】BOTC_AtheistImpairImmune 求值重入深度（>0 表示已进入）
+int         g_athImpairNight;   // 【无神论者（83）】已提示过「中毒 / 醉酒被自动取消」的夜数（同一夜只提示一次）
+int         g_athImpairSeat;    // 【无神论者（83）】上面那一次提示说的是哪个座位（0 = 还没提示过）
 bool        g_fearPending;      // 【恐惧之灵(102)】今晚换了新目标 -> 等白天再播报（用户 2026-10-03）
 int         g_alcGuess;         // 猜中的座位（0 = 没猜中）
 int         g_alcDay;           // 猜过的那一天（用于只强制当晚 / 每天处决后开放）
@@ -4404,6 +4407,14 @@ bool   BOTC_LiveCorpseTokOn (int q);  // 【活尸】身上带 token 148「活�
 bool   BOTC_AbilityLost (int q, int role);   // 【失去能力 / 一次性已用】（用户 2026-12-17）：token 224 与该角色一次性已用标记
 bool   BOTC_SeatAbilityLost (int q);         // 这个座位自身当前那份能力是否已经失效（技能面板 / 技能效果统一入口）
 bool   BOTC_ExoBlockedNow (int q);           // 【驱魔人（25）】今晚被点名的座位（只当夜有效，不是永久失效）
+bool   BOTC_TokIsImpairTok (int t);          // 【无神论者（83）】这枚 token 是不是中毒 / 醉酒类（用户 2026-12-20）
+bool   BOTC_AtheistImpairImmune (int q);     // 【无神论者（83）】这个座位是不是「在场且存活的无神论者」（毒醉统一守卫）
+bool   BOTC_SeatHasImpairMark (int q);       // 【无神论者（83）】这一格身上有没有中毒 / 醉酒类标记（只看标记，不看是否生效）
+void   BOTC_AtheistImpairNotice (int seat, int kind, int t);   // 【无神论者（83）】统一提示：中毒 / 醉酒已按打破规则取消
+bool   BOTC_AtheistImpairNeedNotice (int q);  // 【无神论者（83）】这一拍该不该给这个座位发「自动取消」提示（同一夜一次）
+void   BOTC_AtheistImpairSync ();            // 【无神论者（83）】0.5 秒一拍：自动来源落在无神论者身上时提示说书人（同一夜一次）
+void   BOTC_AtheistImpairPurge (int seat);   // 【无神论者（83）】变成无神论者时清掉身上已有的中毒 / 醉酒标记
+bool   BOTC_AtheistBlockTokAdd (int ob, int seat, int t);  // 【无神论者（83）】手动放 token 的统一拦截条件
 int    BOTC_RealLunaticSeat ();
 int    BOTC_LunaticActingSeat ();
 string BOTC_RoleDisguiseStr (int idx);
@@ -23732,6 +23743,9 @@ void BOTC_ResetGameVars () {
     g_cannSyncSeq = 0;             // 【食人族】每拍去重序号：换局清零
     g_abilityDepth = 0;            // 【防死循环兜底】递归深度：换局清零
     g_impairedDepth = 0;           // 【防死循环兜底】递归深度：换局清零
+    g_athImmuneEval = 0;           // 【无神论者（83）】毒醉守卫求值重入标记：换局清零
+    g_athImpairNight = -1;         // 【无神论者（83）】自动取消提示的去重夜数：换局清零（-1 = 还没提示过）
+    g_athImpairSeat = 0;           // 【无神论者（83）】自动取消提示的座位：换局清零
     BOTC_AngelReset();             // 【首夜黄昏 · 天使】清空上一局的同意 / 追责 / 惩罚状态，不重置传奇开关
     BOTC_RevReset();               // 【革命者】清空上一局的同伴、同意、伪装与首夜待选状态
     g_lleechHost = 0;              // 【痢蛭】换局清零：宿主记录（用户 2026-11-11）
@@ -25941,9 +25955,9 @@ void BOTC_InitRoleTexts () {
     g_tipLine[1493] = "如果他被处决，将杀死除三名玩家外的所有玩家。如果你想这样做的话，你应该向玩家确认：";
     g_tipLine[1494] = "如果他们认为这是无神论者的对局，他们可以指向说书人，并且作为炸弹人能力的一部分，";
     g_tipLine[1495] = "会导致说书人「被杀」，并让玩家赢得游戏。";
-    g_tipLine[1496] = "侍臣/旅店老板/吟游诗人/解谜大师/水手/心上人：无神论者成功中毒或醉酒将立即结束游戏，";
-    g_tipLine[1497] = "因为没有存活恶魔，并且说书人不能再通过打破规则来阻止游戏结束。";
-    g_tipLine[1498] = "建议打破规则来阻止这种事情的发生，因为这可能会导致一个不愉快的结局。";
+    g_tipLine[1496] = "侍臣/旅店老板/吟游诗人/解谜大师/水手/心上人：无神论者在场时不会中毒或醉酒，";
+    g_tipLine[1497] = "任何来源的中毒 / 醉酒都会按「说书人打破规则」自动取消，并提示说书人；";
+    g_tipLine[1498] = "手动给他放中毒 / 醉酒标记同样会被拦住，避免能力失效后没有存活恶魔、游戏直接结束。";
     g_tipLine[1499] = "疯子：如果你让疯子在场，你需要将一个恶魔角色标记放入盲抽袋。然而，他只能是疯子而不是恶魔，";
     g_tipLine[1500] = "尽管他抽到的是红色标记。";
     g_tipLine[1501] = "提线木偶：如果你希望无神论者是提线木偶，你将需要使用提线木偶设置规则的方法2（参考提线木偶页";
@@ -31267,9 +31281,9 @@ void BOTC_InitRoleTexts () {
     g_tipLine[5649] = "  将杀死除三名玩家外的所有玩家。如果你想这样做的话，你应该向玩家确认：";
     g_tipLine[5650] = "  如果他们认为这是<c val=\"00BFFF\">无神论者</c>的对局，他们可以指向说书人，并且作为<c val=\"FF4500\">炸弹人</c>能力的一部分，";
     g_tipLine[5651] = "  会导致说书人“被杀”，并让玩家赢得游戏。";
-    g_tipLine[5652] = "· <c val=\"00BFFF\">侍臣</c>/<c val=\"00BFFF\">旅店老板</c>/<c val=\"00BFFF\">吟游诗人</c>/<c val=\"00BFFF\">解谜大师</c>/<c val=\"00BFFF\">水手</c>/<c val=\"00BFFF\">心上人</c>：（通常来说）";
-    g_tipLine[5653] = "  <c val=\"00BFFF\">无神论者</c>成功<c val=\"800080\">中毒</c>或<c val=\"800080\">醉酒</c>将立即结束游戏，因为没有存活<c val=\"FF0000\">恶魔</c>，并且说书人不能再通过打破规则来阻止游";
-    g_tipLine[5654] = "  戏结束。建议打破规则来阻止这种事情的发生，因为这可能会导致一个不愉快的结局。";
+    g_tipLine[5652] = "· <c val=\"00BFFF\">侍臣</c>/<c val=\"00BFFF\">旅店老板</c>/<c val=\"00BFFF\">吟游诗人</c>/<c val=\"00BFFF\">解谜大师</c>/<c val=\"00BFFF\">水手</c>/<c val=\"00BFFF\">心上人</c>：";
+    g_tipLine[5653] = "  <c val=\"00BFFF\">无神论者</c>在场时不会<c val=\"800080\">中毒</c>或<c val=\"800080\">醉酒</c>：任何来源都会按「打破规则」自动取消并提示说书人，";
+    g_tipLine[5654] = "  手动放置<c val=\"800080\">中毒</c> / <c val=\"800080\">醉酒</c>标记同样被拦住——否则能力失效后没有存活<c val=\"FF0000\">恶魔</c>，游戏会直接结束。";
     g_tipLine[5655] = "· <c val=\"00BFFF\">疯子</c>：如果你让<c val=\"00BFFF\">疯子</c>在场，你需要将一个<c val=\"FF0000\">恶魔</c>角色标记放入盲抽袋。然而，他只能是<c val=\"00BFFF\">疯子</c>而不是<c val=\"FF0000\">恶魔</c>，";
     g_tipLine[5656] = "  尽管他抽到的是红色标记。";
     g_tipLine[5657] = "· <c val=\"FF4500\">提线木偶</c>：如果你希望<c val=\"00BFFF\">无神论者</c>是<c val=\"FF4500\">提线木偶</c>，你将需要使用<c val=\"FF4500\">提线木偶</c>设置规则的方法2（参考<c val=\"FF4500\">提线木偶</c>页";
@@ -43813,6 +43827,12 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
     if (g_started) {
         BOTC_SeatStateSync();
     }
+    // 【变成无神论者 · 清掉旧毒醉标记】（用户 2026-12-20）：麻脸巫婆改造 / 说书人改身份 / 理发师交换
+    //   都走这里。放在 BOTC_SeatStateSync() 之后，保证「按新身份重算出来的标记」也一起被收干净，
+    //   不会留下「看着中毒 / 醉酒、其实已经无效」的残留。只认真值行，玩家镜像行不改真身。
+    if (ob == g_teller && seat >= 2 && seat <= 13 && oldR != roleIdx && roleIdx == 83) {
+        BOTC_AtheistImpairPurge(seat);
+    }
     // 【酒保（160）/ 店小二（115）】（用户 2026-11-09）：正式开局后不再重跑配板阶段的随机
     //   熟客 / 醉酒位置，否则说书人手动改过的标记会在后续身份变化里被重新随机覆盖。
     //   失效标记照旧由 BOTC_SeatStateSync() 清理，新出现的角色只提醒说书人手动放置。
@@ -49671,9 +49691,11 @@ int BOTC_SeatRealRole (int q) {
     return BOTC_SeatTrueRole(q);
 }
 
-// 【无神论者（83）可以被醉酒/中毒】（用户 2026-11-12 改回）：
-//   无神论者一旦中毒 / 醉酒，他的能力不再生效，场上又没有恶魔 → 善良直接获胜。
-//   这是官网口径（侍臣 / 旅店老板 / 吟游诗人 / 解谜大师 / 水手 / 心上人等正常对其生效）。
+// 【无神论者（83）不可以被醉酒/中毒】（用户 2026-12-20 改口，原 2026-11-12 的「可以」口径作废）：
+//   无神论者一旦中毒 / 醉酒，他的能力不再生效，场上又没有恶魔 → BOTC_CheckWin 立刻判善良胜，
+//   说书人已经无法再用打破规则阻止（判胜发生在能力失效的那一刻）。
+//   所以改为强制不可中毒 / 醉酒：BOTC_SeatIsDrunk / BOTC_SeatIsPoisoned 里统一取消效果，
+//   手动放 token 由 BOTC_TokToggleAt 拦住，中途变成无神论者由 BOTC_SetSeatRole 清标记。
 int BOTC_SeatTeam (int q) {
     return BOTC_RoleTeam(BOTC_SeatTrueRole(q));
 }
@@ -50187,10 +50209,185 @@ bool BOTC_SkillWorks (int q) {
     return !BOTC_SeatImpaired(q);
 }
 
+// ■■ 【无神论者（83）· 强制不中毒 / 不醉酒】（用户 2026-12-20）
+//   无神论者一旦中毒 / 醉酒，能力失效 → 场上没有存活恶魔 → BOTC_CheckWin 立即判善良胜，
+//   而这时说书人已经没有补救手段（「打破规则」也拦不住已经发生的判胜），所以必须先拦。
+//   口径：**在场且存活**的无神论者永远不会中毒 / 醉酒，所有毒醉来源在这一层被统一取消；
+//   说书人手动放置同类 token 直接拦在写入之前（BOTC_TokToggleAt）；
+//   中途变成无神论者时清掉身上已有的标记（BOTC_SetSeatRole → BOTC_AtheistImpairPurge）。
+bool BOTC_AtheistImpairImmune (int q) {
+    bool r;
+    if (q < 2 || q > 13) {
+        return false;                     // 说书人那一格不算
+    }
+    if (!g_seatOn[q]) {
+        return false;                     // 没入座 / 已离开 → 不在场
+    }
+    if (BOTC_SeatRealRole(q) != 83) {
+        return false;                     // 只认真身；变脸师借来的那张牌不算
+    }
+    // 【防死循环】BOTC_SeatDead 在活尸分支会绕回能力判定 → 问中毒 / 醉酒 → 再回这里。
+    //   嵌套期间按「不保护」返回，只打断递归，外层结论仍按完整流程算（与 g_lleechEval 同口径）。
+    if (g_athImmuneEval > 0) {
+        return false;
+    }
+    g_athImmuneEval = 1;
+    r = BOTC_SeatDead(q);
+    g_athImmuneEval = 0;
+    return !r;                            // 死了就不再保护
+}
+
+// 这枚 token 是不是「中毒 / 醉酒」类。来源：g_tokName 里全部中毒 / 醉酒标记。
+//   ⚠ 50「全员醉酒（吟游诗人）」是吟游诗人自己那一格的状态记账，不是让携带者醉酒的标记，不算；
+//     125 传教士 / 177 梼杌 / 224 失去能力属于「失去能力」，不是中毒 / 醉酒，也不在这里。
+bool BOTC_TokIsImpairTok (int t) {
+    if (t == 7 || t == 63 || t == 80 || t == 81 || t == 85 || t == 96
+            || t == 120 || t == 138 || t == 169 || t == 178 || t == 198) {
+        return true;                      // 中毒
+    }
+    if (t == 24 || t == 53 || t == 54 || t == 55 || t == 59 || t == 60 || t == 61
+            || t == 62 || t == 82 || t == 90 || t == 126 || t == 129 || t == 136
+            || t == 142 || t == 144 || t == 164 || t == 196 || t == 217) {
+        return true;                      // 醉酒
+    }
+    return false;
+}
+
+// 这一格身上现在有没有中毒 / 醉酒类标记（只看标记，不看它到底生不生效）。
+//   「真身是酒鬼(14)」和「哲学家选的角被醉」这两份没有 token 的也算，用来给说书人提示。
+bool BOTC_SeatHasImpairMark (int q) {
+    int t;
+    if (q < 2 || q > 13) {
+        return false;
+    }
+    if (BOTC_SeatRealRole(q) == 14) {
+        return true;                      // 真身就是酒鬼
+    }
+    for (t = 0; t <= 255; t += 1) {
+        if (!BOTC_TokIsImpairTok(t)) {
+            continue;
+        }
+        if (g_tokOn[(((g_teller * 14) + q) * 256) + t]) {
+            return true;
+        }
+    }
+    return BOTC_PhiloDrunkTargetOf(q);
+}
+
+// 【手动放 token 的统一拦截条件】（用户 2026-12-20）：说书人给「在场存活的无神论者」
+//   新加一枚中毒 / 醉酒标记时返回 true —— 只拦「打上」，撤掉（已经亮着）照常。
+//   只认说书人真值行：玩家自己那份魔典上的标记是私人备注，不参与任何结算。
+bool BOTC_AtheistBlockTokAdd (int ob, int seat, int t) {
+    if (ob != g_teller) {
+        return false;
+    }
+    if (seat < 2 || seat > 13) {
+        return false;
+    }
+    if (!BOTC_TokIsImpairTok(t)) {
+        return false;
+    }
+    if (g_tokOn[(((ob * 14) + seat) * 256) + t]) {
+        return false;                     // 已经亮着 = 这次点的是撤掉
+    }
+    return BOTC_AtheistImpairImmune(seat);
+}
+
+// 【统一提示】（用户 2026-12-20）：自动来源、手动放 token、中途变身份三条路用同一句话，
+//   只有「来源」不同 —— kind 1 = 自动来源（侍臣 / 旅店老板……），2 = 说书人手动放 token，
+//   3 = 变成无神论者后清掉的旧标记；kind 2 时 t 是那枚 token。
+//   ⚠ 私聊频道关闭的页面（选板 / 取名）不能走 BOTC_PmStore —— 那会降级成公聊，
+//     把「这局有无神论者」直接播给全场。这里照 BOTC_TokToggleAt 里「是隐士」的做法，只弹说书人提示条。
+void BOTC_AtheistImpairNotice (int seat, int kind, int t) {
+    string s;
+    string what;
+    if (seat < 2 || seat > 13) {
+        return;
+    }
+    if (kind == 2) {
+        what = "「" + g_tokName[t] + "」";
+    }
+    else if (kind == 3) {
+        what = "他身上原有的中毒 / 醉酒";
+    }
+    else {
+        what = "落在他身上的中毒 / 醉酒";
+    }
+    s = "【无神论者】" + BOTC_NameStr(seat) + " 在场时不会中毒 / 醉酒：" + what + "已按「说书人打破规则」自动取消。";
+    UIDisplayMessage(PlayerGroupSingle(g_teller), c_messageAreaSubtitle, BOTC_SysSubText(s));
+    if (!BOTC_PmOff()) {
+        BOTC_PmStore(g_teller, s);
+    }
+}
+
+// 【这一拍要不要给这个座位发「自动取消」提示】（用户 2026-12-20）：
+//   在场存活 + 身上有毒醉标记 + 这一夜还没为这个座位发过 → 发，并记下夜数与座位。
+bool BOTC_AtheistImpairNeedNotice (int q) {
+    if (!g_started) {
+        return false;
+    }
+    if (!BOTC_AtheistImpairImmune(q)) {
+        return false;
+    }
+    if (!BOTC_SeatHasImpairMark(q)) {
+        return false;
+    }
+    if (g_athImpairNight == g_nightNum && g_athImpairSeat == q) {
+        return false;                     // 这一夜已经说过一次，不刷屏
+    }
+    g_athImpairNight = g_nightNum;
+    g_athImpairSeat = q;
+    return true;
+}
+
+// 【自动来源的提示】（用户 2026-12-20）：侍臣 / 旅店老板 / 吟游诗人 / 解谜大师 / 水手 / 心上人
+//   等等都是直接写 g_tokOn，不经过任何统一写入口；这里 0.5 秒一拍地看一眼
+//   「在场存活的无神论者身上有没有毒醉标记」，有就提示一次（同一夜同一座位只提示一次，不刷屏）。
+//   标记本身不清：那是各个来源自己的记账，清了会和它们的黄昏 / 天亮流程打架；
+//   生效与否由 BOTC_SeatIsDrunk / BOTC_SeatIsPoisoned 的守卫统一取消。
+void BOTC_AtheistImpairSync () {
+    int q;
+    for (q = 2; q <= 13; q += 1) {
+        if (BOTC_AtheistImpairNeedNotice(q)) {
+            BOTC_AtheistImpairNotice(q, 1, 0);
+        }
+    }
+}
+
+// 【中途变成无神论者 · 清掉旧标记】（用户 2026-12-20）：麻脸巫婆改造 / 说书人改身份 / 理发师交换
+//   都走 BOTC_SetSeatRole，变完立刻把身上已有的毒醉标记收干净，不留「看着中毒其实没事」的残留。
+void BOTC_AtheistImpairPurge (int seat) {
+    int t;
+    bool any;
+    if (seat < 2 || seat > 13) {
+        return;
+    }
+    any = false;
+    for (t = 0; t <= 255; t += 1) {
+        if (!BOTC_TokIsImpairTok(t)) {
+            continue;
+        }
+        if (!g_tokOn[(((g_teller * 14) + seat) * 256) + t]) {
+            continue;
+        }
+        g_tokOn[(((g_teller * 14) + seat) * 256) + t] = false;
+        any = true;
+    }
+    if (any) {
+        BOTC_GrimRender(g_teller);
+        BOTC_AtheistImpairNotice(seat, 3, 0);
+    }
+}
+
 // 这个座位现在是不是酒鬼 / 中毒（中毒 = 说书人那份魔典上打了「中毒」token，索引 7）
 // 这个座位现在算不算「醉酒」：真身是酒鬼(14) **或** 带着醉酒 token(24)
 //   （用户 2026-09-19：醉酒 token 照搬中毒那一套，二者没有本质区别）
 bool BOTC_SeatIsDrunkRaw (int q) {
+    // 【无神论者（83）】（用户 2026-12-20）：在场存活的无神论者一律不算醉酒 ——
+    //   所有醉酒来源（通用 token / 真身酒鬼 / 各角色专属醉酒）都在这里被统一取消。
+    if (BOTC_AtheistImpairImmune(q)) {
+        return false;
+    }
     if (q < 1 || q > 13) {
         return false;                     // 允许 1：说书人自己那一格
     }
@@ -50243,6 +50440,10 @@ bool BOTC_SeatIsDrunkRaw (int q) {
 bool BOTC_SeatIsDrunk (int q) {
     if (q < 1 || q > 13) {
         return false;                     // 允许 1：说书人自己那一格
+    }
+    // 【无神论者（83）】（用户 2026-12-20）：在场存活的无神论者一律不算醉酒（含哲学家 / 心上人 / 酒保那几份）。
+    if (BOTC_AtheistImpairImmune(q)) {
+        return false;
     }
     if (BOTC_SeatIsDrunkRaw(q)) {
         return true;
@@ -50652,6 +50853,11 @@ bool BOTC_SeatIsPoisonedOther (int q) {
     if (q < 1 || q > 13) {
         return false;                     // 允许 1：说书人自己那一格
     }
+    // 【无神论者（83）】（用户 2026-12-20）：在场存活的无神论者一律不算中毒 ——
+    //   普卡 / 诺-达鲺 / 亡骨魔 / 舞蛇人 / 寡妇 / 限 / 食人族 / 蛊雕 在这里统一被取消。
+    if (BOTC_AtheistImpairImmune(q)) {
+        return false;
+    }
     // 【僧侣保护】（用户 2026-11-18）：被保护的玩家当晚免疫恶魔能力造成的中毒 ----
     //   普卡 63 / 诺-达鲺 80 / 亡骨魔 81 / 混沌 138 都是恶魔能力；
     //   （痢蛭 120 在 BOTC_SeatIsPoisoned 里单独判。）
@@ -50715,6 +50921,10 @@ bool BOTC_LleechPoisonOnCore () {
 bool BOTC_SeatIsPoisoned (int q) {
     if (q < 1 || q > 13) {
         return false;                     // 允许 1：说书人自己那一格
+    }
+    // 【无神论者（83）】（用户 2026-12-20）：在场存活的无神论者一律不算中毒（含痢蛭 120 / 混沌 138）。
+    if (BOTC_AtheistImpairImmune(q)) {
+        return false;
     }
     if (BOTC_SeatIsPoisonedOther(q)) {
         return true;
@@ -97948,9 +98158,9 @@ void BOTC_ApplyRoleTipsAll () {
     g_tipLine[13504] = "  · 炸弹人：在无神论者对局中，说书人有可能决定一名特定玩家将拥有炸弹人的能力，如果他被处决，";
     g_tipLine[13505] = "    将杀死除三名玩家外的所有玩家。如果你想这样做的话，你应该向玩家确认：如果他们认为这是无神论者的对局，";
     g_tipLine[13506] = "    他们可以指向说书人，并且作为炸弹人能力的一部分，会导致说书人「被杀」，并让玩家赢得游戏。";
-    g_tipLine[13507] = "  · 侍臣/旅店老板/吟游诗人/解谜大师/水手/心上人：（通常来说）无神论者成功中毒或醉酒将立即结束游戏，";
-    g_tipLine[13508] = "    因为没有存活恶魔，并且说书人不能再通过打破规则来阻止游戏结束。建议打破规则来阻止这种事情的发生，";
-    g_tipLine[13509] = "    因为这可能会导致一个不愉快的结局。";
+    g_tipLine[13507] = "  · 侍臣/旅店老板/吟游诗人/解谜大师/水手/心上人：无神论者在场时不会中毒或醉酒，";
+    g_tipLine[13508] = "    任何来源的中毒 / 醉酒都会按「打破规则」自动取消并提示说书人；手动放置同类标记同样会被拦住，";
+    g_tipLine[13509] = "    否则他的能力失效后场上没有存活恶魔，游戏会直接结束。";
     g_tipLine[13510] = "  · 疯子：如果你让疯子在场，你需要将一个恶魔角色标记放入盲抽袋。然而，他只能是疯子而不是恶魔，";
     g_tipLine[13511] = "    尽管他抽到的是红色标记。";
     g_tipLine[13512] = "  · 提线木偶：如果你希望无神论者是提线木偶，你将需要使用提线木偶设置规则的方法2（参考提线木偶页面），";
@@ -112327,6 +112537,15 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
     if (BOTC_TokHidden(t, ob)) {
         return;
     }
+    // 【无神论者（83）· 手动也不能挂中毒 / 醉酒】（用户 2026-12-20）：
+    //   在场且存活的无神论者不会中毒 / 醉酒（见 BOTC_AtheistImpairImmune）——否则他的能力失效、
+    //   场上又没有恶魔，BOTC_CheckWin 会立刻判善良胜，说书人事后再打破规则也救不回来。
+    //   所以手动放置同类 token 一律拦在写入之前，提示口径与自动取消完全相同。
+    //   只拦「打上」，撤掉照常；伪造魔典（g_tokFake）在上面已经单独返回，不受影响。
+    if (BOTC_AtheistBlockTokAdd(ob, seat, t)) {
+        BOTC_AtheistImpairNotice(seat, 2, t);
+        return;
+    }
     // 【圣洁之魂（89）】（用户 2026-11-08）：说书人手动打「邪恶(15)」也受名额限制，
     //   全场邪恶总数超过「开局邪恶数 + 1」后不允许再新增邪恶玩家。
     if (ob == g_teller && t == 15 && seat >= 2 && seat <= 13
@@ -121745,6 +121964,7 @@ bool BOTC_Tick_Func (bool testConds, bool runActions) {
     BOTC_OgreFriendSync();         // 【食人魔（148）· 挚友】阵营跟随被标记玩家（用户 2026-11-11）
     BOTC_HolySoulMarkSync();       // 【圣洁之魂（89）】「禁止邪恶」提示标记自动放置 / 移除（用户 2026-11-11）
     BOTC_DxeMuteSync();            // 【店小二（115）】136 醉酒标记开始延迟 / 恢复生效时私聊提醒说书人（用户 2026-11-21）
+    BOTC_AtheistImpairSync();      // 【无神论者（83）】自动来源把中毒 / 醉酒落在他身上时提示说书人一次（用户 2026-12-20）
     // 【哲学家 · 中毒/醉酒浪费掉的假能力】（用户 2026-12-17）：不再用「解除过一次就永久失效」的记账，
     //   是否按假角色唤醒完全由 BOTC_SeatImpaired 现算：状态异常期间持续唤醒，解除即停，之后再中毒 / 醉酒重新生效。
     // 【界面自愈】（用户 2026-10-07 报「换位之后有时候渲染不对、第二遍才对」）：每 0.5 秒重画一次
