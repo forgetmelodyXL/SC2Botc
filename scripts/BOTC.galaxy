@@ -918,22 +918,25 @@ int[2]       g_cPvShift;         // 每栏滚动偏移（行）
 int[6]       g_cPvMoveBtn;       // 每栏 上移 / 下移 / 移出（下标 side*3 + 0/1/2）
 int[2]       g_cPvSel;           // 每栏当前选中的自定义角色（0 = 没选）
 int[2]       g_cPvRows;          // 每栏总行数（渲染时算）
-int          g_cPvPutFirstBtn;   // 把选中的自定义角色放入首个夜晚（该栏最底部）
-int          g_cPvPutOtherBtn;   // 把选中的自定义角色放入其他夜晚（该栏最底部）
 int          g_cPvDefaultBtn;    // 【恢复默认】= 各侧已插入的自定义角色回到该侧最底部（仍保持插入）
-int          g_cPvCloseBtn;
 int          g_cPvSaveBtn;       // 【关闭并保存】（用户 2026-12-20）：有改动才写盘，成功后才关面板
 int          g_cPvHintLbl;       // 底部说明行
 int          g_cPvSlotLbl;       // 顶部当前槽位说明
 // 【夜序预览 · 竖直滚动条】（用户 2026-12-20）：两栏各一条，可拖滑块、点空白翻页；
 //   滑块高度按「可视行数 / 总行数」比例显示。滚轮本版本无原生事件，不接。
 int[2]       g_cPvTrack;         // 轨道背景（白图染色，不吃鼠标）
-int[2]       g_cPvThumb;         // 滑块（白图染色，鼠标命中由全局 MouseClicked/Moved 处理）
-int[2]       g_cPvThumbY;        // 滑块当前顶端（面板局部 Y，渲染时记下来给命中判定用）
+int[2]       g_cPvThumb;         // 滑块（白图染色，只负责显示；点击交给下面的 ThumbBtn）
+int[2]       g_cPvThumbY;        // 滑块当前顶端（面板局部 Y）
 int[2]       g_cPvThumbH;        // 滑块当前高度
+// 【滚动条点击区】（用户 2026-12-22）：滑块 / 上方空白 / 下方空白各一枚透明点击区，
+//   点击直接走对话框点击事件（BOTC_CPvClick），不靠鼠标坐标去猜两栏在屏幕上的位置；
+//   拖动只认「第一次移动定锚点 + 鼠标 Y 位移」，同样不依赖面板屏幕原点。
+int[2]       g_cPvThumbBtn;      // 滑块点击区（按下后开始拖动）
+int[2]       g_cPvPageUp;        // 滑块上方空白：点一下上一页
+int[2]       g_cPvPageDn;        // 滑块下方空白：点一下下一页
 int          g_cPvDrag;          // 正在拖动的栏（-1 = 没在拖）
-int          g_cPvDragOff;       // 按下点相对滑块顶端的偏移
-int          g_cPvTop;           // 按下时命中的面板屏幕顶端（居中锚点下随 UI 比例变化）
+int          g_cPvDragShift0;    // 开始拖动那一刻的滚动行
+int          g_cPvDragY0;        // 开始拖动那一刻的鼠标 Y（-1 = 还没收到第一次移动）
 bool         g_cPvDirty;         // 有未保存的插入改动
 // 【面板几何】（用户 2026-12-20 宽高比审计）：游戏内部 UI 高度固定 1200，宽度随比例是
 //   1600 / 1920 / 2133，所以面板必须 ≤ 1560×1120 且用居中锚点，不能用 topLeft 绝对坐标。
@@ -5307,8 +5310,7 @@ int    BOTC_CPvThumbTop (int total, int shift); // 滑块顶端（面板局部 Y
 int    BOTC_CPvShiftAt (int total, int thumbTop);   // 由滑块顶端反算滚动行
 int    BOTC_CPvTrackX (int side);
 void   BOTC_CPvPage (int side, int dir);        // 空白处点击翻页（dir = ±1）
-bool   BOTC_CPvScrollPress (int p, int mx, int my);  // 鼠标按下：拖滑块 / 翻页；命中返回 true
-void   BOTC_CPvScrollDrag (int p, int my);      // 拖动中：按鼠标 Y 更新滚动行
+void   BOTC_CPvScrollDrag (int p, int my);      // 拖动中：按鼠标 Y 位移更新滚动行
 void   BOTC_CPvSaveClose ();                    // 【关闭并保存】有改动才写盘
 int    BOTC_CatCap (int cat);
 int    BOTC_CatRoleN (int cat);
@@ -7499,6 +7501,23 @@ int BOTC_NewImageItem (int d, int w, int h, int x, int y, string img) {
     DialogControlSetPosition(DialogControlLastCreated(), PlayerGroupAll(), c_anchorTopLeft, x, y);
     libNtve_gf_SetDialogItemAcceptMouse(DialogControlLastCreated(), false, PlayerGroupAll());
     libNtve_gf_SetDialogItemImage(DialogControlLastCreated(), img, PlayerGroupAll());
+    return DialogControlLastCreated();
+}
+
+// 【透明点击区】（用户 2026-12-22）：不画任何东西、但吃鼠标的对话控件。
+//   滚动条用它接点击 —— 不再靠屏幕坐标去猜点击落在哪一栏。
+int BOTC_NewClickZone (int d, int w, int h, int x, int y) {
+    if (w < 1) {
+        w = 1;
+    }
+    if (h < 1) {
+        h = 1;
+    }
+    libNtve_gf_CreateDialogItemImage(d, w, h, c_anchorTopLeft, x, y, StringToText(""), null, c_triggerImageTypeNormal, true, Color(255, 255, 255), c_triggerBlendModeNormal);
+    DialogControlSetSize(DialogControlLastCreated(), PlayerGroupAll(), w, h);
+    DialogControlSetPosition(DialogControlLastCreated(), PlayerGroupAll(), c_anchorTopLeft, x, y);
+    libNtve_gf_SetDialogItemAcceptMouse(DialogControlLastCreated(), true, PlayerGroupAll());
+    libNtve_gf_SetDialogItemColor(DialogControlLastCreated(), Color(255, 255, 255), PlayerGroupAll());
     return DialogControlLastCreated();
 }
 
@@ -9695,10 +9714,11 @@ bool BOTC_DlgDragDown_Func (bool testConds, bool runActions) {
     mx = EventMouseClickedPosXUI();
     my = EventMouseClickedPosYUI();
     g_dlgDrag[p] = 0;
-    // 【夜序预览滚动条】（用户 2026-12-20）：命中轨道就吃掉这次点击（按滑块拖动 / 按空白翻页），
-    //   不再往下走面板拖动；没命中则保持原来的拖动判定不变。
-    if (g_cPvOpen && BOTC_CPvScrollPress(p, mx, my)) {
-        return true;
+    // 【夜序预览滚动条】按下任何地方都结束上一次「已经动过」的滑块拖动（用户 2026-12-22）：
+    //   抓取在滑块点击区上完成（不靠屏幕坐标），这里只负责收尾，让两栏行为一致。
+    if (g_cPvDrag >= 0 && g_cPvDragY0 >= 0) {
+        g_cPvDrag = -1;
+        g_cPvDragY0 = -1;
     }
     // 1 = 笔记（最高层）：760×600，顶部 46 高
     if (g_noteOn[p] && BOTC_DlgTopHit(760, 600, g_noteOffX[p], g_noteOffY[p], mx, my)) {
@@ -9745,8 +9765,9 @@ bool BOTC_DlgDragUp_Func (bool testConds, bool runActions) {
         return true;
     }
     g_dlgDrag[p] = 0;
-    // 【夜序预览滚动条】松手即结束拖动（用户 2026-12-20）
+    // 【夜序预览滚动条】松手即结束拖动（用户 2026-12-20 / 2026-12-22）
     g_cPvDrag = -1;
+    g_cPvDragY0 = -1;
     return true;
 }
 
@@ -107879,20 +107900,14 @@ void BOTC_CustomClose () {
 // 【自定义剧本 · 夜序预览】（用户 2026-12-20）
 //   自定义剧本页顶部的【夜序预览】打开一个二级弹窗：
 //     · 左栏 = 首个夜晚 / 右栏 = 其他夜晚，只显示角色名（内置行灰显固定，自定义行可选中）
-//     · 每栏右侧一条竖直滚动条：拖滑块或点上 / 下空白翻一页；一屏 14 行，滑块按可视比例
-//       （本版本没有原生鼠标滚轮事件，不接滚轮）
-//     · 每栏底部：上移 / 下移 / 移出；▲▼ 按一屏 14 行翻页
-//     · 底部：放入首夜 / 放入其他夜晚 / 恢复默认 / 关闭并保存 / 关闭
+//     · 每栏右侧一条竖直滚动条：拖滑块或点上 / 下空白翻一页（透明点击区接对话框点击，
+//       不靠屏幕坐标猜位置）；一屏 14 行，滑块按可视比例；本版本没有原生滚轮事件，不接滚轮
+//     · 每栏底部：上移 / 下移 / 移出 / ▲上一页 / ▼下一页（130 宽，文字不截断）
+//     · 底部：恢复默认 / 关闭并保存（面板唯一出口；没改动时等同关闭、不写盘）
+//       要放入某栏：点那一栏里「＋ …（未加入，点击放入）」的行即可
 //     · 面板 1560×1000 居中（c_anchorCenter，偏移 0,-20），宽高都在内部 UI 空间以内
 //   排序口径与游戏内夜序面板完全一致（BOTC_OrdSeqBuild），插入只影响自定义角色。
 //==================================================================================================
-int BOTC_CPvPickedRole () {
-    if (g_cPvSel[1] > 0) {
-        return g_cPvSel[1];
-    }
-    return g_cPvSel[0];
-}
-
 void BOTC_BuildCustomPreview () {
     int i;
     int side;
@@ -107944,14 +107959,18 @@ void BOTC_BuildCustomPreview () {
         g_cPvMoveBtn[(side * 3) + 0] = BOTC_NewButton(g_cPvDlg, 120, 40, x, 804, "上移");
         g_cPvMoveBtn[(side * 3) + 1] = BOTC_NewButton(g_cPvDlg, 120, 40, x + 128, 804, "下移");
         g_cPvMoveBtn[(side * 3) + 2] = BOTC_NewButton(g_cPvDlg, 120, 40, x + 256, 804, "移出");
-        g_cPvScrollBtn[(side * 2) + 0] = BOTC_NewButton(g_cPvDlg, 96, 40, x + 384, 804, "▲ 上一页");
-        g_cPvScrollBtn[(side * 2) + 1] = BOTC_NewButton(g_cPvDlg, 96, 40, x + 488, 804, "▼ 下一页");
+        // 【翻页按钮加宽】（用户 2026-12-22）：96 宽放不下「▲ 上一页」，文字被省略号截断。
+        g_cPvScrollBtn[(side * 2) + 0] = BOTC_NewButton(g_cPvDlg, 130, 40, x + 384, 804, "▲ 上一页");
+        g_cPvScrollBtn[(side * 2) + 1] = BOTC_NewButton(g_cPvDlg, 130, 40, x + 518, 804, "▼ 下一页");
+        // 【滚动条点击区】（用户 2026-12-22）：透明、吃鼠标；位置和高度在渲染时跟着滑块走。
+        g_cPvPageUp[side] = BOTC_NewClickZone(g_cPvDlg, c_pvTrackW, c_pvTrackH, BOTC_CPvTrackX(side), c_pvRowsTop);
+        g_cPvThumbBtn[side] = BOTC_NewClickZone(g_cPvDlg, c_pvTrackW, c_pvTrackH, BOTC_CPvTrackX(side), c_pvRowsTop);
+        g_cPvPageDn[side] = BOTC_NewClickZone(g_cPvDlg, c_pvTrackW, c_pvTrackH, BOTC_CPvTrackX(side), c_pvRowsTop);
     }
-    g_cPvPutFirstBtn = BOTC_NewButton(g_cPvDlg, 190, 44, 20, 856, "放入首个夜晚");
-    g_cPvPutOtherBtn = BOTC_NewButton(g_cPvDlg, 190, 44, 218, 856, "放入其他夜晚");
-    g_cPvDefaultBtn = BOTC_NewButton(g_cPvDlg, 150, 44, 416, 856, "恢复默认");
-    g_cPvSaveBtn = BOTC_NewButton(g_cPvDlg, 170, 44, 574, 856, "关闭并保存");
-    g_cPvCloseBtn = BOTC_NewButton(g_cPvDlg, 100, 44, 752, 856, "关闭");
+    // 【底排只留两枚】（用户 2026-12-22）：放入首个夜晚 / 放入其他夜晚 / 关闭 三个按钮删除，
+    //   放入改成「点对应那一栏里的角色行」，关闭统一走【关闭并保存】（没改动时等同关闭、不写盘）。
+    g_cPvDefaultBtn = BOTC_NewButton(g_cPvDlg, 150, 44, 610, 856, "恢复默认");
+    g_cPvSaveBtn = BOTC_NewButton(g_cPvDlg, 170, 44, 780, 856, "关闭并保存");
     g_cPvHintLbl = BOTC_NewLabel(g_cPvDlg, 1000, 56, 20, 906, StringToText(""));
     libNtve_gf_SetDialogItemStyle(g_cPvHintLbl, "ModLeftSize16", PlayerGroupAll());
     libNtve_gf_SetDialogItemAcceptMouse(g_cPvHintLbl, false, PlayerGroupAll());
@@ -107963,27 +107982,6 @@ int BOTC_CPvTrackX (int side) {
         return c_pvColX0 + c_pvRowW + 6;
     }
     return c_pvColX1 + c_pvRowW + 6;
-}
-
-// 居中锚点下的面板屏幕位置：与 BOTC_DlgTopHit 同口径，逐个 UI 宽度候选算一遍。
-int BOTC_CPvPanelLeft (int k) {
-    if (k == 0) {
-        return 1066 + c_pvOffX - (c_pvW / 2);    // 16:9 / 1200
-    }
-    if (k == 1) {
-        return 960 + c_pvOffX - (c_pvW / 2);     // 16:10 / 1200
-    }
-    if (k == 2) {
-        return 800 + c_pvOffX - (c_pvW / 2);     // 4:3 / 1200
-    }
-    return 960 + c_pvOffX - (c_pvW / 2);         // 1920×1080
-}
-
-int BOTC_CPvPanelTop (int k) {
-    if (k == 0 || k == 1 || k == 2) {
-        return 600 + c_pvOffY - (c_pvH / 2);
-    }
-    return 540 + c_pvOffY - (c_pvH / 2);
 }
 
 // 【滑块高度】按「一屏可视行数 / 总行数」的比例；不需要滚动时占满整条轨道。
@@ -108062,50 +108060,12 @@ void BOTC_CPvPage (int side, int dir) {
     BOTC_CPvRender();
 }
 
-// 鼠标按下：命中轨道就吃掉 —— 按在滑块上开始拖动，按在空白处翻一页。
-bool BOTC_CPvScrollPress (int p, int mx, int my) {
-    int k;
-    int side;
-    int lx;
-    int ly;
-    int tx;
-    int ty;
-    int th;
-    if (!g_cPvOpen || p != g_teller) {
-        return false;
-    }
-    for (k = 0; k < 4; k += 1) {
-        lx = BOTC_CPvPanelLeft(k);
-        ly = BOTC_CPvPanelTop(k);
-        for (side = 0; side < 2; side += 1) {
-            tx = lx + BOTC_CPvTrackX(side);
-            if (mx < tx - 2 || mx > tx + c_pvTrackW + 2) {
-                continue;
-            }
-            if (my < ly + c_pvRowsTop || my > ly + c_pvRowsTop + c_pvTrackH) {
-                continue;
-            }
-            g_cPvTop = ly;
-            ty = ly + g_cPvThumbY[side];
-            th = g_cPvThumbH[side];
-            if (my >= ty && my <= ty + th) {
-                g_cPvDrag = side;
-                g_cPvDragOff = my - ty;
-            }
-            else if (my < ty) {
-                BOTC_CPvPage(side, -1);
-            }
-            else {
-                BOTC_CPvPage(side, 1);
-            }
-            return true;
-        }
-    }
-    return false;
-}
-
+// 【拖滑块】（用户 2026-12-22）：只用「第一次移动定锚点 + 鼠标 Y 位移」，
+//   不依赖面板在屏幕上的原点，两栏走完全相同的路径；没有位移就不动。
 void BOTC_CPvScrollDrag (int p, int my) {
     int side;
+    int total;
+    int top;
     int shift;
     side = g_cPvDrag;
     if (side < 0 || side > 1) {
@@ -108114,7 +108074,15 @@ void BOTC_CPvScrollDrag (int p, int my) {
     if (!g_cPvOpen || p != g_teller) {
         return;
     }
-    shift = BOTC_CPvShiftAt(g_cPvRows[side], my - g_cPvTop - g_cPvDragOff);
+    if (g_cPvDragY0 < 0) {
+        // 第一次移动：只知道相对位移，先把当前滚动行记成锚点
+        g_cPvDragY0 = my;
+        g_cPvDragShift0 = g_cPvShift[side];
+        return;
+    }
+    total = g_cPvRows[side];
+    top = BOTC_CPvThumbTop(total, g_cPvDragShift0) + (my - g_cPvDragY0);
+    shift = BOTC_CPvShiftAt(total, top);
     if (shift != g_cPvShift[side]) {
         g_cPvShift[side] = shift;
         BOTC_CPvRender();
@@ -108130,6 +108098,8 @@ void BOTC_CPvOpen () {
     }
     g_cPvOpen = true;
     g_cPvDrag = -1;
+    g_cPvDragY0 = -1;
+    g_cPvDragShift0 = 0;
     g_cPvDirty = false;
     g_cPvShift[0] = 0;
     g_cPvShift[1] = 0;
@@ -108144,6 +108114,8 @@ void BOTC_CPvOpen () {
 void BOTC_CPvClose () {
     g_cPvOpen = false;
     g_cPvDrag = -1;
+    g_cPvDragY0 = -1;
+    g_cPvDragShift0 = 0;
     g_cPvDirty = false;
     DialogSetVisible(g_cPvDlg, PlayerGroupAll(), false);
     if (g_cOpen) {
@@ -108281,6 +108253,8 @@ void BOTC_CPvRenderSide (int side) {
     int total;
     int row;
     int btn;
+    int upH;
+    int dnH;
     string s;
     for (r = 0; r <= c_roleIdMax; r += 1) {
         g_ordShow[r] = false;
@@ -108324,6 +108298,22 @@ void BOTC_CPvRenderSide (int side) {
     g_cPvThumbY[side] = BOTC_CPvThumbTop(total, g_cPvShift[side]);
     DialogControlSetSize(g_cPvThumb[side], PlayerGroupAll(), c_pvTrackW, g_cPvThumbH[side]);
     DialogControlSetPosition(g_cPvThumb[side], PlayerGroupAll(), c_anchorTopLeft, BOTC_CPvTrackX(side), g_cPvThumbY[side]);
+    // 三枚点击区跟着滑块走：上方空白翻上一页、滑块可拖、下方空白翻下一页（用户 2026-12-22）。
+    //   尺寸不足 1 时按 1 处理，避免 0 宽 / 0 高控件。
+    upH = g_cPvThumbY[side] - c_pvRowsTop;
+    if (upH < 1) {
+        upH = 1;
+    }
+    dnH = (c_pvRowsTop + c_pvTrackH) - (g_cPvThumbY[side] + g_cPvThumbH[side]);
+    if (dnH < 1) {
+        dnH = 1;
+    }
+    DialogControlSetSize(g_cPvPageUp[side], PlayerGroupAll(), c_pvTrackW, upH);
+    DialogControlSetPosition(g_cPvPageUp[side], PlayerGroupAll(), c_anchorTopLeft, BOTC_CPvTrackX(side), c_pvRowsTop);
+    DialogControlSetSize(g_cPvThumbBtn[side], PlayerGroupAll(), c_pvTrackW, g_cPvThumbH[side]);
+    DialogControlSetPosition(g_cPvThumbBtn[side], PlayerGroupAll(), c_anchorTopLeft, BOTC_CPvTrackX(side), g_cPvThumbY[side]);
+    DialogControlSetSize(g_cPvPageDn[side], PlayerGroupAll(), c_pvTrackW, dnH);
+    DialogControlSetPosition(g_cPvPageDn[side], PlayerGroupAll(), c_anchorTopLeft, BOTC_CPvTrackX(side), g_cPvThumbY[side] + g_cPvThumbH[side]);
     for (i = 0; i < c_pvVisRows; i += 1) {
         btn = (side * c_pvVisRows) + i;
         g_cPvRowRole[btn] = -1;
@@ -108405,10 +108395,6 @@ bool BOTC_CPvClick (int p, int c) {
     if (p != g_teller) {
         return true;                     // 只有说书人能操作（其他玩家连面板都看不到）
     }
-    if (c == g_cPvCloseBtn) {
-        BOTC_CPvClose();                 // 直接关闭：不写盘（改动只在本次会话生效）
-        return true;
-    }
     if (c == g_cPvSaveBtn) {
         BOTC_CPvSaveClose();             // 【关闭并保存】：有改动才写盘
         return true;
@@ -108420,27 +108406,6 @@ bool BOTC_CPvClick (int p, int c) {
         BOTC_CPvRender();
         return true;
     }
-    if (c == g_cPvPutFirstBtn || c == g_cPvPutOtherBtn) {
-        role = BOTC_CPvPickedRole();
-        if (role <= 0) {
-            BOTC_Notice(g_teller, "先点一个自定义角色（两栏里带名字的行都可以），再选放到哪一栏。");
-            return true;
-        }
-        if (c == g_cPvPutFirstBtn) {
-            side = 0;
-        }
-        else {
-            side = 1;
-        }
-        if (BOTC_CInsGet(role, side) <= 0) {
-            BOTC_CInsSet(role, side, BOTC_CInsDefaultKey(side));
-            BOTC_CustomOrdBuild();
-            g_cPvDirty = true;
-        }
-        g_cPvSel[side] = role;
-        BOTC_CPvRender();
-        return true;
-    }
     for (side = 0; side < 2; side += 1) {
         if (c == g_cPvScrollBtn[(side * 2) + 0]) {
             BOTC_CPvPage(side, -1);
@@ -108448,6 +108413,21 @@ bool BOTC_CPvClick (int p, int c) {
         }
         if (c == g_cPvScrollBtn[(side * 2) + 1]) {
             BOTC_CPvPage(side, 1);
+            return true;
+        }
+        // 【滚动条点击区】（用户 2026-12-22）：点滑块上 / 下空白翻一页；按滑块开始拖动。
+        if (c == g_cPvPageUp[side]) {
+            BOTC_CPvPage(side, -1);
+            return true;
+        }
+        if (c == g_cPvPageDn[side]) {
+            BOTC_CPvPage(side, 1);
+            return true;
+        }
+        if (c == g_cPvThumbBtn[side]) {
+            g_cPvDrag = side;
+            g_cPvDragY0 = -1;            // 第一次鼠标移动时才定锚点（只认位移）
+            g_cPvDragShift0 = g_cPvShift[side];
             return true;
         }
         for (i = 0; i < 3; i += 1) {
@@ -108466,13 +108446,25 @@ bool BOTC_CPvClick (int p, int c) {
                 g_cPvDirty = true;
             }
             else {
+                // 【上移 / 下移 · 不再静默】（用户 2026-12-22）：没放进这一栏、或已经到顶 / 到底，
+                //   都给说书人一句话，避免「点下移没反应」被当成按钮坏了。
+                if (BOTC_CInsGet(role, side) <= 0) {
+                    BOTC_Notice(g_teller, "这个角色还没放进这一栏：直接点它所在的那一行，就会放到该栏最底部。");
+                    return true;
+                }
+                key = BOTC_CInsGet(role, side);
                 if (i == 0) {
-                    key = -1;
+                    BOTC_CInsMove(side, role, -1);
+                    if (BOTC_CInsGet(role, side) == key) {
+                        BOTC_Notice(g_teller, "已经在最前面，不能再上移。");
+                    }
                 }
                 else {
-                    key = 1;
+                    BOTC_CInsMove(side, role, 1);
+                    if (BOTC_CInsGet(role, side) == key) {
+                        BOTC_Notice(g_teller, "已经在最后面，不能再下移。");
+                    }
                 }
-                BOTC_CInsMove(side, role, key);
                 g_cPvDirty = true;
             }
             BOTC_CPvRender();
@@ -109102,9 +109094,15 @@ void BOTC_CInsMove (int side, int r, int dir) {
         return;                          // 已经在最顶 / 最底
     }
     // ③ 与相邻一格交换：相邻若是内置整组，等于整组跨过去（不允许插进组内两人之间）
+    //   【必须连位次一起换】（用户 2026-12-22 修「只能上移、无法下移」）：
+    //   只换角色时，内置整组会带走自定义角色的旧位次（自定义向上跨组后自己变成组的位置），
+    //   下一步再下移时整组的位次已经不对，重算出来的键和原来一样 → 看起来「下移没反应」。
     tmp = g_ordMoveRole[cur];
     g_ordMoveRole[cur] = g_ordMoveRole[j];
     g_ordMoveRole[j] = tmp;
+    tmp = g_ordMoveBase[cur];
+    g_ordMoveBase[cur] = g_ordMoveBase[j];
+    g_ordMoveBase[j] = tmp;
     // ④ 按新顺序重算这一侧每个自定义角色的 (base, sub)，保持连续、无空洞
     pre = 0;
     while (pre < n && g_ordMoveRole[pre] != -1) {
