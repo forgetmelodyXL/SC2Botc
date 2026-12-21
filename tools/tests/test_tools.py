@@ -953,7 +953,8 @@ class IntroNameFlowTests(unittest.TestCase):
         self.assertNotIn("BOTC_P1IsComputer", source)
         self.assertIn("BOTC_BoardSelect(b);", source)
         self.assertIn("g_boardStartBtn = BOTC_NewButton(g_boardDlg, 280, 50, 1600, 930", source)
-        self.assertIn("DialogSetPosition(g_tmShowDlg, c_anchorTopLeft, 1600, 990);", source)
+        # 【16:10 收边】（用户 2026-12-21）：开局倒计时改右锚点，1920 下右边缘 1900，不再右溢。
+        self.assertIn("DialogSetPosition(g_tmShowDlg, c_anchorTopRight, 20, 990);", source)
         self.assertIn("DialogSetPosition(g_tmShowDlg, c_anchorCenter, 0, 110);", source)
         self.assertIn("BOTC_FixedCountdownStop();", source)
         self.assertIn("if (!g_boardOpen || g_boardFade < 4 || g_cOpen)", source)

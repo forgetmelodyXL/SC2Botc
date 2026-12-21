@@ -765,6 +765,7 @@ int         g_cNextBtn;
 int         g_cPageLbl;
 int         g_cInfoLbl;
 int         g_cSelTitle;
+int         g_cSelTitle2;        // 【16:10 收边】（用户 2026-12-21）：右侧标题第二行（各阵营计数）
 int         g_cSaveBtn;
 int         g_cStartBtn;
 int         g_cBootLbl;          // 【私货商人】自定义规则输入框标题
@@ -24206,7 +24207,8 @@ void BOTC_BuildLegacyPanel () {
     g_legBtn = BOTC_NewButton(g_legBtnDlg, 300, 40, 0, 0, "添加传奇/奇遇角色");
     DialogSetVisible(g_legBtnDlg, PlayerGroupSingle(g_teller), false);
     // 【垂直滚动面板】（用户 2026-12-04）：面板从 600×320 扩到 640×470，可视行 6 行，底部翻页按钮。
-    DialogCreate(640, 470, c_anchorTopLeft, 1320, 56, false);
+    //   【16:10 收边】（用户 2026-12-21）：x 从 1320 收到 1270，右边缘 1910，不再溢出 1920。
+    DialogCreate(640, 470, c_anchorTopLeft, 1270, 56, false);
     g_legPanel = DialogLastCreated();
     DialogSetVisible(g_legPanel, PlayerGroupAll(), false);
     g_legTitle = BOTC_NewLabel(g_legPanel, 600, 34, 20, 10, StringToText("添加传奇 / 奇遇角色（本板子带的）"));
@@ -92629,7 +92631,9 @@ void BOTC_BoardStart () {
     g_startCdSec = 15;
     g_startCdOn = true;
     BOTC_PlaySfx(g_sfxStartName);
-    DialogSetPosition(g_tmShowDlg, c_anchorTopLeft, 1600, 990);
+    // 【开局倒计时改右锚点】（用户 2026-12-21）：原来 topLeft(1600, 990) 的 560 宽在 16:10（1920）下
+    //   右溢 240；改右锚点后右边缘 = 屏宽 - 20（1920 下 1340..1900），16:9 / 16:10 都完整显示。
+    DialogSetPosition(g_tmShowDlg, c_anchorTopRight, 20, 990);
     libNtve_gf_SetDialogItemStyle(g_tmLbl, "ModLeftSize20", PlayerGroupAll());
     DialogSetVisible(g_tmShowDlg, PlayerGroupAll(), true);
     BOTC_BoardStartCdRender();
@@ -107462,22 +107466,26 @@ void BOTC_CustomRender () {
     if (g_customSlot >= 1 && g_customSlot <= 12) {
         // 【自定义剧本名】（用户 2026-12-05）：标题行带上用户设的剧本名，便于说书人确认当前编辑的是哪一个。
         if (g_cScriptName != "") {
-            s = "自定义板 " + IntToString(g_customSlot) + "「" + g_cScriptName + "」　已选 " + IntToString(BOTC_CatPickedAll()) + " / 40　";
+            s = "自定义板 " + IntToString(g_customSlot) + "「" + g_cScriptName + "」　已选 " + IntToString(BOTC_CatPickedAll()) + " / 40";
         }
         else {
-            s = "自定义板 " + IntToString(g_customSlot) + "　已选 " + IntToString(BOTC_CatPickedAll()) + " / 40　";
+            s = "自定义板 " + IntToString(g_customSlot) + "　已选 " + IntToString(BOTC_CatPickedAll()) + " / 40";
         }
     }
     else {
-        s = "请选择下方自定义板 1..12　已选 0 / 40　";
+        s = "请选择下方自定义板 1..12　已选 0 / 40";
     }
+    libNtve_gf_SetDialogItemText(g_cSelTitle, StringToText(s), PlayerGroupAll());
+    // 【16:10 收边】（用户 2026-12-21）：各阵营计数原来接在同一行（整行约 800px，740 宽放不下会被裁），
+    //   改到右侧标题第二行，两行各自都在 740 px 内。
+    s = "";
     for (i = 0; i < 5; i += 1) {
         if (i > 0) {
             s = s + " · ";
         }
         s = s + BOTC_CUIRoleCatName(i) + " " + IntToString(BOTC_CUIRoleCatPicked(i));
     }
-    libNtve_gf_SetDialogItemText(g_cSelTitle, StringToText(s), PlayerGroupAll());
+    libNtve_gf_SetDialogItemText(g_cSelTitle2, StringToText(s), PlayerGroupAll());
     if (g_csel[130]) {
         DialogControlSetVisible(g_cBootLbl, PlayerGroupAll(), true);
         DialogControlSetVisible(g_cBootEdit, PlayerGroupAll(), true);
@@ -107684,13 +107692,15 @@ void BOTC_BuildCustom () {
     for (i = 0; i < 5; i += 1) {
         g_cCatBtn[i] = BOTC_NewButton(g_cDlg, 190, 50, 25 + (i * 240), 70, BOTC_CUIRoleCatName(i));
     }
-    // 【自定义角色编辑器入口】（用户 2026-12-04）：放在分类按钮右侧，独立打开管理面板
-    g_cMgrOpenBtn = BOTC_NewButton(g_cDlg, 200, 50, 1490, 70, "自定义角色");
-    // 【分享码入口】（用户 2026-12-20）：底部按钮行已排满，入口放在顶部分类行右侧，
-    //   点开后是独立的二级面板（导出 / 导入都在那一层完成）。
-    g_shareOpenBtn = BOTC_NewButton(g_cDlg, 200, 50, 1710, 70, "分享码");
-    // 【夜序预览入口】（用户 2026-12-20）：放在顶部分类行最右，点开独立二级面板。
-    g_cPvOpenBtn = BOTC_NewButton(g_cDlg, 200, 50, 1930, 70, "夜序预览");
+    // 【三个入口移到页面底部新增一行】（用户 2026-12-21）：16:10（1920 宽）下原来排在顶部
+    //   分类行右侧的 1490..1690 / 1710..1910 / 1930..2130，第三颗【夜序预览】整颗落在可视区外
+    //   （右溢 210），说书人点不到。现统一放到 y=1120 这一行（槽位两行在 1000 / 1060，
+    //   底边 1104，与已手调的网格和底部两行都不重叠），三颗 200×44、x=25 / 245 / 465，
+    //   最右边缘 665，16:10 与 16:9 都在 1920×1200 可视区内。
+    //   点击仍按控件句柄在 BOTC_CustomClick 里分发，移动位置不用改命中区域。
+    g_cMgrOpenBtn = BOTC_NewButton(g_cDlg, 200, 44, 25, 1120, "自定义角色");
+    g_shareOpenBtn = BOTC_NewButton(g_cDlg, 200, 44, 245, 1120, "分享码");
+    g_cPvOpenBtn = BOTC_NewButton(g_cDlg, 200, 44, 465, 1120, "夜序预览");
     // 左盘块：标题 + 4 x 4 角色格（每页 16 个）
     g_cInfoLbl = BOTC_NewLabelC(g_cDlg, 500, 30, 30, 140, StringToText("左：点图标 = 选中 / 取消"));
     libNtve_gf_SetDialogItemStyle(g_cInfoLbl, "ModLeftSize16", PlayerGroupAll());
@@ -107713,16 +107723,25 @@ void BOTC_BuildCustom () {
     g_cPageLbl = BOTC_NewLabelC(g_cDlg, 380, 26, 240, 1006, StringToText(""));
     libNtve_gf_SetDialogItemStyle(g_cPageLbl, "ModLeftSize16", PlayerGroupAll());
     // 右盘块：像身份网格那样「阵营标题 + 图标（名字在图下面）」，位置在渲染时按分组动态排
-    g_cSelTitle = BOTC_NewLabelC(g_cDlg, 1120, 30, 1140, 108, StringToText(""));
+    // 【16:10 收边】（用户 2026-12-21）：标题原来 1120 宽（1140..2260），1920 下右溢 340、长文案被裁；
+    //   现在拆成两行、宽度收到 740（1140..1880）：第一行「自定义板 N「名字」　已选 X / 40」，
+    //   第二行各阵营计数。第一行 740 内可容纳约 30 字剧本名，第二行约 550，都不会被截。
+    g_cSelTitle = BOTC_NewLabelC(g_cDlg, 740, 22, 1140, 102, StringToText(""));
     libNtve_gf_SetDialogItemStyle(g_cSelTitle, "ModLeftSize16", PlayerGroupAll());
+    g_cSelTitle2 = BOTC_NewLabelC(g_cDlg, 740, 22, 1140, 124, StringToText(""));
+    libNtve_gf_SetDialogItemStyle(g_cSelTitle2, "ModLeftSize16", PlayerGroupAll());
     for (i = 0; i < 6; i += 1) {
-        g_cGrpLbl[i] = BOTC_NewLabel(g_cDlg, 800, 30, 1140, BOTC_CustomGrpY(i), StringToText(""));
+        // 【16:10 收边】（用户 2026-12-21）：分组标题原来 800 宽（1140..1940），收到 740（1140..1880）。
+        g_cGrpLbl[i] = BOTC_NewLabel(g_cDlg, 740, 30, 1140, BOTC_CustomGrpY(i), StringToText(""));
         libNtve_gf_SetDialogItemStyle(g_cGrpLbl[i], "ModLeftSize20", PlayerGroupAll());
         libNtve_gf_SetDialogItemAcceptMouse(g_cGrpLbl[i], false, PlayerGroupAll());
         DialogControlSetVisible(g_cGrpLbl[i], PlayerGroupAll(), true);
     }
+    // 【已选列按 16:10 收列距】（用户 2026-12-21）：原来列距 120、一行 8 格排到 1138+7×120+62=2040，
+    //   1920 下第 8 列整列看不见也点不到；列距收到 96、名字标签 96 宽仍居中在图标正下方，
+    //   第 8 格图标右边缘 1901、名字标签右边缘 1918，都在 1920 内。
     for (i = 0; i < 42; i += 1) {
-        x = 1138 + (BOTC_CustomSlotCol(i) * 120);
+        x = 1138 + (BOTC_CustomSlotCol(i) * 96);
         y = BOTC_CustomSlotRow(i);
         g_cSelIcon[i] = BOTC_NewButton(g_cDlg, 62, 62, x + 29, y, "");
         libNtve_gf_CreateDialogItemImage(g_cDlg, 62, 62, c_anchorCenter, 0, 0, StringToText(""), null, c_triggerImageTypeNormal, true, Color(100, 100, 100), c_triggerBlendModeNormal);
@@ -107731,7 +107750,7 @@ void BOTC_BuildCustom () {
         DialogControlSetPosition(g_cSelIconImg[i], PlayerGroupAll(), c_anchorTopLeft, x + 18, y - 8);   // 【图标偏移】（用户 2026-10-04 定稿：X=18 / Y=-8）
         libNtve_gf_SetDialogItemAcceptMouse(g_cSelIconImg[i], false, PlayerGroupAll());
         libNtve_gf_SetDialogItemImage(g_cSelIconImg[i], "botc_blank.dds", PlayerGroupAll());
-        g_cSelName[i] = BOTC_NewLabelC(g_cDlg, 116, 20, x + 2, y + 66, StringToText(""));
+        g_cSelName[i] = BOTC_NewLabelC(g_cDlg, 96, 20, x + 12, y + 66, StringToText(""));
         DialogControlSetVisible(g_cSelIcon[i], PlayerGroupAll(), false);
         DialogControlSetVisible(g_cSelIconImg[i], PlayerGroupAll(), false);
     }
