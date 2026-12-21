@@ -1622,6 +1622,11 @@ bool[14]    g_bansheeFromBorrow; // 借到报丧女妖（131）被恶魔杀的�
 //   若这份「获得陌客」的能力当时生效（本人未中毒/醉酒/酒鬼/提线木偶），则死后保留陌客伪装；
 //   若死亡瞬间能力已失效，则不保留。cleanup 清借用记录之前打这个快照，供伪装判定认账。
 bool[14]    g_recluseKeptFromBorrow; // [SEAT] 按格随人走（按格随人走，换座位时必须对调）
+// 【哲学家借到异端分子（101）· 死后能力保留】（用户 2026-12-22）：异端分子是「即使你已死亡」的
+//   被动能力，哲学家复制它之后死亡，这份能力不能跟着借用记录一起被收回。
+//   死亡瞬间能力仍生效（未中毒 / 未醉酒 / 无 224）才打这个快照，供 BOTC_HereticCount 认账；
+//   复活 / 换身份 / 新局都会清掉，换座位时对调。
+bool[14]    g_hereticKeptFromBorrow; // [SEAT] 按格随人走（按格随人走，换座位时必须对调）
 // 【声称】（白天发动；目前只有猎手）：所有人都能声称自己是猎手，只有真猎手才可能杀人
 int         g_declareBtn;     // 魔典上的【声称】按钮（所有人可见，晚上隐藏）
 int         g_winAdminBtn;    // 说书人魔典上的【胜负】入口
@@ -4874,6 +4879,7 @@ void   BOTC_ShowWin (int side, string why1, string why2);
 void   BOTC_WinAdminRender ();
 bool   BOTC_WinAdminClick (int p, int c);
 bool   BOTC_HereticOn ();        // 【异端分子(101)】：场上有没有生效的异端分子（死后仍生效 / 中毒酒鬼失效）
+bool   BOTC_PhiloKeepsHereticOnDeath (int q);  // 【哲学家 × 异端分子】死亡瞬间是否保留借来的 101 能力
 void   BOTC_BuildWin ();
 void   BOTC_BuildWinCongrats ();
 void   BOTC_BuildRate ();          // 【说书人评分】结算面板下方的打分行
@@ -24091,6 +24097,7 @@ void BOTC_ResetGameVars () {
         g_bansheeSecondNom[i] = false;
         g_bansheeFromBorrow[i] = false;
         g_recluseKeptFromBorrow[i] = false;
+        g_hereticKeptFromBorrow[i] = false;
         g_deadKind[i] = 0;
         g_deadByDemon[i] = 0;
         g_deadType[i] = -1;
@@ -47500,6 +47507,8 @@ void BOTC_SourceGoneCleanup (int q, bool dying) {
     //   放在这里而不是 BOTC_TokGoneWithSource：那一层不分 dying，会把死亡那一路也一起收掉。
     //   按能力层 + 真值行判断，覆盖说书人赋予、哲学家 / 食人族借用以及酒鬼 / 提线木偶假扮。
     if (!dying) {
+        // 【哲学家借到异端分子（101）· 离场 / 换身份】：之前靠死亡快照保留的那份能力随之结束。
+        g_hereticKeptFromBorrow[q] = false;
         if (r == 61 || BOTC_HasAbility(q, 61) || g_mark[(g_teller * 14) + q] - 1 == 61) {
             for (i = 2; i <= 13; i += 1) {
                 if (g_tokOn[(((g_teller * 14) + i) * 256) + 82]) {
@@ -47581,6 +47590,13 @@ void BOTC_SourceGoneCleanup (int q, bool dying) {
         g_bansheeFromBorrow[q] = true;
     }
     if (g_tokOn[(((g_teller * 14) + q) * 256) + 70]) {
+        // 【哲学家借到异端分子（101）· 死后能力保留】（用户 2026-12-22）：异端分子是
+        //   「即使你已死亡」的被动能力，死亡不能把这份借来的能力一起收掉。
+        //   只有死亡瞬间能力仍然生效才保留（中毒 / 醉酒 / 224 照旧不保留），
+        //   记成快照供 BOTC_HereticCount 计入「生效的异端分子份数」。
+        if (dying && BOTC_PhiloKeepsHereticOnDeath(q)) {
+            g_hereticKeptFromBorrow[q] = true;
+        }
         g_philoRoleBy[q] = 0;
         g_tokOn[(((g_teller * 14) + q) * 256) + 70] = false;
         // 【死亡 → 真值行还原成哲学家】（用户 2026-11-11）：用过能力后真值行写的是借来的角色，
@@ -49211,6 +49227,9 @@ void BOTC_ClearDeath (int q) {
     // 【陌客死后保留 · 复活清】（钟楼 wiki《获得能力》）：复活 = 重新进场，
     //   之前那份「死后保留的陌客伪装」失效，下一次死亡时重新按当时是否生效判定。
     g_recluseKeptFromBorrow[q] = false;
+    // 【哲学家借到异端分子 · 复活清】：复活 = 重新进场，保留的那份死亡能力随之结束；
+    //   下一次死亡时重新按当时是否生效判定。
+    g_hereticKeptFromBorrow[q] = false;
     // 【复活不恢复死人票】（用户 2026-11-18）：死人票一局只能用一次，复活只收掉「投票标记」，
     //   g_deadVoteUsed 保持原值；下次再死时颜色仍按是否用过判定（用过就是黑叉）。
     BOTC_DeadVoteMarkClear(q);
@@ -87879,6 +87898,25 @@ void BOTC_CheckMayorWin () {
     }
 }
 
+// 【哲学家借到异端分子（101）后死亡 · 能力保留】（用户 2026-12-22）
+//   钟楼百科《异端分子》：「如果哲学家选择异端分子，随后死亡，哲学家仍然保留这个能力，
+//   因为那是『死后能力保留』的能力。然而，原始异端分子也会在哲学家死亡时恢复清醒，
+//   这意味着游戏中有两个正常生效的异端分子能力。」
+//   BOTC_SourceGoneCleanup() 在清 token 70 / g_philoRoleBy 之前调用本函数，
+//   此时借用记录还在，BOTC_AbilityWorks 读到的就是「死亡瞬间这份能力生不生效」。
+bool BOTC_PhiloKeepsHereticOnDeath (int q) {
+    if (q < 2 || q > 13) {
+        return false;
+    }
+    if (!g_tokOn[(((g_teller * 14) + q) * 256) + 70]) {
+        return false;
+    }
+    if (g_philoRoleBy[q] != 102) {
+        return false;
+    }
+    return BOTC_AbilityWorks(q, 101);
+}
+
 // 胜负横幅：只弹自定义画面（不动游戏自带结束按钮），说书人点【继续】收掉，然后可以开下一把
 //   以后想换成图片：把 g_winBg 的贴图按 g_winSide 设成 botc_win_good.dds / botc_win_evil.dds 即可
 // 【异端分子(101)】（用户 2026-10-04 / 2026-11-03）：数场上**生效的**异端分子能力份数。
@@ -87887,6 +87925,8 @@ void BOTC_CheckMayorWin () {
 //   里面**没有任何**「死了就算失能」的判断 —— 所以这里直接用它就是对的口径。
 //   ⚠ 以后别往这里加 BOTC_SeatDead：那会把「死后仍然生效」这条弄没（用户明确要求保留）。
 //   （用 BOTC_AbilityWorks 判，所以「哲学家借到异端分子 / 食人族吃掉异端分子 / 炼金术士借到」也算。）
+//   【哲学家借到异端分子后死亡】（用户 2026-12-22）：借用记录在死亡清理里会被收掉，
+//   死亡瞬间能力仍生效的那一份靠 g_hereticKeptFromBorrow 快照继续计入，不能被漏掉。
 //   多份能力要按次数反复对调（2 份 = 对调 2 次 → 抵消），见 BOTC_ShowWin。
 int BOTC_HereticCount () {
     int i;
@@ -87897,6 +87937,11 @@ int BOTC_HereticCount () {
             continue;
         }
         if (BOTC_AbilityWorks(i, 101)) {
+            n = n + 1;
+            continue;
+        }
+        // 哲学家复制异端分子后死亡：借用记录已收，靠死亡快照保留这一份。
+        if (g_hereticKeptFromBorrow[i]) {
             n = n + 1;
         }
     }
@@ -92374,6 +92419,7 @@ void BOTC_SeatSwap (int x, int y) {
     bb = g_bansheeSecondNom[x]; g_bansheeSecondNom[x] = g_bansheeSecondNom[y]; g_bansheeSecondNom[y] = bb;
     bb = g_bansheeFromBorrow[x]; g_bansheeFromBorrow[x] = g_bansheeFromBorrow[y]; g_bansheeFromBorrow[y] = bb;
     bb = g_recluseKeptFromBorrow[x]; g_recluseKeptFromBorrow[x] = g_recluseKeptFromBorrow[y]; g_recluseKeptFromBorrow[y] = bb;
+    bb = g_hereticKeptFromBorrow[x]; g_hereticKeptFromBorrow[x] = g_hereticKeptFromBorrow[y]; g_hereticKeptFromBorrow[y] = bb;
     t = g_bnestRoleBy[x]; g_bnestRoleBy[x] = g_bnestRoleBy[y]; g_bnestRoleBy[y] = t;
     bb = g_bnestChosenBy[x]; g_bnestChosenBy[x] = g_bnestChosenBy[y]; g_bnestChosenBy[y] = bb;
     t = g_bnestFirstNight[x]; g_bnestFirstNight[x] = g_bnestFirstNight[y]; g_bnestFirstNight[y] = t;
@@ -92551,6 +92597,9 @@ void BOTC_TellerHandover (int p, int seat) {
     b = g_recluseKeptFromBorrow[posOld];
     g_recluseKeptFromBorrow[posOld] = g_recluseKeptFromBorrow[seat];
     g_recluseKeptFromBorrow[seat] = b;
+    b = g_hereticKeptFromBorrow[posOld];
+    g_hereticKeptFromBorrow[posOld] = g_hereticKeptFromBorrow[seat];
+    g_hereticKeptFromBorrow[seat] = b;
     t = g_bnestRoleBy[posOld];
     g_bnestRoleBy[posOld] = g_bnestRoleBy[seat];
     g_bnestRoleBy[seat] = t;

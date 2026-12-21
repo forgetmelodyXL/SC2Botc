@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-22
+
+### Bug 修复
+- 【哲学家 × 异端分子（101）· 死亡后能力保留】玩家反馈哲学家复制异端分子后死亡，胜负反转失效。根因：`BOTC_SourceGoneCleanup()` 在哲学家死亡那一支无条件清掉 token 70 与 `g_philoRoleBy`（并把真值行还原成 56），而 `BOTC_HereticCount()` 只认 `BOTC_AbilityWorks(i, 101)`，借用记录一收这份能力就从胜负结算里消失；异端分子本体因为是「即使你已死亡」的被动（`BOTC_AbilityWorks` 不看死亡）不受影响。现在死亡清理在清借用记录**之前**调用新增的 `BOTC_PhiloKeepsHereticOnDeath(q)`：只有 `token 70` + `g_philoRoleBy == 102` + 死亡瞬间 `BOTC_AbilityWorks(q, 101)` 为真（未中毒 / 未醉酒 / 无 224）才写 `g_hereticKeptFromBorrow[q]` 快照，`BOTC_HereticCount()` 把快照继续计入份数，奇数份照旧经 `BOTC_ShowWin()` 唯一出口对调胜负；原始异端分子在同一段清理里撤掉 90 恢复清醒，两份按次数互相抵消。复制其它角色的死亡语义不变（不进快照）。快照在复活 `BOTC_ClearDeath()`、换身份 / 离场（`!dying` 分支）与 `BOTC_ResetGameVars()` 清掉，换座由 `BOTC_SeatSwap()` / `BOTC_TellerHandover()` 对调。新增 `tools/tests/test_philo_heretic_death.py`（23 条：死亡仍反转 / 奇数偶数份、哲学家存活时走原能力层、真身异端分子死亡不变、其它借用角色不进快照、中毒醉酒不保留、清理顺序与复活 / 换身份 / 新局 / 换座接线），同步 `roles/role_056_philosopher.json`、`roles/role_101_heretic.json`、`docs/agents/game-flow.md` 与 `docs/agents/regression.md`。本轮未 build、未实机。
+
 ## 2026-12-21
 
 ### 新功能
