@@ -31,7 +31,7 @@
 ### 1.1 哲学家被浪费的假能力
 
 - 记录：`g_philoLostRole[座位]`（所选角色 + 1）、`g_philoLostNight[座位]`（选择发生在第几夜）。不写 `token 70`、不写 `g_philoRoleBy`、不改魔典身份，所以 `BOTC_HasAbility()` 永远读不到这份能力——**不会追溯补发真实能力**。
-- 唤醒：`BOTC_NightOrderOf()` 与 `BOTC_WakeApply()` 都按 `BOTC_SeatImpaired()` **现算**。状态异常期间一直按假角色的夜序唤醒，面板照开、选择照记，`BOTC_SkillWorks()` 与 `BOTC_SkillConfirmCore()` 统一判“不生效”；解除后立即停止唤醒；之后再中毒 / 醉酒又会重新按假角色行动。
+- 唤醒：`BOTC_NightOrderOf()` 与 `BOTC_WakeApply()` 都按 `BOTC_SeatImpaired()` **现算**，但唤醒按所选角色的行动节奏收口（2026-12-22 修重复唤醒）：`g_roleAct == 5` 的「首个夜晚一次」类（小精灵 91 / 洗衣妇 0 / 贵族 76 / 钟表匠 47 / 祖母 22 等，含爪牙主动锚点上的寡妇 75 / 提线木偶 93）**只在选择当夜**唤醒一次，面板照开、选择照记，`BOTC_SkillWorks()` 与 `BOTC_SkillConfirmCore()` 统一判“不生效”；次夜起返回 0，不再唤醒、不再发信息，与 `BOTC_GrantNightOrder()` / 变脸师 / 科学怪人借用路径的 `act == 5` 闸门同口径。`g_roleAct == 1` 的每夜行动类（共情者 4 / 占卜师 5 等）在状态异常期间仍按自己的其他夜位次唤醒，效果照旧不生效。解除后立即停止唤醒。
 - 旧实现用 `g_philoLostSpent` 表示“解除过一次就永久失效”，已于 2026-12-17 删除，不要再加回任何一次性记账。
 - 身份变化仍由 `BOTC_SetSeatRole()` 清空 `g_philoLostRole` / `g_philoLostNight` / `g_philoFakeAct`。
 
