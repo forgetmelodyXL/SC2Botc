@@ -69,6 +69,23 @@ ROLE_TEAM[400] = 0
 HIDDEN = {143, 144, 145, 146}
 UNKNOWN = 200                           # 未分配 ID：g_roleName 为空
 
+# 用户 2026-12-22 提供的实机导出码：28 个内置角色，角色 ID 与阵营按脚本角色表核对，
+# 校验和是 2026-12-20 首版（StringFind 1 基下标未减 1）算出来的旧格式。
+REAL_CODE = "B7A2X22232425262728292A2F2G2J2K2M2N2P2Q2R2S2T3E3G6F6H7E7N7T7V8W"
+REAL_CODE_ROLES = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8,
+    13, 14, 16, 17, 18, 19, 20, 21,
+    22, 23, 24, 43, 45,
+    137, 139, 167, 174, 179, 181,
+]
+REAL_CODE_TEAMS = {
+    0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0,
+    13: 1, 14: 1, 16: 1, 22: 0, 23: 0, 24: 0,
+    17: 2, 18: 2, 19: 2, 20: 2,
+    21: 3, 43: 3, 45: 3,
+    137: 1, 139: 2, 167: 3, 174: 1, 179: 0, 181: 3,
+}
+
 
 def _const(name: str) -> int:
     match = re.search(rf"const\s+int\s+{name}\s*=\s*(-?\d+)\s*;", SOURCE)
@@ -142,7 +159,9 @@ def _string_sub(s: str, start: int, end: int) -> str:
 
 
 def _string_find(s: str, needle: str, _case: int) -> int:
-    return s.find(needle)
+    """按本图运行时语义：首字符下标为 1，找不到返回 -1（用户 2026-12-22 实机确认）。"""
+    index = s.find(needle)
+    return -1 if index < 0 else index + 1
 
 
 def _string_compare(a: str, b: str, _case: int) -> int:
@@ -164,10 +183,11 @@ class ShareCodeBase(unittest.TestCase):
         cls.check_ast = compile_body("BOTC_ShareCheck")
         cls.build_ast = compile_body("BOTC_ShareBuild")
         cls.export_ast = compile_body("BOTC_ShareExportCheck")
+        cls.legend_ast = compile_body("BOTC_ShareLegendCount")
         cls.char_ast = compile_body("BOTC_ShareCharIndex")
 
     # ── 作用域 / 桩 ────────────────────────────────────────────────
-    def scope(self, selected=(), visible=None, named=None) -> dict:
+    def scope(self, selected=(), visible=None, named=None, teams=None) -> dict:
         scope = dict(CONSTANTS)
         scope["g_shareParsed"] = Array(int(CONSTANTS["c_shareMax"]), "g_shareParsed")
         scope["g_shareParsedN"] = 0
@@ -175,9 +195,11 @@ class ShareCodeBase(unittest.TestCase):
         for role in selected:
             scope["g_csel"].set(role, True)
         hidden = HIDDEN if visible is None else visible
-        names = {r for r in ROLE_TEAM} if named is None else named
+        table = ROLE_TEAM if teams is None else teams
+        names = set(table) if named is None else named
         scope["_visible"] = hidden
         scope["_names"] = names
+        scope["_teams"] = table
         return scope
 
     def funcs(self, scope: dict) -> dict:
@@ -190,7 +212,7 @@ class ShareCodeBase(unittest.TestCase):
             return run_ast(char_ast, local, funcs)
 
         def team(role):
-            return ROLE_TEAM.get(role, -1)
+            return scope["_teams"].get(role, -1)
 
         def visible(role):
             return role not in scope["_visible"]
@@ -221,6 +243,9 @@ class ShareCodeBase(unittest.TestCase):
 
     def export_check(self, scope: dict) -> int:
         return int(run_ast(self.export_ast, scope, self.funcs(scope)) or 0)
+
+    def legend_count(self, scope: dict) -> int:
+        return int(run_ast(self.legend_ast, scope, self.funcs(scope)) or 0)
 
     def make_code(self, selected) -> str:
         scope = self.scope(selected)
@@ -273,6 +298,23 @@ class ValidCodeTest(ShareCodeBase):
     def test_export_check_accepts_builtin_script(self) -> None:
         scope = self.scope([0, 1, 26])
         self.assertEqual(self.export_check(scope), CONSTANTS["c_shareOk"])
+
+    def test_char_index_is_zero_based(self) -> None:
+        funcs = self.funcs(self.scope())
+        self.assertEqual(funcs["BOTC_ShareCharIndex"]("B"), 9)
+        self.assertEqual(funcs["BOTC_ShareCharIndex"]("2"), 0)
+        self.assertEqual(funcs["BOTC_ShareCharIndex"]("Z"), 30)
+        self.assertEqual(funcs["BOTC_ShareCharIndex"]("0"), -1)
+        self.assertEqual(funcs["BOTC_ShareCharIndex"]("AB"), -1)
+
+    def test_first_release_code_imports(self) -> None:
+        """实机导出的旧码：首版校验和 + 本图 1 基 StringFind 下标的修复回归。"""
+        scope = self.scope(teams=REAL_CODE_TEAMS)
+        self.assertEqual(self.decode(scope, REAL_CODE), CONSTANTS["c_shareOk"])
+        self.assertEqual(scope["g_shareParsedN"], len(REAL_CODE_ROLES))
+        parsed = [scope["g_shareParsed"].get(i) for i in range(len(REAL_CODE_ROLES))]
+        self.assertEqual(parsed, REAL_CODE_ROLES)
+        self.assertEqual(self.check(scope), CONSTANTS["c_shareOk"])
 
 
 class InvalidCodeTest(ShareCodeBase):
@@ -378,16 +420,26 @@ class InvalidCodeTest(ShareCodeBase):
         self.assertEqual(self.check(scope), CONSTANTS["c_shareErrCap"])
 
 
-class ExportRejectTest(ShareCodeBase):
+class ExportRuleTest(ShareCodeBase):
     def test_export_rejects_custom_role(self) -> None:
         scope = self.scope([0, 1, 26, 301])
         self.assertEqual(self.export_check(scope), CONSTANTS["c_shareErrCustom"])
 
-    def test_export_rejects_legend_and_fable(self) -> None:
-        for role in (173, 176):
-            with self.subTest(role=role):
-                scope = self.scope([0, 1, 26, role])
-                self.assertEqual(self.export_check(scope), CONSTANTS["c_shareErrLegend"])
+    def test_export_ignores_legend_and_fable(self) -> None:
+        """传奇 / 奇遇不再阻断导出：只生成其余角色的码。"""
+        scope = self.scope([0, 1, 26, 173, 175, 176])
+        self.assertEqual(self.export_check(scope), CONSTANTS["c_shareOk"])
+        self.assertEqual(self.legend_count(scope), 3)
+        code = self.build(scope)
+        target = self.scope()
+        self.assertEqual(self.decode(target, code), CONSTANTS["c_shareOk"])
+        self.assertEqual(target["g_shareParsedN"], 3)
+        parsed = [target["g_shareParsed"].get(i) for i in range(3)]
+        self.assertEqual(parsed, [0, 1, 26])
+
+    def test_export_legend_only_is_too_few(self) -> None:
+        scope = self.scope([173, 175, 176])
+        self.assertEqual(self.export_check(scope), CONSTANTS["c_shareErrFew"])
 
     def test_export_rejects_missing_demon(self) -> None:
         scope = self.scope([0, 1, 20])

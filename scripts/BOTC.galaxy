@@ -112668,11 +112668,21 @@ bool BOTC_ShareRoleNameOk (int r) {
     return g_roleName[r] != "";
 }
 
+// 【下标基准修复】（用户 2026-12-22）：本图运行时 StringFind 返回的是 1 基下标
+//   （首字符 = 1，找不到 = -1），而分享码的全程计算用的是 0 基下标。
+//   原实现直接把 StringFind 的返回值当 0 基用，导致 'B' 读成 10、'7' 读成 6，
+//   前缀判定必然失败并误报「必须以 B7 开头」；数量、校验和、角色 ID 也一并偏移。
+//   这里统一减 1，对外只暴露 0 基下标。
 int BOTC_ShareCharIndex (string ch) {
+    int pos;
     if (StringLength(ch) != 1) {
         return -1;
     }
-    return StringFind(c_shareChars, ch, true);
+    pos = StringFind(c_shareChars, ch, true);
+    if (pos < 0) {
+        return -1;
+    }
+    return pos - 1;
 }
 
 // 解析分享码（纯编解码 + 结构校验），通过时把角色 ID 写进 g_shareParsed。
@@ -112723,16 +112733,24 @@ int BOTC_ShareDecode (string s) {
         return c_shareErrLen;
     }
     // ④ 校验和（第 3 位到倒数第 3 位参与计算，初值 17，模 961）
+    //    【旧码兼容】（用户 2026-12-22）：2026-12-20 首版导出把 StringFind 的 1 基下标
+    //    直接当 0 基用，校验和实际按 +1 计算；这里两种都接受，首版导出的码仍能导入。
     c = 17;
     for (i = 3; i <= len - 2; i += 1) {
         idx = BOTC_ShareCharIndex(StringSub(s, i, i));
         c = ((c * 31) + idx) % 961;
     }
-    if (BOTC_ShareCharIndex(StringSub(s, len - 1, len - 1)) != (c / 31)) {
-        return c_shareErrSum;
-    }
-    if (BOTC_ShareCharIndex(StringSub(s, len, len)) != (c % 31)) {
-        return c_shareErrSum;
+    if (BOTC_ShareCharIndex(StringSub(s, len - 1, len - 1)) != (c / 31) ||
+        BOTC_ShareCharIndex(StringSub(s, len, len)) != (c % 31)) {
+        c = 17;
+        for (i = 3; i <= len - 2; i += 1) {
+            idx = BOTC_ShareCharIndex(StringSub(s, i, i));
+            c = ((c * 31) + idx + 1) % 961;
+        }
+        if (BOTC_ShareCharIndex(StringSub(s, len - 1, len - 1)) != (c / 31) ||
+            BOTC_ShareCharIndex(StringSub(s, len, len)) != (c % 31)) {
+            return c_shareErrSum;
+        }
     }
     // ⑤ 角色 ID 列表（> 300 = 自定义 / DLC，分享码不收）
     for (i = 0; i < cnt; i += 1) {
@@ -112826,12 +112844,9 @@ int BOTC_ShareExportCheck () {
         if (!g_csel[r]) {
             continue;
         }
+        // 【传奇 / 奇遇不再阻断导出】（用户 2026-12-22）：跳过 team 4 / team 5，
+        //   其余角色照常生成分享码；导入端仍然拒收这类 ID，行为不变。
         if (BOTC_RoleTeam(r) == 4 || BOTC_RoleTeam(r) == 5) {
-            return c_shareErrLegend;
-        }
-    }
-    for (r = 0; r <= c_roleBuiltinMax; r += 1) {
-        if (!g_csel[r]) {
             continue;
         }
         if (!BOTC_CustomRoleVisible(r)) {
@@ -112855,6 +112870,22 @@ int BOTC_ShareExportCheck () {
         return c_shareErrDemon;
     }
     return c_shareOk;
+}
+
+// 本次导出会被忽略的传奇 / 奇遇角色数量（只用于界面提示）
+int BOTC_ShareLegendCount () {
+    int r;
+    int n;
+    n = 0;
+    for (r = 0; r <= c_roleBuiltinMax; r += 1) {
+        if (!g_csel[r]) {
+            continue;
+        }
+        if (BOTC_RoleTeam(r) == 4 || BOTC_RoleTeam(r) == 5) {
+            n = n + 1;
+        }
+    }
+    return n;
 }
 
 // 把当前槽位拼成分享码（调用前必须先通过 BOTC_ShareExportCheck）。
@@ -113019,6 +113050,7 @@ void BOTC_ShareInfoRender () {
 
 void BOTC_ShareExport () {
     int rc;
+    int skipped;
     string code;
     if (g_customSlot < 1 || g_customSlot > 12) {
         BOTC_ShareStatus("先在底部选择槽位 1..12，再生成分享码。", false);
@@ -113031,15 +113063,17 @@ void BOTC_ShareExport () {
             BOTC_ShareStatus("该剧本带有自定义角色，无法分享；请删掉自定义角色后再生成。", false);
             return;
         }
-        if (rc == c_shareErrLegend) {
-            BOTC_ShareStatus("该剧本包含传奇 / 奇遇角色，无法分享；本图分享码只支持镇民 / 外来者 / 爪牙 / 恶魔。", false);
-            return;
-        }
         BOTC_ShareStatus(BOTC_ShareErrText(rc), false);
         return;
     }
+    skipped = BOTC_ShareLegendCount();
     code = BOTC_ShareBuild();
     libNtve_gf_SetDialogItemEditorValue(g_shareCodeEdit, code, PlayerGroupAll());
+    if (skipped > 0) {
+        BOTC_ShareStatus("已生成 " + IntToString(StringLength(code)) + " 个字符，传奇 / 奇遇角色已自动忽略 "
+            + IntToString(skipped) + " 个：点上面那行 → Ctrl+A → Ctrl+C 复制。", true);
+        return;
+    }
     BOTC_ShareStatus("已生成 " + IntToString(StringLength(code)) + " 个字符：点上面那行 → Ctrl+A → Ctrl+C 复制。", true);
 }
 
@@ -113131,7 +113165,7 @@ void BOTC_ShareOpen () {
     libNtve_gf_SetDialogItemEditorValue(g_shareCodeEdit, "", PlayerGroupAll());
     libNtve_gf_SetDialogItemEditorValue(g_sharePasteEdit, "", PlayerGroupAll());
     BOTC_ShareInfoRender();
-    BOTC_ShareStatus("只支持仅使用内置角色的剧本（不含传奇 / 奇遇 / 自定义角色）；剧本名不进码。", true);
+    BOTC_ShareStatus("只支持仅使用内置角色的剧本：传奇 / 奇遇角色会被自动忽略，自定义角色仍无法分享；剧本名不进码。", true);
     DialogSetVisible(g_cDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_shareDlg, PlayerGroupAll(), true);
 }
