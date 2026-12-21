@@ -231,6 +231,13 @@
 
 ## 夜间、唤醒与状态清理
 
+- 中毒 / 醉酒哲学家的假能力（2026-12-22）：`BOTC_NightOrderOf()` 的 `g_philoLostRole` 分支里，
+  `g_roleAct == 5` 的「首个夜晚一次」类只在**选择当夜**唤醒一次（第 2 夜及以后选中的走信息位锚点 94、
+  寡妇 75 / 提线木偶 93 走爪牙主动锚点 30），次夜与第三夜必须返回 0，不得每晚弹【小精灵】这类面板
+  或重复发「你得知一个在场的镇民角色」；`g_roleAct == 1` 的每夜行动类（共情者 4 / 占卜师 5）仍按
+  自己的其他夜位次唤醒，效果照旧不生效。真复活（`g_seatFirstNight > 1`）、真正的游戏首夜，以及
+  变脸师 / 科学怪人 / 【赋予能力】的 `act == 5` 闸门行为不变。覆盖见
+  `tools/tests/test_philo_fake_ability_once.py`。
 - 理发师交换来源 `g_barberFrom` 只在理发师夜序之后补记；`BOTC_BarberOpen()` 在 `g_barberWait` 仍为真时不得直接返回，`BOTC_SkillBtnRender()` 不得关闭理发师正在用的面板。
 - 开局前阵营 token：正式开局前的「善良(14) / 邪恶(15)」只允许由说书人放置，`BOTC_TokToggleAt()` 与
   `BOTC_PickApplyAlign()` 都只能写 `g_alignFlipPend[物理玩家]` 记账，绝不能给目标玩家发私聊；
