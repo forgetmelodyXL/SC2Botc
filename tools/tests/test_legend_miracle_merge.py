@@ -391,13 +391,20 @@ class UnderlyingLogicUntouchedTest(unittest.TestCase):
         self.assertIn("if (g_roleTeam[r] == 5 && g_miracleN >= 4) { continue; }", body)
         self.assertIn("if (g_roleTeam[r] != 4 && g_roleTeam[r] != 5) { continue; }", body)
 
-    def test_share_code_still_rejects_legend_and_miracle(self) -> None:
-        for name in ("BOTC_ShareCheck", "BOTC_ShareExportCheck"):
-            with self.subTest(function=name):
-                body = function_body(name)
-                self.assertIn("c_shareErrLegend", body)
-                self.assertIn("== 4 ||", body)
-                self.assertIn("== 5", body)
+    def test_share_code_import_still_rejects_legend_and_miracle(self) -> None:
+        # 导入端不变：码里出现传奇 / 奇遇仍然拒收（用户 2026-12-22 只改了导出）。
+        body = function_body("BOTC_ShareCheck")
+        self.assertIn("c_shareErrLegend", body)
+        self.assertIn("== 4 ||", body)
+        self.assertIn("== 5", body)
+
+    def test_share_code_export_skips_legend_and_miracle(self) -> None:
+        # 用户 2026-12-22：导出改为自动忽略传奇 / 奇遇、其余角色照常生成，不再整份拒绝。
+        body = function_body("BOTC_ShareExportCheck")
+        self.assertNotIn("c_shareErrLegend", body)
+        self.assertIn("== 4 ||", body)
+        self.assertIn("== 5", body)
+        self.assertIn("continue;", body)
 
     def test_minister_and_genie_builtin_teams_unchanged(self) -> None:
         # 内置 113 暴风捕手（奇遇 team 5）/ 130 私货商人（奇遇）/ 176 灯神（传奇）的阵营数据不动。
