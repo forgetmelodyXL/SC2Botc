@@ -2,6 +2,16 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-22
+
+### Bug 修复
+- 【夜序预览 · 只能上移无法下移】`BOTC_CInsMove()` 与内置整组交换位置时只换了 `g_ordMoveRole`、没换 `g_ordMoveBase`：自定义角色向上跨过整组后，那组内置角色会带走自定义角色的旧位次，紧接着再下移时重算出来的键和上移前一样，看起来就是「下移没反应」。现在角色与整组的位次一起交换，上移一次跨过整组后可以正常下移回来。到最前 / 最后、或该角色还没放进这一栏时改为私聊提示说书人（「已经在最前面 / 最后面」/「还没放进这一栏」），不再静默。
+- 【夜序预览 · 「其他夜晚」滚动条拖不动】原先靠 `BOTC_DlgDragDown_Func` 里的屏幕坐标命中（`BOTC_CPvPanelLeft/Top` 四个 UI 宽度候选 + ±2 像素）判断点在哪个滚动条上，右栏的判定不可靠。现在轨道区域拆成三枚透明点击区——滑块（`g_cPvThumbBtn`）、上方空白（`g_cPvPageUp`）、下方空白（`g_cPvPageDn`），由新增的 `BOTC_NewClickZone()` 创建（null 图片 + 吃鼠标），`BOTC_CPvRenderSide()` 每次跟着滑块重排，点击直接走对话框点击事件进 `BOTC_CPvClick()`；两栏走完全相同的路径。点滑块 = 开始拖动，移动鼠标滚动（`BOTC_CPvScrollDrag()` 只认「第一次鼠标移动定锚点 + 鼠标 Y 位移」，用 `BOTC_CPvThumbTop` / `BOTC_CPvShiftAt` 折算），松开或再按一下结束（`BOTC_DlgDragDown_Func` / `BOTC_DlgDragUp_Func` 双双复位），不再依赖面板在屏幕上的原点。旧实现 `BOTC_CPvScrollPress` / `BOTC_CPvPanelLeft` / `BOTC_CPvPanelTop` / `g_cPvTop` / `g_cPvDragOff` 全部删除。本版本仍没有原生滚轮事件，不接滚轮。
+
+### 界面与操作
+- 【夜序预览 · 翻页按钮文字被截断】`▲ 上一页` / `▼ 下一页` 按钮从 96 宽加宽到 130（两侧位置改为 `x + 384` / `x + 518`，右边缘 648 < 栏宽 730），文字不再出现省略号。
+- 【夜序预览 · 底排精简】删除 `关闭`、`放入首个夜晚`、`放入其他夜晚` 三个按钮及 `BOTC_CPvPickedRole()`、`g_cPvPutFirstBtn` / `g_cPvPutOtherBtn` / `g_cPvCloseBtn`：要放进某一栏就点那一栏里「＋ …（未加入，点击放入）」的行；底排只剩 `恢复默认`（150 宽，x=610）+ `关闭并保存`（170 宽，x=780），后者是面板唯一的保存出口，没改动时等同关闭、不写盘（保存失败仍留在面板）。`tools/tests/test_custom_night_order.py` 由 57 条扩到 69 条（新增 `ScrollWindowTests.test_drag_moves_by_pixel_delta` / `test_drag_noop_for_untouched_column`、`PreviewClickTests` 8 条覆盖上移 / 下移双向、边界提示、未放入提示、两栏滚动条点击区、保存出口、非说书人不可操作，以及 `PreviewLayoutTests` 的按钮宽度、底排按钮、提示文案、点击区替代坐标命中四条），并修正 `Harness` 形参按调用绑定的问题（原来写进共享 scope，会被被调函数覆盖同名参数）。同步 `docs/agents/custom-night-order-plan.md`（5.2 / 5.3、分阶段表加 A3、待实机清单）、`docs/agents/ui-and-sessions.md` 第 2.4 节与 `docs/agents/regression.md`。本轮未 build、未实机。
+
 ## 2026-12-20
 
 ### 新功能

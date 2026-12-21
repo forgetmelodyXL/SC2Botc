@@ -105,12 +105,21 @@
   这次一并改掉，不再使用 `topLeft` 绝对坐标。
 - 内置行灰显并带「（固定）」，自定义行按阵营色显示、选中行加「▶」。
 - 竖直滚动条（`g_cPvTrack[side]` / `g_cPvThumb[side]`）：滑块高度 =
-  轨道高 × 一屏行数 / 总行数（下限 36，不需要滚动时占满整条轨道），
-  按住滑块可拖动（`BOTC_CPvScrollPress()` → `BOTC_CPvScrollDrag()`，
-  接在全局鼠标按下 / 移动回调 `BOTC_DlgDragDown_Func` / `BOTC_DlgDragMove_Func` 上），
-  点滑块上 / 下空白区翻一页（`BOTC_CPvPage()`）；本版本没有原生滚轮事件，不接滚轮。
-  每栏底部 上移 / 下移 / 移出 / ▲上一页 / ▼下一页，整栏最底部 放入首个夜晚 /
-  放入其他夜晚 / 恢复默认 / 关闭并保存 / 关闭。
+  轨道高 × 一屏行数 / 总行数（下限 36，不需要滚动时占满整条轨道）。
+  滚动条不再按屏幕坐标猜栏位：滑块 / 上方空白 / 下方空白各有一枚透明点击区
+  （`g_cPvThumbBtn` / `g_cPvPageUp` / `g_cPvPageDn`，由 `BOTC_NewClickZone()` 创建、
+  渲染时跟着滑块重排），点击直接走对话框点击事件 `BOTC_CPvClick()` —— 两栏（含「其他夜晚」）
+  走完全相同的路径；点滑块 = 开始拖动，移动鼠标滚动（拖动只认「第一次移动定锚点 + 鼠标 Y 位移」，
+  `BOTC_CPvScrollDrag()`，不依赖面板屏幕原点），松开或再按一下结束（`BOTC_DlgDragDown_Func` /
+  `BOTC_DlgDragUp_Func` 双双复位 `g_cPvDrag`）；点上下空白翻一页（`BOTC_CPvPage()`）。
+  本版本没有原生滚轮事件，不接滚轮。
+- 每栏底部按钮：上移 / 下移 / 移出 / ▲上一页 / ▼下一页，翻页按钮 130 宽（96 宽会把
+  「▲ 上一页」压成省略号）。**整栏最底部只有 恢复默认 / 关闭并保存**：
+  放入某个夜晚改成「点那一栏里带 ＋ …（未加入，点击放入）的行」，
+  面板出口只有【关闭并保存】（没改动时等同关闭、不写盘）。
+- 上移 / 下移交叉内置整组时，角色与整组的位次一起交换（`BOTC_CInsMove()` 的 ③ 同时交换
+  `g_ordMoveRole` 与 `g_ordMoveBase`）；漏换位次会让「上移一次之后再也下移不回来」。
+  已经到最前 / 最后、或该角色还没放进这一栏时，会私聊提示说书人，不再静默。
 - 面板尺寸自检：`tools/tests/test_custom_night_order.py::PreviewLayoutTests` 断言
   `c_pvW ≤ 1560`、`c_pvH ≤ 1120`、`DialogCreate(..., c_anchorCenter, ...)`、所有控件
   `y < c_pvH`、`c_pvRowsTop + c_pvTrackH ≤ 900`，改尺寸时测试会直接失败。
