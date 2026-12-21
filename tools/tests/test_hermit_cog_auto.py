@@ -294,6 +294,49 @@ class HermitResidueTests(unittest.TestCase):
         self.assertIn("t == 179", body)
 
 
+class MarionetteBelievingHermitTests(unittest.TestCase):
+    """提线木偶的假身份是隐士时：真身要读回 118，不能落成 174。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        body = function_body(cls.text, "BOTC_SeatTrueRole")
+        start = body.index("if (g_tokOn[(((g_teller * 14) + q) * 256) + 118]) {")
+        fallback = body.index("if (g_mark[(g_teller * 14) + q] - 1 == 174 && !g_tokOn")
+        opening = body.index("{", fallback)
+        cls.order_ok = start < fallback
+        cls.block = executable(body[start : matching_brace(body, opening) + 1])
+
+    def run_true_role_branch(self, mark: int = 175, tokens: tuple[int, ...] = ()):
+        marks = Array(14 * 14, "g_mark")
+        toks = Array(14 * 14 * 256, "g_tokOn")
+        marks.set((1 * 14) + 7, mark)
+        for t in tokens:
+            toks.set(((1 * 14) + 7) * 256 + t, True)
+        scope = {"g_mark": marks, "g_tokOn": toks, "g_teller": 1, "q": 7}
+        return run_function_body(self.block, scope, {})
+
+    def test_marionette_believing_hermit_reads_93(self) -> None:
+        self.assertTrue(self.order_ok)                                  # 118 分支必须排在 174 兜底之前
+        self.assertEqual(self.run_true_role_branch(175, (118,)), 93)
+
+    def test_plain_hermit_still_reads_174(self) -> None:
+        self.assertEqual(self.run_true_role_branch(175), 174)
+
+    def test_wudao_believing_hermit_still_falls_through(self) -> None:
+        self.assertIsNone(self.run_true_role_branch(175, (140,)))
+
+    def test_real_hermit_cognition_is_not_affected(self) -> None:
+        # 真隐士带 179 的那一份在更前面就返回 174，不经过这两条分支
+        body = function_body(self.text, "BOTC_SeatTrueRole")
+        self.assertLess(body.find("+ 179])"), body.find("+ 118])"))
+
+    def test_marionette_fake_hermit_is_not_rerolled(self) -> None:
+        body = function_body(self.text, "BOTC_MarionetteRoleSync")
+        self.assertIn("((r >= 0 && r <= 172) || r == 174)", body)
+        self.assertIn("BOTC_RoleTeam(r) <= 1", body)
+
+
 class WudaoHermitCandidateTests(unittest.TestCase):
     """悟道者（118）的认知外来者候选：剧本含酒鬼 / 疯子时排除 174。"""
 
