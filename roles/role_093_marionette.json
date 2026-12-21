@@ -82,7 +82,7 @@
     {
       "kind": "custom",
       "id": "fake_good_role",
-      "notes": "BOTC_MarionetteFakeRole 记录提线木偶自认的善良角色（当前剧本内 0..172 与 174 隐士），BOTC_IsMarionette 判定真实身份。假身份是隐士（174）时：BOTC_MarionetteRoleSync 的幂等守卫把 174 当已定身份、不重掷；BOTC_SeatTrueRole 的「是提线木偶」118 分支排在「g_mark 直接写 174」的隐士兜底之前，真身读回 93 而不是 174（2026-12-21）。"
+      "notes": "BOTC_MarionetteFakeRole 记录提线木偶自认的善良角色（当前剧本内 0..172 与 174 隐士），BOTC_IsMarionette 判定真实身份。假身份是隐士（174）时：BOTC_MarionetteRoleSync 的幂等守卫把 174 当已定身份、不重掷；BOTC_SeatTrueRole 的「是提线木偶」118 分支排在「g_mark 直接写 174」的隐士兜底之前，真身读回 93 而不是 174（2026-12-21）；理发师交换时 BOTC_PutCogCover() 也放行 174，认知整包（魔典卡 + 玩家副本 + 118）跟着搬过去。"
     },
     {
       "kind": "custom",

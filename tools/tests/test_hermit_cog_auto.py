@@ -337,6 +337,85 @@ class MarionetteBelievingHermitTests(unittest.TestCase):
         self.assertIn("BOTC_RoleTeam(r) <= 1", body)
 
 
+class BarberCogCoverHermitTests(unittest.TestCase):
+    """理发师换身份：假身份是隐士（174）时认知整包也要跟着搬。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        cls.body = executable(function_body(cls.text, "BOTC_PutCogCover", clean=False))
+        seat_body = function_body(cls.text, "BOTC_SeatTrueRole")
+        start = seat_body.index("if (g_tokOn[(((g_teller * 14) + q) * 256) + 118]) {")
+        fallback = seat_body.index("if (g_mark[(g_teller * 14) + q] - 1 == 174 && !g_tokOn")
+        cls.true_role_block = executable(
+            seat_body[start : matching_brace(seat_body, seat_body.index("{", fallback)) + 1]
+        )
+
+    def run_cover(self, card: int, tok: int, seat: int = 7):
+        marks = Array(14 * 14, "g_mark")
+        player_marks = Array(14 * 14, "g_mark")
+        tokens = Array(14 * 14 * 256, "g_tokOn")
+        believe = Array(14, "g_hermitBelieveRole")
+        for i in range(14):
+            believe.set(i, -1)
+        why = Array(14, "g_who")
+        why.set(seat, 5)
+        scope = {
+            "g_teller": 1,
+            "g_who": why,
+            "g_mark": marks,
+            "g_tokOn": tokens,
+            "g_hermitSeat": 0,
+            "g_hermitBelieveRole": believe,
+        }
+        funcs = {
+            "BOTC_PlayerRoleView": lambda s, card: believe.get(s) if believe.get(s) >= 0 else card,
+        }
+        run_function_body(self.body, scope, funcs, params=["q", "card", "tok"], args=[seat, card, tok])
+        return scope, marks, tokens, believe
+
+    def test_hermit_card_is_written_for_marionette(self) -> None:
+        scope, marks, tokens, believe = self.run_cover(174, 118)
+        self.assertEqual(marks.get((1 * 14) + 7), 175)                 # 魔典写「以为自己是隐士」
+        self.assertEqual(marks.get((5 * 14) + 7), 175)                 # 玩家副本同样显示 174
+        self.assertTrue(tokens.get(((1 * 14) + 7) * 256 + 118))        # 是提线木偶
+        self.assertFalse(tokens.get(((1 * 14) + 7) * 256 + 179))       # 不是真隐士
+        self.assertEqual(believe.get(7), -1)
+
+    def test_hermit_card_keeps_true_role_93(self) -> None:
+        scope, marks, tokens, believe = self.run_cover(174, 118)
+        self.assertEqual(
+            run_function_body(
+                self.true_role_block, {"g_mark": marks, "g_tokOn": tokens, "g_teller": 1, "q": 7}, {}
+            ),
+            93,
+        )
+
+    def test_hermit_card_for_wudao_is_written(self) -> None:
+        scope, marks, tokens, believe = self.run_cover(174, 140)
+        self.assertEqual(marks.get((1 * 14) + 7), 175)
+        self.assertTrue(tokens.get(((1 * 14) + 7) * 256 + 140))
+
+    def test_real_hermit_cover_still_writes_records(self) -> None:
+        scope, marks, tokens, believe = self.run_cover(174, 179)
+        self.assertEqual(marks.get((1 * 14) + 7), 175)
+        self.assertTrue(tokens.get(((1 * 14) + 7) * 256 + 179))
+        self.assertEqual(scope["g_hermitSeat"], 7)
+        self.assertEqual(believe.get(7), 174)
+
+    def test_out_of_range_cards_are_still_rejected(self) -> None:
+        for card in (173, 175, 179, 1000):
+            with self.subTest(card=card):
+                _, marks, tokens, _ = self.run_cover(card, 118)
+                self.assertEqual(marks.get((1 * 14) + 7), 0)
+                self.assertFalse(tokens.get(((1 * 14) + 7) * 256 + 118))
+
+    def test_barber_swap_passes_hermit_card(self) -> None:
+        body = function_body(self.text, "BOTC_BarberSwap")
+        self.assertIn("BOTC_PutCogCover(a, cardB, cogB)", body)
+        self.assertIn("BOTC_PutCogCover(b, cardA, cogA)", body)
+
+
 class WudaoHermitCandidateTests(unittest.TestCase):
     """悟道者（118）的认知外来者候选：剧本含酒鬼 / 疯子时排除 174。"""
 
