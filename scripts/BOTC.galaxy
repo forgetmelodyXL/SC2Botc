@@ -17,6 +17,41 @@ int     g_banHandleN;      // 实际条数
 bool[14]    g_banKicked;      // 本图被黑名单踢出的物理座位（进图播报跳过；BOTC_BanCheck 置位）
 
 //--------------------------------------------------------------------------------------------------
+// 【观察者名单】（用户 2026-12-21）：和黑名单同一套做法 —— 名单写在本脚本里、进图时按真人座位的
+//   Battle.net 句柄做子串匹配。命中者**不踢出**，只在黑名单通报之后公屏通报一次，并给这个
+//   物理座位打标记；之后任何玩家 / 说书人对他说「踢出玩家」都跳过投票，二次确认后立即踢出。
+//--------------------------------------------------------------------------------------------------
+string[32] g_obsHandle;    // 观察者句柄片段（一行一个，最多 32 条）
+int        g_obsHandleN;   // 实际条数
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+bool[14]   g_obsP;         // 本图被列入观察者的物理座位（BOTC_ObsCheck 置位）
+
+//--------------------------------------------------------------------------------------------------
+// 【观察者 · 踢出二次确认】（用户 2026-12-21）：点【踢出玩家】时弹框说明「确认后立即踢出」，
+//   取消则什么都不做；确认框对每个点过的人都单独一份（g_obsKickSeat 按物理玩家记目标）。
+//--------------------------------------------------------------------------------------------------
+int         g_obsKickDlg;
+int         g_obsKickTitle;
+int         g_obsKickYes;
+int         g_obsKickNo;
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[14]     g_obsKickSeat;   // 每个点击者待确认的目标（逻辑格；0 = 没有待确认）
+
+//--------------------------------------------------------------------------------------------------
+// 【说书人禁言】（用户 2026-12-21）：身份标记面板底部那枚按钮对说书人改成【禁言】，
+//   点开下拉选 1..5 分钟（默认 1 分钟）；禁言期间该玩家公聊发不出去，公聊播一条通报。
+//   原来的【屏蔽】是客户端过滤，说书人点了只提示「说书人无法屏蔽玩家」，这里只改说书人那一格。
+//--------------------------------------------------------------------------------------------------
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[14]     g_muteP;        // 被说书人禁言的剩余拍数（0.5 秒一拍；120 拍 = 1 分钟）
+int         g_muteDlg;
+int         g_muteTitle;
+int         g_mutePull;
+int         g_muteOk;
+int         g_muteCancel;
+int         g_muteSeat;     // 正在选时长的目标（逻辑格；0 = 下拉没开）
+
+//--------------------------------------------------------------------------------------------------
 // 【玩家离开游戏】（用户 2026-10-02）：**在公聊里播**一句「玩家N 离开了小镇」（「离开了小镇」四个字走 BOTC_KeyColor 的红字）。
 //   · 一个人只播一次（g_leftShown 记账，换局清零）；检测走 0.5 秒 tick 里的 BOTC_LeftCheck()。
 //--------------------------------------------------------------------------------------------------
@@ -5053,6 +5088,20 @@ void   BOTC_BlockStart (int p);       // 【屏蔽】（用户 2026-11-06）：B
 void   BOTC_BlockEnd (int p);
 void   BOTC_KickBtnPickDo (int p);    // 【踢出玩家】（用户 2026-11-07）：身份面板底部按钮，走已有的投票踢人
 void   BOTC_KickPickStart (int p);    // 【踢出玩家】选座入口（声称/猜测面板里的按钮也走它；再点一次 = 取消）
+bool   BOTC_ObsSeat (int q);          // 【观察者】（用户 2026-12-21）：这一格坐的人是否在观察者名单
+void   BOTC_ObsCheck ();              // 【观察者】进图按句柄打标记 + 通报（排在黑名单通报之后）
+void   BOTC_BuildObsKickAsk ();       // 【观察者】踢出二次确认框
+void   BOTC_ObsKickAskOpen (int p, int q);
+void   BOTC_ObsKickAskAnswer (int p, bool yes);
+void   BOTC_KickNow (int q);          // 【观察者】立即踢出（不走投票）
+void   BOTC_KickRemove (int q);       // 投票通过 / 立即踢出共用的「移出游戏」流程
+bool   BOTC_KickSeedYes (int by, int q);   // 发起踢出投票的人默认投赞成票
+void   BOTC_BuildMute ();             // 【说书人禁言】时长下拉框
+void   BOTC_MuteOpen (int p);
+void   BOTC_MuteApply (int p);
+bool   BOTC_MuteAllow (int p);        // 公聊禁言闸门：false = 这条不发
+int    BOTC_MuteTicks (int minutes);
+bool   BOTC_PlayerAdminClick (int p, int c);   // 禁言 / 观察者确认框的点击分发
 void   BOTC_VoteJoin (int p, bool yes, bool timeout);
 void   BOTC_FinishJoin (int s, int sec);
 void   BOTC_RejectJoin (int s, bool timeout, int sec);
@@ -9958,7 +10007,7 @@ void BOTC_BlockStart (int p) {
         return;
     }
     // 【说书人不参与屏蔽】（用户 2026-11-06）：说书人不能屏蔽任何玩家，玩家也不能屏蔽说书人。
-    //   【按钮对说书人可见】（用户 2026-11-10）：按钮不隐藏，点进来这里只提示。
+    //   【2026-12-21】说书人那枚按钮已改成【禁言】（走 BOTC_MuteOpen），这里只作为兜底拦截保留。
     if (p == g_teller) {
         BOTC_NoticeSub(p, "说书人无法屏蔽玩家。");
         return;
@@ -12884,6 +12933,11 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     if (BOTC_BrewerAskClick(p, c)) {
         return true;
     }
+    // 【玩家管理 · 禁言 / 观察者踢出】（用户 2026-12-21）：两个弹窗在提名阶段也要能点，
+    //   所以统一放在阶段锁（g_phase != 0 那一大段）之前分发。
+    if (BOTC_PlayerAdminClick(p, c)) {
+        return true;
+    }
     // 【取名阶段 · 确认】（用户 2026-11-13）：输入框留空则随机取名。
     if (g_introOn && g_introBtn != 0 && c == g_introBtn) {
         BOTC_IntroConfirm(p);
@@ -14809,13 +14863,16 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             }
             return true;
         }
-        // 【屏蔽】（用户 2026-11-06）：身份面板里点【屏蔽】= 直接 toggle g_pickWho[p] + 关面板
-        //   【声称/猜测面板】（用户 2026-11-07）：没有具体目标 → 进入原来的「点一个座位屏蔽 / 解除屏蔽」流程
+        // 【屏蔽 / 禁言】（用户 2026-11-06；2026-12-21 说书人改成【禁言】）：身份面板里点这枚按钮 →
+        //   关面板；说书人 = 弹禁言时长下拉（提名阶段也可用），其他人 = 直接屏蔽 / 解除屏蔽目标或进选座模式
         if (c == g_blockBtnPick) {
             BOTC_PickAbortAttach(p);
             BOTC_GambleCancel(BOTC_PosOf(p));
             DialogSetVisible(g_pickDlg, PlayerGroupSingle(p), false);
-            if (g_pickMode[p] != 0) {
+            if (p == g_teller) {
+                BOTC_MuteOpen(p);          // 说书人：不写屏蔽关系，改成禁言
+            }
+            else if (g_pickMode[p] != 0) {
                 BOTC_BlockStart(p);
             }
             else {
@@ -16186,14 +16243,17 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         }
         return true;
     }
-    // 【屏蔽】（用户 2026-11-06）：身份面板里点【屏蔽】= 关面板 + 进入魔典屏蔽模式
-    //   【身份标记面板】（用户 2026-11-07）：已经有明确目标 → 直接屏蔽 / 解除屏蔽正在看的这名玩家；
-    //   声称/猜测等没有目标的网格 → 仍进入「点一个座位屏蔽 / 解除屏蔽」流程。
+    // 【屏蔽 / 禁言】（用户 2026-11-06；2026-12-21 说书人改成【禁言】）：身份面板里点这枚按钮 →
+    //   关面板；【身份标记面板】有明确目标：说书人 = 弹禁言时长下拉，其他人 = 直接屏蔽 / 解除屏蔽；
+    //   声称/猜测等没有目标的网格 → 仍进入「点一个座位屏蔽 / 解除屏蔽」流程（说书人只提示去身份标记面板）。
     if (c == g_blockBtnPick) {
         BOTC_PickAbortAttach(p);
         BOTC_GambleCancel(BOTC_PosOf(p));
         DialogSetVisible(g_pickDlg, PlayerGroupSingle(p), false);
-        if (g_pickMode[p] == 0) {
+        if (p == g_teller) {
+            BOTC_MuteOpen(p);          // 说书人：不写屏蔽关系，改成禁言
+        }
+        else if (g_pickMode[p] == 0) {
             if (g_who[g_pickWho[p]] < 1) {
                 BOTC_Notice(p, "这个座位现在没有玩家。");
             }
@@ -17481,6 +17541,10 @@ if (p == g_teller) {
     }
     else {
         tag = "";                      // 玩家：真实号已经写在名字里了（[2]玩家1），这里不再重复
+    }
+    // 【说书人禁言】（用户 2026-12-21）：被说书人禁言的玩家在禁言期内公聊一律不发。
+    if (p != g_teller && !BOTC_MuteAllow(p)) {
+        return true;
     }
     // 【防刷屏 · 公聊禁言】（用户 2026-11-06）：只在公聊频道检测（私聊前面已经返回），
     //   提名阶段不检测；5 秒内连发 5 条即禁言 15 秒，禁言期间这条不发。
@@ -23583,6 +23647,14 @@ void BOTC_ResetGameVars () {
     if (g_hagAskDlg != 0) {
         DialogSetVisible(g_hagAskDlg, PlayerGroupAll(), false);
     }
+    // 【观察者踢出 / 禁言】（用户 2026-12-21）：第二局不残留待确认的观察者踢出框和禁言时长下拉。
+    if (g_obsKickDlg != 0) {
+        DialogSetVisible(g_obsKickDlg, PlayerGroupAll(), false);
+    }
+    if (g_muteDlg != 0) {
+        DialogSetVisible(g_muteDlg, PlayerGroupAll(), false);
+    }
+    g_muteSeat = 0;
     g_innA = 0;
     g_innB = 0;
     g_innNight = 0;
@@ -35627,6 +35699,8 @@ g_roleAct[90] = 6;   // 赏金猎人：首夜报一名邪恶；之后「得知�
         g_skipCd[i] = 0;                // 换局清空快进按钮冷却
         g_blockCd[i] = 0;               // 换局清空屏蔽冷却
         g_spamMute[i] = 0;              // 换局清空公聊禁言
+        g_muteP[i] = 0;                 // 换局清空说书人禁言
+        g_obsKickSeat[i] = 0;           // 换局清空观察者踢出待确认
         g_spamWin[i] = 0;
         g_spamCnt[i] = 0;
     }
@@ -40622,15 +40696,19 @@ void BOTC_PickOpen (int ob, int who) {
     BOTC_PickFilter(ob, false);
     libNtve_gf_SetDialogItemText(g_pickTitle, BOTC_PlayerNameText(who) + StringToText(" 的身份"), PlayerGroupSingle(ob));
     libNtve_gf_SetDialogItemText(g_pickClear, StringToText("清除身份"), PlayerGroupSingle(ob));   // 赌徒猜角色模式改过它，这里恢复
-    // 【屏蔽按钮动态显隐】（用户 2026-11-06）：自己 / 说书人格 / 空格 → 隐藏；已屏蔽 → 文字"解除屏蔽"
-    //   【说书人也显示】（用户 2026-11-10）：不再对说书人隐藏，点下去只提示「说书人无法屏蔽玩家」。
+    // 【禁言 / 屏蔽按钮动态显隐】（用户 2026-11-06；2026-12-21 说书人改成【禁言】）：
+    //   自己 / 说书人格 / 空格 → 隐藏；其他人【屏蔽】/ 已屏蔽则【解除屏蔽】。
+    //   说书人不能屏蔽别人（点了只会提示），这一格改为【禁言】，点开选时长后由 BOTC_MuteOpen 处理。
     //   注意：who 是逻辑格，屏蔽关系与座位身份都按**物理玩家**记录，所以要经 g_who[who] 换算。
     if (who == 1 || g_who[who] < 1 || g_who[who] == ob) {
         DialogControlSetVisible(g_blockBtnPick, PlayerGroupSingle(ob), false);
     }
     else {
         DialogControlSetVisible(g_blockBtnPick, PlayerGroupSingle(ob), true);
-        if (g_block[(ob * 14) + g_who[who]]) {
+        if (ob == g_teller) {
+            libNtve_gf_SetDialogItemText(g_blockBtnPick, StringToText("禁言"), PlayerGroupSingle(ob));
+        }
+        else if (g_block[(ob * 14) + g_who[who]]) {
             libNtve_gf_SetDialogItemText(g_blockBtnPick, StringToText("解除屏蔽"), PlayerGroupSingle(ob));
         }
         else {
@@ -91706,6 +91784,10 @@ void BOTC_GateCdTick () {
         if (g_spamMute[p] > 0) {
             g_spamMute[p] = g_spamMute[p] - 1;
         }
+        // 【说书人禁言】（用户 2026-12-21）：按 0.5 秒一拍倒计时，到 0 自动恢复公聊。
+        if (g_muteP[p] > 0) {
+            g_muteP[p] = g_muteP[p] - 1;
+        }
         if (g_spamWin[p] > 0) {
             g_spamWin[p] = g_spamWin[p] - 1;
         }
@@ -122956,6 +123038,118 @@ void BOTC_TellerLeftHandover () {
 }
 
 //==================================================================================================
+// 【观察者名单 · 立即踢出 / 二次确认】（用户 2026-12-21）
+//   名单存储与通报沿用【按句柄踢人 · 黑名单】：句柄片段写在 BOTC_Init 末尾，进图时按子串匹配
+//   真人座位；命中者**不踢出**，只在黑名单通报之后播一次并给自己的物理座位打标记。
+//   之后任何玩家 / 说书人对他说【踢出玩家】都跳过投票：先弹二次确认，确认后立即踢出。
+//==================================================================================================
+// 这一格坐的人是否在观察者名单（格 → 物理玩家 → g_obsP）
+bool BOTC_ObsSeat (int q) {
+    if (q < 1 || q > 13) {
+        return false;
+    }
+    if (g_who[q] < 1 || g_who[q] > 13) {
+        return false;
+    }
+    return g_obsP[g_who[q]];
+}
+
+// 进图检查一遍观察者名单：遍历真人座位 2..13，命中句柄子串就通报并打标记（不踢人）。
+// 通报必须排在 BOTC_BanCheck() 的黑名单通报之后，被黑名单踢出的座位直接跳过。
+void BOTC_ObsCheck () {
+    int p;
+    int i;
+    string h;
+    bool hit;
+    if (g_obsHandleN <= 0) {
+        return;
+    }
+    for (p = 2; p <= 13; p += 1) {
+        if (PlayerType(p) != 1) {
+            continue;
+        }
+        if (g_banKicked[p]) {
+            continue;
+        }
+        h = PlayerHandle(p);
+        if (StringLength(h) <= 0) {
+            continue;
+        }
+        hit = false;
+        for (i = 0; i < g_obsHandleN; i += 1) {
+            if (i > 31) {
+                break;
+            }
+            if (StringLength(g_obsHandle[i]) <= 0) {
+                continue;
+            }
+            if (StringFind(h, g_obsHandle[i], false) >= 0) {
+                hit = true;
+                break;
+            }
+        }
+        if (!hit) {
+            continue;
+        }
+        g_obsP[p] = true;
+        UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, StringToText("【观察者】") + PlayerName(p) + StringToText(" 已被列入观察者名单，请注意其行为。"));
+    }
+}
+
+// 观察者被踢的二次确认框：确认 = 立即踢出（不走投票），取消 = 什么都不做。
+void BOTC_BuildObsKickAsk () {
+    DialogCreate(760, 200, c_anchorCenter, 0, 0, false);
+    g_obsKickDlg = DialogLastCreated();
+    DialogSetVisible(g_obsKickDlg, PlayerGroupAll(), false);
+    g_obsKickTitle = BOTC_NewLabel(g_obsKickDlg, 730, 96, 15, 14, StringToText(""));
+    libNtve_gf_SetDialogItemStyle(g_obsKickTitle, "ModLeftSize20", PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_obsKickTitle, false, PlayerGroupAll());
+    g_obsKickYes = BOTC_NewButton(g_obsKickDlg, 300, 48, 35, 136, "确认：立即踢出");
+    g_obsKickNo = BOTC_NewButton(g_obsKickDlg, 300, 48, 415, 136, "取消");
+}
+
+void BOTC_ObsKickAskOpen (int p, int q) {
+    if (p < 1 || p > 13 || q < 2 || q > 13) {
+        return;
+    }
+    g_obsKickSeat[p] = q;
+    libNtve_gf_SetDialogItemText(g_obsKickTitle, StringToText("【观察者】" + BOTC_NameStr(q) + " 在观察者名单里。确认后立即把他踢出游戏（不经过投票）；点【取消】则什么都不做。"), PlayerGroupSingle(p));
+    DialogSetVisible(g_obsKickDlg, PlayerGroupSingle(p), true);
+}
+
+void BOTC_ObsKickAskAnswer (int p, bool yes) {
+    int q;
+    q = 0;
+    if (p >= 1 && p <= 13) {
+        q = g_obsKickSeat[p];
+    }
+    if (q < 2 || q > 13) {
+        return;
+    }
+    g_obsKickSeat[p] = 0;
+    DialogSetVisible(g_obsKickDlg, PlayerGroupSingle(p), false);
+    if (!yes) {
+        BOTC_Notice(p, "已取消踢出，什么都没发生。");
+        return;
+    }
+    if (g_who[q] < 1 || !BOTC_PlayerHere(g_who[q])) {
+        BOTC_Notice(p, "那个人已经离开游戏了。");
+        return;
+    }
+    BOTC_KickNow(q);
+}
+
+// 观察者立即踢出：与投票通过共用同一套移出流程（BOTC_KickRemove）。
+void BOTC_KickNow (int q) {
+    if (q < 1 || q > 13) {
+        return;
+    }
+    BOTC_PubAnnounce("【踢出】" + BOTC_NameStr(q) + " 在观察者名单中，已被立即踢出游戏。");
+    BOTC_PmStore(g_teller, "【观察者】" + BOTC_NameStr(q) + " 已立即踢出。");
+    BOTC_KickRemove(q);
+}
+
+//==================================================================================================
 // 【投票踢人】（用户 2026-10-02）
 //   发 -kick → 弹魔典点座位 → 发起投票；公聊播报 + 屏幕中间无背景对话框（是 / 否 + 底部票数）；
 //   赞成票到「投票人数的 2/3（向上取整）」就 KickFromGame；60 秒没投完作废。
@@ -123122,6 +123316,15 @@ void BOTC_KickStart (int by, int q) {
         BOTC_Notice(by, "那个人已经离开游戏了。");
         return;
     }
+    // 【观察者 · 跳过投票】（用户 2026-12-21）：观察者名单里的玩家被任何人点【踢出玩家】时，
+    //   不发起投票、不占踢出冷却，直接弹二次确认；确认后立即踢出。
+    if (BOTC_ObsSeat(q)) {
+        if (g_kickMode == by) {
+            g_kickMode = 0;
+        }
+        BOTC_ObsKickAskOpen(by, q);
+        return;
+    }
     // 【踢出玩家】冷却按被踢目标累计：首次 60 秒，对同一人每重复一次 +60 秒（不看发起人）
     if (g_kickTarCd[q] > 0) {
         BOTC_Notice(by, "【踢出玩家】对 " + BOTC_NameStr(q) + " 的冷却中：还需 " + IntToString((g_kickTarCd[q] + 1) / 2) + " 秒。");
@@ -123134,6 +123337,9 @@ void BOTC_KickStart (int by, int q) {
     for (i = 0; i <= 13; i += 1) {
         g_kickVote[i] = 0;
     }
+    // 【发起人默认投赞成票】（用户 2026-12-21）：不用再点一次【是】，他那一行直接记成已投，
+    //   他本人的【是】/【否】按钮同时收起（被踢的人不投自己，BOTC_KickSeedYes 里挡住）。
+    BOTC_KickSeedYes(by, q);
     g_kickSec = 60;
     g_kickHalf = 0;
     BOTC_PubAnnounce(BOTC_NameStr(BOTC_PosOf(by)) + " 对 " + BOTC_NameStr(q) + " 发起了踢出投票");
@@ -123143,7 +123349,34 @@ void BOTC_KickStart (int by, int q) {
     DialogControlSetVisible(g_kickNo, PlayerGroupAll(), true);
     DialogControlSetVisible(g_kickYes, BOTC_SeatGroup(q), false);   // 被踢的人不能投自己
     DialogControlSetVisible(g_kickNo, BOTC_SeatGroup(q), false);
+    if (by >= 1 && by <= 13 && by != g_who[q]) {
+        DialogControlSetVisible(g_kickYes, PlayerGroupSingle(by), false);
+        DialogControlSetVisible(g_kickNo, PlayerGroupSingle(by), false);
+    }
     BOTC_PmStore(g_teller, "【踢人投票】" + BOTC_NameStr(BOTC_PosOf(by)) + " 发起：是否踢出 " + BOTC_NameStr(q) + "（门槛 " + IntToString(BOTC_KickNeed()) + " 票，60 秒）。");
+    // 【发起票就够门槛】（人数很少时）：默认票记上后立刻结算，不让面板停在无人可投的状态。
+    if (BOTC_KickCountYes() >= BOTC_KickNeed()) {
+        BOTC_KickPass();
+        return;
+    }
+    if (BOTC_KickCountVoted() >= BOTC_KickVoterN()) {
+        BOTC_KickFail("能投的人都投完了，没到门槛。");
+    }
+}
+
+// 发起踢出投票的人默认投赞成票：返回是否真的记上（目标是自己时不记）。
+bool BOTC_KickSeedYes (int by, int q) {
+    if (by < 1 || by > 13) {
+        return false;
+    }
+    if (q < 1 || q > 13) {
+        return false;
+    }
+    if (g_who[q] == by) {
+        return false;
+    }
+    g_kickVote[by] = 1;
+    return true;
 }
 
 // 【踢出玩家按钮】（用户 2026-11-07）：身份面板底部【屏蔽】右边的按钮。
@@ -123210,12 +123443,18 @@ void BOTC_KickCast (int p, int yes) {
 // 通过：踢人
 void BOTC_KickPass () {
     int q;
-    int p;
-    bool wasDemon;
     q = g_kickTar;
     BOTC_PubAnnounce("【踢出】" + BOTC_NameStr(q) + " 已被投票踢出游戏。");
     BOTC_PmStore(g_teller, "【踢人投票】通过 → 把 " + BOTC_NameStr(q) + " 踢出。");
     BOTC_KickEnd();
+    BOTC_KickRemove(q);
+}
+
+// 【真正移出游戏】（用户 2026-12-21）：投票通过和「观察者立即踢出」共用这一份，
+//   两边的差别只在上面那句公聊播报和投票面板的收尾。
+void BOTC_KickRemove (int q) {
+    int p;
+    bool wasDemon;
     // 【踢出说书人】（用户 2026-11-08）：上面那句踢出播报已经顶替了「离开了小镇」，
     //   所以这次交接按静默模式处理（不再补播）；说书人已不再自动交接，退出后照常打蓝叉。
     if (q == 1) {
@@ -123311,6 +123550,147 @@ void BOTC_KickTick () {
         }
         BOTC_KickRender();
     }
+}
+
+//==================================================================================================
+// 【说书人禁言】（用户 2026-12-21）
+//   身份标记面板底部那枚按钮对说书人改成【禁言】（原来点下去只提示「说书人无法屏蔽玩家」）；
+//   点开后弹下拉框选 1 / 2 / 3 / 4 / 5 分钟，默认 1 分钟；确认后该玩家在时长内发不出公聊，
+//   公聊频道播一条「说书人禁言了某玩家」。只有游戏正式开始（10 秒倒计时走完）之后才能用。
+//   其他玩家的那枚按钮仍是【屏蔽 / 解除屏蔽】，屏蔽关系与它完全互不影响。
+//==================================================================================================
+// 时长换算成 0.5 秒一拍：1..5 分钟，越界按边界值（120 拍 = 1 分钟）。
+int BOTC_MuteTicks (int minutes) {
+    if (minutes < 1) {
+        minutes = 1;
+    }
+    if (minutes > 5) {
+        minutes = 5;
+    }
+    return minutes * 120;
+}
+
+void BOTC_BuildMute () {
+    DialogCreate(520, 230, c_anchorCenter, 0, 120, false);
+    g_muteDlg = DialogLastCreated();
+    DialogSetVisible(g_muteDlg, PlayerGroupAll(), false);
+    g_muteTitle = BOTC_NewLabel(g_muteDlg, 490, 40, 15, 12, StringToText("禁言：选择时长"));
+    libNtve_gf_SetDialogItemStyle(g_muteTitle, "ModLeftSize20", PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_muteTitle, false, PlayerGroupAll());
+    DialogControlCreate(g_muteDlg, c_triggerControlTypePulldown);
+    g_mutePull = DialogControlLastCreated();
+    DialogControlSetSize(g_mutePull, PlayerGroupAll(), 490, 40);
+    DialogControlSetPosition(g_mutePull, PlayerGroupAll(), c_anchorTopLeft, 15, 62);
+    DialogControlAddItem(g_mutePull, PlayerGroupAll(), StringToText("1 分钟（默认）"));
+    DialogControlAddItem(g_mutePull, PlayerGroupAll(), StringToText("2 分钟"));
+    DialogControlAddItem(g_mutePull, PlayerGroupAll(), StringToText("3 分钟"));
+    DialogControlAddItem(g_mutePull, PlayerGroupAll(), StringToText("4 分钟"));
+    DialogControlAddItem(g_mutePull, PlayerGroupAll(), StringToText("5 分钟"));
+    g_muteOk = BOTC_NewButton(g_muteDlg, 200, 40, 15, 170, "确认禁言");
+    g_muteCancel = BOTC_NewButton(g_muteDlg, 200, 40, 300, 170, "取消");
+}
+
+// 点【禁言】：说书人 + 游戏正式开始后 + 身份标记面板上有具体目标，才弹下拉框。
+void BOTC_MuteOpen (int p) {
+    int q;
+    if (p < 1 || p > 13) {
+        return;
+    }
+    if (p != g_teller) {
+        return;
+    }
+    // 【10 秒倒计时之后才可用】（用户 2026-12-21）：g_started 在倒计时走完那一刻才置位。
+    if (!g_started) {
+        BOTC_NoticeSub(p, "游戏正式开始（10 秒倒计时走完）之后才能禁言。");
+        return;
+    }
+    if (g_pickMode[p] != 0) {
+        BOTC_NoticeSub(p, "请在玩家的身份标记面板里使用【禁言】。");
+        return;
+    }
+    q = g_pickWho[p];
+    if (q < 2 || q > 13 || g_who[q] < 1) {
+        BOTC_NoticeSub(p, "这个座位现在没有玩家。");
+        return;
+    }
+    g_muteSeat = q;
+    libNtve_gf_SetDialogItemText(g_muteTitle, StringToText("禁言 " + BOTC_NameStr(q) + "：选择时长"), PlayerGroupSingle(p));
+    DialogControlSelectItem(g_mutePull, PlayerGroupSingle(p), 1);     // 默认 1 分钟
+    DialogSetVisible(g_muteDlg, PlayerGroupSingle(p), true);
+}
+
+// 确认禁言：按下拉框当前选中项（1..5 分钟）落地。
+void BOTC_MuteApply (int p) {
+    int q;
+    int minutes;
+    int who;
+    q = g_muteSeat;
+    g_muteSeat = 0;
+    DialogSetVisible(g_muteDlg, PlayerGroupAll(), false);
+    if (p < 1 || p > 13 || p != g_teller) {
+        return;
+    }
+    if (q < 2 || q > 13) {
+        return;
+    }
+    if (g_who[q] < 1 || g_who[q] > 13) {
+        BOTC_NoticeSub(p, "这个座位现在没有玩家。");
+        return;
+    }
+    who = g_who[q];
+    if (!BOTC_PlayerHere(who)) {          // q 是格子 → 查"坐这格的人"在不在
+        BOTC_NoticeSub(p, "那个人已经离开游戏了。");
+        return;
+    }
+    minutes = DialogControlGetSelectedItem(g_mutePull, p);
+    if (minutes < 1 || minutes > 5) {
+        minutes = 1;
+    }
+    g_muteP[who] = BOTC_MuteTicks(minutes);
+    BOTC_PubAnnounce("【禁言】说书人禁言了 " + BOTC_NameStr(q) + "（" + IntToString(minutes) + " 分钟）。");
+    BOTC_PmStore(g_teller, "【禁言】已禁言 " + BOTC_NameStr(q) + " " + IntToString(minutes) + " 分钟。");
+}
+
+// 公聊闸门：返回 false = 这一条不发（并私聊告诉他还要等几秒）。说书人不吃禁言。
+bool BOTC_MuteAllow (int p) {
+    int sec;
+    if (p < 1 || p > 13) {
+        return true;
+    }
+    if (p == g_teller) {
+        return true;
+    }
+    if (g_muteP[p] <= 0) {
+        return true;
+    }
+    sec = (g_muteP[p] + 1) / 2;
+    BOTC_NoticeSub(p, "【禁言】你被说书人禁言：还需 " + IntToString(sec) + " 秒才能公聊。");
+    return false;
+}
+
+// 禁言确认框 / 观察者确认框的点击分发（提名阶段的阶段锁之前调用，两种阶段都能点）。
+bool BOTC_PlayerAdminClick (int p, int c) {
+    if (c == 0) {
+        return false;
+    }
+    if (g_muteDlg != 0 && (c == g_muteOk || c == g_muteCancel)) {
+        if (p != g_teller) {
+            return false;
+        }
+        if (c == g_muteCancel) {
+            g_muteSeat = 0;
+            DialogSetVisible(g_muteDlg, PlayerGroupSingle(p), false);
+            BOTC_NoticeSub(p, "已取消禁言。");
+            return true;
+        }
+        BOTC_MuteApply(p);
+        return true;
+    }
+    if (g_obsKickDlg != 0 && (c == g_obsKickYes || c == g_obsKickNo)) {
+        BOTC_ObsKickAskAnswer(p, c == g_obsKickYes);
+        return true;
+    }
+    return false;
 }
 
 // 【隐藏原生对战 UI · 底部 APM】（用户 2026-12-19）：APM 数字挂在游戏内底部原生操作界面
@@ -124134,6 +124514,8 @@ void BOTC_Init () {
         BOTC_BuildHd(p);
     }
     BOTC_BuildKick();           // 【投票踢人】那个中间的对话框（用户 2026-10-02）
+    BOTC_BuildObsKickAsk();     // 【观察者】踢出二次确认框（用户 2026-12-21）
+    BOTC_BuildMute();           // 【说书人禁言】时长下拉框（用户 2026-12-21）
     BOTC_BuildSeatAsk();        // 【换座位 · 请求框】（用户 2026-10-07）：魔典底部下方的无背景框
     BOTC_BuildHandAsk();        // 【申请当说书人 · 请求框】（2026-12-11）
     BOTC_DWBuild();             // 【恶魔想要死亡 · 二次确认 / 军团邀请】
@@ -124299,6 +124681,13 @@ void BOTC_Init () {
     g_banHandleN = 1;
     g_banHandle[0] = "5-S2-1-12392932";
     BOTC_BanCheck();
+
+    // 【观察者名单】（用户 2026-12-21）：和黑名单同一套做法 —— 句柄片段写在这里、改完重新构建即生效；
+    //   命中者不踢出，只在黑名单通报之后播一次，并允许任何人对他说【踢出玩家】时跳过投票立即踢出。
+    //   条目只写句柄里能唯一命中的片段即可；没有要观察的人时保持 g_obsHandleN = 0。
+    g_obsHandleN = 0;
+    g_obsHandle[0] = "";
+    BOTC_ObsCheck();
 
     // 【入场播报 · 进图队列】（用户 2026-12-17）：必须放在 BOTC_BanCheck() 返回之后，
     //   晚于选板阶段的全员场次播报和黑名单踢人；本图只排一次，第二局不重播。

@@ -16,7 +16,7 @@
 - 构建输出：由 `BOTC_BUILD_DIR` 指定，默认 `work/`。
 - 工具目录：仓库内的 `tools/`；完整说明见 [tools/README.md](../../tools/README.md)。
 - 脚本检查器：`tools/vendor/galaxy_checker`（galaxy-checker 0.1.0，GPL-3.0）；官方库精简集在 `tools/vendor/galaxy_libs/98370`，可用 `BOTC_GALAXY_LIBS` 覆盖。
-- 黑名单句柄列表直接写在主脚本 `scripts/BOTC.galaxy` 的 `BOTC_Init()` 末尾（`g_banHandle` / `g_banHandleN`），由 `BOTC_BanCheck()` 开局遍历真人座位命中即踢出；最多 32 条、子串匹配、区分大小写。
+- 黑名单句柄列表直接写在主脚本 `scripts/BOTC.galaxy` 的 `BOTC_Init()` 末尾（`g_banHandle` / `g_banHandleN`），由 `BOTC_BanCheck()` 开局遍历真人座位命中即踢出；最多 32 条、子串匹配、区分大小写。观察者名单（`g_obsHandle` / `g_obsHandleN`，同一套写法与上限）紧挨其后，由 `BOTC_ObsCheck()` 只通报并打标记、不踢出。
 
 ### 1.2 固定环境
 

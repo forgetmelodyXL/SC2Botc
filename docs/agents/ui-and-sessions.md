@@ -268,6 +268,19 @@
 - 身份标记面板（`BOTC_PickOpen()`，即 `g_pickMode[p] == 0` 的那张网格）底部按钮文案是【关闭】，
   只负责关掉面板；其余技能选角模式（`BOTC_PickFilter()` 的 else 分支）仍是【取消】。
   改文案不得改动按钮位置、点击处理或其它按钮。
+- 【玩家管理：禁言 / 屏蔽 / 踢出玩家】（用户 2026-12-21）：底部那排 `g_blockBtnPick` / `g_kickBtnPick`
+  对说书人与普通玩家分工不同 —— 说书人那一份的【屏蔽】改叫【禁言】（`BOTC_MuteOpen()`：
+  身份标记面板里有目标才弹 1 / 2 / 3 / 4 / 5 分钟的原生下拉（`c_triggerControlTypePulldown`），
+  默认 1 分钟；`g_started` 为假（10 秒倒计时没走完）时只提示不可用；确认后按
+  `BOTC_MuteTicks()` 写 `g_muteP[物理玩家]` 并在公聊播「说书人禁言了某玩家」，
+  禁言期间公聊由 `BOTC_MuteAllow()` 在 `BOTC_SpamAllow()` 之前拦下并私聊告诉他还剩几秒）。
+  普通玩家那枚仍是【屏蔽 / 解除屏蔽】，屏蔽关系与禁言互不影响，说书人不再看到「无法屏蔽」提示。
+  【踢出玩家】对观察者名单里的玩家不发投票：先弹 `BOTC_ObsKickAskOpen()` 二次确认
+  （`BOTC_ObsKickAskAnswer()`，取消什么都不做），确认后 `BOTC_KickNow()` 立即踢出，
+  与投票通过共用同一套移出流程 `BOTC_KickRemove()`；普通玩家仍走原投票（`BOTC_KickStart()`），
+  且发起人默认投赞成票（`BOTC_KickSeedYes()`，他自己那份【是】/【否】直接收起）。
+  禁言下拉与观察者确认框的点击由 `BOTC_PlayerAdminClick()` 在阶段锁之前统一分发，
+  提名阶段也能点；两个弹窗按物理玩家记状态（`g_obsKickSeat` / `g_muteSeat`），换局与新局清零。
 - 游戏正式开始前，说书人【token 面板】只放行认知偏差（8 / 49 / 118 / 140）、天使「庇护」（220）
   和阵营（善良 14 / 邪恶 15）；其余常驻标记留到 `BOTC_OpeningMarkSync()` 结算。
   开局前打 / 撤阵营 token 只写 `g_alignFlipPend[物理玩家]` 记账，不给任何人发玩家私聊，
@@ -411,5 +424,8 @@
   单 mip、262272 字节**，与控件 1:1 才能整张显示；尺寸大于 256 会被裁掉一部分。
   源图放 `assets/source/`，按同一规格转换后再放入 `assets/game/`，不得靠裁图或改控件尺寸掩盖。
 - 新增 UI 文件属于资源变更，必须进入 `assets/game/` 或基础地图，不能手工塞一次。
-- 黑名单句柄列表直接维护在主脚本 `scripts/BOTC.galaxy` 的 `BOTC_Init()` 末尾；`BOTC_DevPlayer()` 固定关闭。
+- 黑名单 / 观察者名单句柄列表直接维护在主脚本 `scripts/BOTC.galaxy` 的 `BOTC_Init()` 末尾
+  （`g_banHandle` / `g_obsHandle`，均最多 32 条、子串匹配、区分大小写）：黑名单由 `BOTC_BanCheck()`
+  命中即踢出；观察者由紧随其后的 `BOTC_ObsCheck()` 只通报并给 `g_obsP[物理玩家]` 打标记，不踢出，
+  被黑名单踢出的座位跳过。`BOTC_DevPlayer()` 固定关闭。
 - Bank 初始化与 `BankList.xml` 保留在主图。
