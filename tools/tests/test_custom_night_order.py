@@ -100,12 +100,47 @@ def function_raw(name: str) -> str:
     return load_script()[start:end]
 
 
+_CONSTS: dict[str, int] = {}
+
+
+_STRING_RE = re.compile(r'"(?:[^"\\\n]|\\.)*"')
+
+
+def strip_comments_keep_strings(text: str) -> str:
+    """遮罩注释、保留字符串字面量：galaxy_lite 跑 bank 键拼接和提示语时需要字符串。"""
+    saved: list[str] = []
+
+    def _keep(match: re.Match[str]) -> str:
+        saved.append(match.group())
+        return f"\x00{len(saved) - 1}\x00"
+
+    masked = mask_galaxy_comments_and_strings(_STRING_RE.sub(_keep, text))
+    return re.sub(r"\x00(\d+)\x00", lambda m: saved[int(m.group(1))], masked)
+
+
+def function_code(name: str) -> str:
+    """函数体原文（注释遮罩、字符串保留），可直接交给 galaxy_lite 执行。"""
+    start, end = _function_span(name)
+    return strip_comments_keep_strings(load_script()[start:end])
+
+
+def const_int(name: str) -> int:
+    """脚本里的 const int（滚动条 / 面板尺寸常量），测试与解释器共用同一份取值。"""
+    if name not in _CONSTS:
+        match = re.search(rf"const int\s+{name}\s*=\s*(-?\d+);", load_script())
+        if match is None:
+            raise AssertionError(f"脚本里找不到常量 {name}")
+        _CONSTS[name] = int(match.group(1))
+    return _CONSTS[name]
+
+
 class Harness:
     """把脚本里的真实函数接进 galaxy_lite：叶子函数用 Python 替身，其余跑真实函数体。"""
 
     REAL_FUNCS = (
         "BOTC_CInsGet",
         "BOTC_CInsSet",
+        "BOTC_CInsClear",
         "BOTC_CInsKeyOk",
         "BOTC_OrdBuiltinMax",
         "BOTC_CInsFreeSub",
@@ -117,6 +152,11 @@ class Harness:
         "BOTC_OrdKeyOf",
         "BOTC_OrdSeqBuild",
         "BOTC_WakeKeyOfSeat",
+        # 【夜序预览面板 · 滚动窗口】（2026-12-20）
+        "BOTC_CPvThumbH",
+        "BOTC_CPvThumbTop",
+        "BOTC_CPvShiftAt",
+        "BOTC_CPvPage",
     )
 
     def __init__(self, night: int = 2) -> None:
@@ -144,6 +184,21 @@ class Harness:
             "g_noAllFirst": Array(ROLE_ID_MAX + 1, "g_noAllFirst"),
             "g_noAllOther": Array(ROLE_ID_MAX + 1, "g_noAllOther"),
             "g_mark": Array(14 * 14, "g_mark"),
+            # 【夜序预览面板】（2026-12-20）：滚动条与关闭保存用到的状态
+            "g_cPvShift": Array(2, "g_cPvShift"),
+            "g_cPvRows": Array(2, "g_cPvRows"),
+            "g_cPvSel": Array(2, "g_cPvSel"),
+            "g_cPvThumbY": Array(2, "g_cPvThumbY"),
+            "g_cPvThumbH": Array(2, "g_cPvThumbH"),
+            "g_cPvOpen": False,
+            "g_cPvDirty": False,
+            "g_cPvDrag": -1,
+            "g_cPvDragOff": 0,
+            "g_customSlot": 0,
+            # 面板常量：直接从脚本里取，改尺寸时测试自动跟上
+            "c_pvVisRows": const_int("c_pvVisRows"),
+            "c_pvRowsTop": const_int("c_pvRowsTop"),
+            "c_pvTrackH": const_int("c_pvTrackH"),
         }
         # 测试里的内置角色 = 当前剧本里已勾选的内置角色（真实脚本按 g_csel 过滤）
         for role in set(BUILTIN_FIRST) | set(BUILTIN_OTHER):
@@ -184,7 +239,7 @@ class Harness:
 
     def _real(self, name: str):
         params = function_params(name)
-        body = function_body(name)
+        body = function_code(name)
 
         def wrapper(*args):
             for param, value in zip(params, args):
@@ -223,6 +278,21 @@ class Harness:
             (self.scope["g_ordSeqRole"].get(i), self.scope["g_ordSeqKey"].get(i))
             for i in range(n)
         ]
+
+    # ── 假 bank：键 = (section, key)，值 = int ──────────────────────
+    def install_bank(self) -> None:
+        self.bank: dict[tuple[str, str], int] = {}
+        self.funcs["BankValueSetFromInt"] = lambda bk, sec, k, v: self.bank.__setitem__((sec, k), int(v))
+        self.funcs["BankValueGetAsInt"] = lambda bk, sec, k: self.bank.get((sec, k), 0)
+        self.funcs["BankKeyExists"] = lambda bk, sec, k: (sec, k) in self.bank
+        self.funcs["BankKeyRemove"] = lambda bk, sec, k: self.bank.pop((sec, k), None)
+        self.funcs["IntToString"] = lambda v: str(v)
+
+    def save_ins(self, sec: str = "custom3") -> None:
+        self.call("BOTC_CustomInsSave", "ME", sec)
+
+    def load_ins(self, sec: str = "custom3") -> None:
+        self.call("BOTC_CustomInsLoad", "ME", sec)
 
 
 class EncodingTests(unittest.TestCase):
@@ -484,19 +554,23 @@ class SourceWiringTests(unittest.TestCase):
         self.assertIn('"ab" + IntToString(r)', raw)
 
     def test_insert_keys_saved_and_loaded(self) -> None:
-        save = function_raw("BOTC_CustomSaveBank")
+        # 2026-12-20 收口：写盘 / 读档各只有一个入口，save / load 都走它
+        self.assertIn("BOTC_CustomInsSave(bk, sec);", function_raw("BOTC_CustomSaveBank"))
+        self.assertIn("BOTC_CustomInsLoad(bk, sec);", function_raw("BOTC_CustomBankApply"))
+        save = function_raw("BOTC_CustomInsSave")
         self.assertIn('"nv"', save)
         self.assertIn('"nf" + IntToString(r), g_cInsFirst[r]', save)
         self.assertIn('"no" + IntToString(r), g_cInsOther[r]', save)
-        load = function_raw("BOTC_CustomBankApply")
+        load = function_raw("BOTC_CustomInsLoad")
         self.assertIn('"nf" + IntToString(r)', load)
         self.assertIn('"no" + IntToString(r)', load)
         # 读档 / 存档都按「已勾选且可见」过滤
         apply_body = function_body("BOTC_CustomBankApply")
         self.assertIn("BOTC_CInsClear();", apply_body)
-        self.assertIn("BOTC_CustomOrdBuild();", apply_body)
-        self.assertIn("!g_csel[r] || !BOTC_CustomRoleVisible(r)", apply_body)
-        self.assertIn("!g_csel[r] || !BOTC_CustomRoleVisible(r)", function_body("BOTC_CustomSaveBank"))
+        self.assertIn("BOTC_CustomInsLoad(bk, sec);", apply_body)
+        # 过滤口径收口到两个 helper 里：读 / 写都按「已勾选且可见」
+        self.assertIn("!g_csel[r] || !BOTC_CustomRoleVisible(r)", function_body("BOTC_CustomInsLoad"))
+        self.assertIn("!g_csel[r] || !BOTC_CustomRoleVisible(r)", function_body("BOTC_CustomInsSave"))
 
     def test_no_backup_keys_for_insert(self) -> None:
         """拍板 3：备份机制已永久取消，不新增 nfp / nop 之类的备份键。"""
@@ -567,6 +641,278 @@ class SourceWiringTests(unittest.TestCase):
         self.assertNotIn("g_cInsFirst", body)
         self.assertNotIn("g_cInsOther", body)
         self.assertNotIn("BOTC_CustomOrdBuild", body)
+
+
+class ScrollWindowTests(unittest.TestCase):
+    """竖直滚动条的可视窗口计算（用户 2026-12-20）。"""
+
+    def _h(self) -> Harness:
+        h = Harness()
+        h.install_bank()
+        return h
+
+    def test_thumb_fills_track_when_no_scroll_needed(self) -> None:
+        h = self._h()
+        self.assertEqual(h.call("BOTC_CPvThumbH", 14), 700)
+        self.assertEqual(h.call("BOTC_CPvThumbH", 5), 700)
+        self.assertEqual(h.call("BOTC_CPvThumbTop", 5, 0), 96)
+
+    def test_thumb_height_is_visible_ratio(self) -> None:
+        h = self._h()
+        # 40 行、一屏 14 行：700 × 14 / 40 = 245
+        self.assertEqual(h.call("BOTC_CPvThumbH", 40), 245)
+        # 再长的列表滑块变矮，但有下限 36，方便按住拖动
+        self.assertEqual(h.call("BOTC_CPvThumbH", 400), 36)
+
+    def test_thumb_top_tracks_shift(self) -> None:
+        h = self._h()
+        # 40 行：span = 700 - 245 = 455，den = 40 - 14 = 26
+        self.assertEqual(h.call("BOTC_CPvThumbTop", 40, 0), 96)
+        self.assertEqual(h.call("BOTC_CPvThumbTop", 40, 26), 96 + 455)
+        self.assertEqual(h.call("BOTC_CPvThumbTop", 40, 13), 96 + 227)
+        # 越界夹住，不会把滑块画到轨道外
+        self.assertEqual(h.call("BOTC_CPvThumbTop", 40, 999), 96 + 455)
+        self.assertEqual(h.call("BOTC_CPvThumbTop", 40, -5), 96)
+
+    def test_shift_round_trip(self) -> None:
+        h = self._h()
+        for shift in (0, 1, 7, 13, 20, 26):
+            top = h.call("BOTC_CPvThumbTop", 40, shift)
+            self.assertEqual(h.call("BOTC_CPvShiftAt", 40, top), shift, f"shift={shift}")
+
+    def test_shift_at_clamps_outside_track(self) -> None:
+        h = self._h()
+        self.assertEqual(h.call("BOTC_CPvShiftAt", 40, 0), 0)
+        self.assertEqual(h.call("BOTC_CPvShiftAt", 40, 9999), 26)
+        self.assertEqual(h.call("BOTC_CPvShiftAt", 5, 300), 0)   # 不需要滚动时恒为 0
+
+    def test_page_moves_one_screen_and_clamps(self) -> None:
+        h = Harness()
+        h.install_bank()
+        h.pick(301)
+        h.scope["g_cPvOpen"] = True
+        h.scope["g_cPvShift"].set(0, 0)
+        h.scope["g_cPvShift"].set(1, 0)
+        h.scope["g_cPvRows"].set(0, 40)
+        h.scope["g_cPvRows"].set(1, 40)
+        h.funcs["BOTC_CPvRender"] = lambda: None
+        h.call("BOTC_CPvPage", 0, 1)
+        self.assertEqual(h.scope["g_cPvShift"].get(0), 14)
+        h.call("BOTC_CPvPage", 0, 1)
+        self.assertEqual(h.scope["g_cPvShift"].get(0), 28)
+        h.scope["g_cPvShift"].set(0, 0)
+        h.call("BOTC_CPvPage", 0, -1)
+        self.assertEqual(h.scope["g_cPvShift"].get(0), -14)   # 夹住在渲染里做
+
+
+class SaveCloseTests(unittest.TestCase):
+    """【关闭并保存】：有改动才写盘，失败要提示且不关面板（用户 2026-12-20）。"""
+
+    def _h(self, dirty: bool, verify: bool = True, slot: int = 3) -> Harness:
+        h = Harness()
+        h.install_bank()
+        h.scope["g_cPvDirty"] = dirty
+        h.scope["g_customSlot"] = slot
+        h.saves = 0
+        h.closes = 0
+        h.notices = []
+        h.verify_ok = verify
+
+        def _save():
+            h.saves += 1
+
+        def _close():
+            h.closes += 1
+
+        def _notice(p, s):
+            h.notices.append(s)
+
+        h.funcs["BOTC_CustomSaveBank"] = _save
+        h.funcs["BOTC_CustomInsVerifySaved"] = lambda: h.verify_ok
+        h.funcs["BOTC_CPvClose"] = _close
+        h.funcs["BOTC_Notice"] = _notice
+        return h
+
+    def test_no_change_does_not_write(self) -> None:
+        h = self._h(dirty=False)
+        h.call("BOTC_CPvSaveClose")
+        self.assertEqual(h.saves, 0)
+        self.assertEqual(h.closes, 1)
+        self.assertEqual(h.notices, [])
+
+    def test_dirty_saves_then_closes(self) -> None:
+        h = self._h(dirty=True)
+        h.call("BOTC_CPvSaveClose")
+        self.assertEqual(h.saves, 1)
+        self.assertEqual(h.closes, 1)
+        self.assertTrue(any("已保存" in s for s in h.notices), h.notices)
+
+    def test_save_failure_keeps_panel_open(self) -> None:
+        h = self._h(dirty=True, verify=False)
+        h.call("BOTC_CPvSaveClose")
+        self.assertEqual(h.saves, 1)
+        self.assertEqual(h.closes, 0)
+        self.assertTrue(any("保存失败" in s for s in h.notices), h.notices)
+        self.assertTrue(h.scope["g_cPvDirty"])          # 还能直接重试
+
+    def test_no_slot_does_not_write(self) -> None:
+        h = self._h(dirty=True, slot=0)
+        h.call("BOTC_CPvSaveClose")
+        self.assertEqual(h.saves, 0)
+        self.assertEqual(h.closes, 0)
+        self.assertTrue(any("槽位" in s for s in h.notices), h.notices)
+
+
+class SaveLoadRoundTripTests(unittest.TestCase):
+    """关闭保存后重新读档，顺序必须完全一致（用户 2026-12-20）。"""
+
+    def _h(self) -> Harness:
+        h = Harness()
+        h.install_bank()
+        return h
+
+    def test_round_trip_keeps_order(self) -> None:
+        h = self._h()
+        h.pick(301, 302, 303)
+        h.insert(301, 1, 9410)     # 94 组之前
+        h.insert(302, 1, 9451)     # 94 组之后
+        h.insert(303, 0, 7051)
+        h.call("BOTC_CustomOrdBuild")
+        before_other = h.seq(1)
+        before_first = h.seq(0)
+        h.save_ins()
+        # 模拟「重新打开 / 换局」：内存清空后从 bank 读回
+        h.call("BOTC_CInsClear")
+        h.call("BOTC_CustomOrdBuild")
+        self.assertEqual(h.key(301, 1), 0)
+        h.load_ins()
+        self.assertEqual(h.key(301, 1), 9410)
+        self.assertEqual(h.key(302, 1), 9451)
+        self.assertEqual(h.key(303, 0), 7051)
+        self.assertEqual(h.seq(1), before_other)
+        self.assertEqual(h.seq(0), before_first)
+
+    def test_save_drops_unselected_keys(self) -> None:
+        h = self._h()
+        h.pick(301)
+        h.insert(301, 1, 9451)
+        h.bank[("custom3", "nf304")] = 5350     # 上一次留下的旧键
+        h.bank[("custom3", "no304")] = 9450
+        h.call("BOTC_CustomOrdBuild")
+        h.save_ins()
+        self.assertNotIn(("custom3", "nf304"), h.bank)
+        self.assertNotIn(("custom3", "no304"), h.bank)
+        self.assertEqual(h.bank[("custom3", "no301")], 9451)
+
+    def test_load_ignores_unselected_and_hidden(self) -> None:
+        h = self._h()
+        h.pick(301, 302)
+        h.insert(301, 1, 9451)
+        h.insert(302, 1, 9452)
+        h.bank[("custom3", "nf303")] = 5350    # 303 没勾选
+        h.call("BOTC_CustomOrdBuild")
+        h.save_ins()
+        # 302 取消勾选后重新读：它的插入不再生效
+        h.scope["g_csel"].set(302, False)
+        h.call("BOTC_CustomOrdBuild")
+        h.load_ins()
+        self.assertEqual(h.key(302, 1), 0)
+        self.assertEqual(h.key(301, 1), 9451)
+        self.assertEqual(h.key(303, 0), 0)
+
+    def test_load_rejects_illegal_key(self) -> None:
+        h = self._h()
+        h.pick(301)
+        h.bank[("custom3", "nv")] = 1
+        h.bank[("custom3", "nf301")] = 53      # base 0、sub 53：非法
+        h.bank[("custom3", "no301")] = 5300    # sub 0：非法
+        h.call("BOTC_CustomOrdBuild")
+        h.load_ins()
+        self.assertEqual(h.key(301, 0), 0)
+        self.assertEqual(h.key(301, 1), 0)
+
+    def test_verify_saved_detects_missing_key(self) -> None:
+        h = self._h()
+        h.pick(301)
+        h.insert(301, 1, 9451)
+        h.scope["g_customSlot"] = 3
+        h.funcs["BOTC_MyBank"] = lambda: "ME"
+        h.funcs["BOTC_CustomSection"] = lambda slot: "custom" + str(slot)
+        h.call("BOTC_CustomOrdBuild")
+        self.assertFalse(h.call("BOTC_CustomInsVerifySaved"))    # 还没写盘
+        h.save_ins()
+        self.assertTrue(h.call("BOTC_CustomInsVerifySaved"))
+        h.bank.pop(("custom3", "no301"))
+        self.assertFalse(h.call("BOTC_CustomInsVerifySaved"))
+
+
+class PreviewLayoutTests(unittest.TestCase):
+    """面板压缩、滚动条接线与保存按钮的源码结构断言。"""
+
+    def _const(self, source: str, name: str) -> int:
+        match = re.search(rf"const int\s+{name}\s*=\s*(-?\d+);", source)
+        self.assertIsNotNone(match, name)
+        return int(match.group(1))
+
+    def test_panel_fits_ui_space(self) -> None:
+        """宽高比审计：内部 UI 高度固定 1200、宽度 1600/1920/2133，面板必须 ≤1560×1120 且居中。"""
+        source = load_script()
+        w = self._const(source, "c_pvW")
+        h = self._const(source, "c_pvH")
+        self.assertLessEqual(w, 1560, f"面板宽 {w} 超过 1560")
+        self.assertLessEqual(h, 1120, f"面板高 {h} 超过 1120")
+        self.assertIn("DialogCreate(c_pvW, c_pvH, c_anchorCenter, c_pvOffX, c_pvOffY, false);", source)
+        self.assertFalse("c_anchorTopLeft, c_pvOffX" in source)
+        self.assertIn("c_pvVisRows = 14", source)
+        self.assertIn("c_pvTrackH = 700", source)
+
+    def test_controls_stay_inside_panel(self) -> None:
+        """底排按钮与说明行必须在面板高度以内（防止再次出现按钮落到屏外）。"""
+        source = load_script()
+        h = self._const(source, "c_pvH")
+        tops = [int(m.group(1)) for m in re.finditer(r"BOTC_New(?:Button|Label)\(g_cPvDlg, [^;]*?, (\d+), ", source)]
+        self.assertTrue(tops)
+        for top in tops:
+            self.assertLess(top, h, f"控件 y={top} 超出面板高 {h}")
+        self.assertLessEqual(self._const(source, "c_pvRowsTop") + self._const(source, "c_pvTrackH"), 900)
+
+    def test_row_arrays_cover_both_columns(self) -> None:
+        """行按钮数组容量必须够放两栏 × 一屏行数（改 c_pvVisRows 时最容易漏）。"""
+        source = load_script()
+        need = 2 * self._const(source, "c_pvVisRows")
+        for name in ("g_cPvRowBtn", "g_cPvRowRole"):
+            match = re.search(rf"int\[(\d+)\]\s+{name};", source)
+            self.assertIsNotNone(match, name)
+            self.assertGreaterEqual(int(match.group(1)), need, f"{name} 放不下两栏 {need} 行")
+
+    def test_scrollbar_wired_into_mouse_events(self) -> None:
+        down = function_body("BOTC_DlgDragDown_Func")
+        self.assertIn("BOTC_CPvScrollPress(p, mx, my)", down)
+        move = function_body("BOTC_DlgDragMove_Func")
+        self.assertIn("BOTC_CPvScrollDrag(p, EventMouseMovedPosYUI())", move)
+        up = function_body("BOTC_DlgDragUp_Func")
+        self.assertIn("g_cPvDrag = -1", up)
+
+    def test_thumb_size_follows_ratio(self) -> None:
+        body = function_body("BOTC_CPvRenderSide")
+        self.assertIn("BOTC_CPvThumbH(total)", body)
+        self.assertIn("BOTC_CPvThumbTop(total, g_cPvShift[side])", body)
+        self.assertIn("DialogControlSetSize(g_cPvThumb[side]", body)
+
+    def test_no_wheel_hookup(self) -> None:
+        # 本版本没有原生滚轮事件，代码里不应出现半截滚轮绑定
+        self.assertFalse("MouseWheel" in load_script())
+
+    def test_save_button_wired(self) -> None:
+        self.assertIn('"关闭并保存"', load_script())
+        click = function_body("BOTC_CPvClick")
+        self.assertIn("if (c == g_cPvSaveBtn) {", click)
+        self.assertIn("BOTC_CPvSaveClose();", click)
+        self.assertIn("g_cPvDirty = true;", click)
+
+    def test_dirty_reset_on_open_and_close(self) -> None:
+        self.assertIn("g_cPvDirty = false;", function_body("BOTC_CPvOpen"))
+        self.assertIn("g_cPvDirty = false;", function_body("BOTC_CPvClose"))
 
 
 if __name__ == "__main__":
