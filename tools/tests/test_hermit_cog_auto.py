@@ -32,6 +32,7 @@ TEAM_OF = {
     0: 0,      # 洗衣妇（镇民）
     1: 0,      # 图书管理员（镇民）
     3: 0,      # 厨师（镇民）
+    8: 1,      # 管家（外来者）
     14: 1,     # 酒鬼（外来者）
     38: 1,     # 疯子（外来者）
     118: 0,    # 悟道者（镇民）
@@ -335,6 +336,56 @@ class MarionetteBelievingHermitTests(unittest.TestCase):
         body = function_body(self.text, "BOTC_MarionetteRoleSync")
         self.assertIn("((r >= 0 && r <= 172) || r == 174)", body)
         self.assertIn("BOTC_RoleTeam(r) <= 1", body)
+
+
+class MarionetteFakePoolHermitTests(unittest.TestCase):
+    """剧本含酒鬼 / 疯子时，提线木偶的假身份池要排除隐士（174），与悟道者同口径。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        cls.body = executable(function_body(cls.text, "BOTC_MarionetteFakeRole", clean=False))
+        cls.wudao_body = executable(function_body(cls.text, "BOTC_WudaoCogHermitOk"))
+
+    def run_pick(self, board_roles: list[int], seat: int = 7):
+        scope, funcs, _ = hermit_scope(board_roles, seat)
+        board = _Board(7, board_roles)
+        funcs["BOTC_BiasRolePick"] = lambda mode, self_seat: -1     # 强制走外来者兜底池
+        funcs["BOTC_RoleInPlay"] = lambda r: False
+        funcs["BOTC_DealAtheistKeep"] = lambda pct: True
+        funcs["BOTC_WudaoCogHermitOk"] = lambda: bool(
+            run_function_body(self.wudao_body, {}, {"BOTC_BoardHasRole": board.board_has_role})
+        )
+        scope["g_athDeal"] = False
+        pick = run_function_body(self.body, scope, funcs, params=["self"], args=[seat])
+        return pick, scope
+
+    def test_hermit_excluded_when_board_has_drunk(self) -> None:
+        pick, _ = self.run_pick([14, 174, 8])
+        self.assertEqual(pick, 8)                                       # 隐士被排除，退到别的外来者
+
+    def test_hermit_excluded_when_board_has_lunatic(self) -> None:
+        pick, _ = self.run_pick([38, 174, 8])
+        self.assertEqual(pick, 8)
+
+    def test_hermit_alone_yields_no_fake_role(self) -> None:
+        # 只剩隐士可选 → 返回 -1，由说书人手选，绝不偷偷拿 174 顶上
+        pick, _ = self.run_pick([14, 38, 174])
+        self.assertEqual(pick, -1)
+
+    def test_hermit_allowed_when_board_has_no_drunk_or_lunatic(self) -> None:
+        pick, _ = self.run_pick([174])
+        self.assertEqual(pick, 174)                                     # 口径不变：不含酒鬼 / 疯子仍可当假身份
+
+    def test_guard_is_shared_with_wudao(self) -> None:
+        body = function_body(self.text, "BOTC_MarionetteFakeRole")
+        self.assertIn("if (r == 174 && !BOTC_WudaoCogHermitOk())", body)
+        tier = executable(function_body(self.text, "BOTC_BiasRoleTier"))
+        scope, funcs, _ = hermit_scope([174])
+        funcs["BOTC_BoardHasRole"] = lambda r: False
+        self.assertEqual(
+            run_function_body(tier, scope, funcs, params=["r"], args=[174]), 99
+        )                                                               # 第一层镇民池本来就不含隐士
 
 
 class BarberCogCoverHermitTests(unittest.TestCase):

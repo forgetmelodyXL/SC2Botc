@@ -113973,6 +113973,12 @@ int BOTC_MarionetteFakeRole (int self) {
             if (r == 14 || r == 38) {
                 continue;
             }
+            // 【剧本含酒鬼 / 疯子时隐士不当提线木偶的假身份】（用户 2026-12-21）：
+            //   与悟道者那条同口径（BOTC_WudaoCogHermitOk）—— 这时隐士自身已带认知偏差，
+            //   不能再被另一层认知覆盖借走；其余外来者照旧可以当假身份。
+            if (r == 174 && !BOTC_WudaoCogHermitOk()) {
+                continue;
+            }
             if (BOTC_RoleTeam(r) != team) {
                 continue;
             }
