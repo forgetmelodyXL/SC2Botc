@@ -246,9 +246,10 @@
   之后每夜先弹判定 36「是否继续欺骗」：点「是」当夜才按假能力位次唤醒（效果不生效），
   点「否」与首夜【跳过】都走 `BOTC_LunFakeCancel()`，此后不再提示、`BOTC_LunFakeNightOrder()` 恒为 0；
   判定 36 被其它判定顶掉按未答处理（只清 `g_lunFakeAskNight`，不得静默取消假能力）；
-  玩家侧文案：恶魔 `【信息】因科学怪人，你的恶魔能力额外拥有了「X」的能力`、
+  玩家侧文案：恶魔 `【信息】你被赋予了「X」的能力`、
   科学怪人 `【信息】你赋予了恶魔「X」的能力`，两份各自点名角色且互不相同，
-  疯子假能力与恶魔那句**逐字相同**（`MessageParityHarness` 用例锁定）；
+  都不出现「科学怪人」「额外拥有」这类来源分句；疯子假能力与恶魔那句**逐字相同**
+  （`MessageParityHarness` 用例锁定，说书人侧回执不变）；
   `g_roleAct == 5`（祖母 22 / 灵言师 85 等）只在发放当夜演一次，不得每夜重复唤醒。
   覆盖见 `tools/tests/test_lunatic_fake_ability.py`。
 - 理发师交换来源 `g_barberFrom` 只在理发师夜序之后补记；`BOTC_BarberOpen()` 在 `g_barberWait` 仍为真时不得直接返回，`BOTC_SkillBtnRender()` 不得关闭理发师正在用的面板。

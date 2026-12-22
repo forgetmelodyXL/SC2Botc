@@ -1,8 +1,8 @@
 """「科学怪人 × 疯子」假能力独立夜序与重复唤醒收口的回归检查（2026-12-22）。
 
 口径（用户原话整理）：
-  · 剧本角色列表上有科学怪人（132）时，说书人才可以骗疯子「因为科学怪人，
-    你的恶魔能力额外拥有了一个不在场的镇民 / 外来者能力」；132 这次不必真的在场。
+  · 剧本角色列表上有科学怪人（132）时，说书人才可以骗疯子「你被赋予了
+    〈角色〉的能力」，与真恶魔收到的那一句逐字一致；132 这次不必真的在场。
   · 首夜在科学怪人的夜序位次（夜序表 132 = 第 4 位）之后单独插一步选角色；
     132 不在场也照插。
   · 之后每夜在假能力自己的夜序之前先问一次「今晚是否继续欺骗」：
@@ -611,10 +611,23 @@ class LunFakeWiringTests(unittest.TestCase):
         demon = h.demon_inbox()
         boffin = h.boffin_inbox()
         lunatic = h.lunatic_inbox()
-        self.assertEqual(demon, ["【信息】因科学怪人，你的恶魔能力额外拥有了「共情者」的能力"])
+        self.assertEqual(demon, ["【信息】你被赋予了「共情者」的能力"])
         self.assertEqual(boffin, ["【信息】你赋予了恶魔「共情者」的能力"])
         self.assertEqual(lunatic, demon, "疯子收到的私聊必须与真恶魔完全相同")
         self.assertEqual(len(lunatic), 1, "不能多发一条只有假能力才有的说明")
+
+    def test_player_text_has_no_boffin_specific_wording(self) -> None:
+        # 定稿口径：玩家侧只说「被赋予了〈角色〉的能力」，不得出现只有真科怪才有的来源说明，
+        #   否则疯子假能力没法与真恶魔逐字一致。
+        h = MessageParityHarness()
+        for label, text in (
+            ("恶魔", h.demon_inbox()[0]),
+            ("科学怪人", h.boffin_inbox()[0]),
+            ("疯子", h.lunatic_inbox()[0]),
+        ):
+            with self.subTest(seat=label):
+                for banned in ("因为科学怪人", "因科学怪人", "恶魔能力额外拥有", "额外拥有", "你得知"):
+                    self.assertNotIn(banned, text)
 
     def test_demon_and_boffin_messages_are_distinct(self) -> None:
         h = MessageParityHarness()
@@ -624,7 +637,7 @@ class LunFakeWiringTests(unittest.TestCase):
         self.assertIn("共情者", demon[0], "恶魔文案要点名角色")
         self.assertIn("共情者", boffin[0], "科学怪人文案要点名角色")
         self.assertNotIn("你赋予了恶魔", demon[0], "恶魔文案不能说成是他赋予的")
-        self.assertNotIn("你的恶魔能力额外拥有", boffin[0], "科怪文案不能说成是他额外拥有")
+        self.assertNotIn("你被赋予了", boffin[0], "科怪文案不能说成是他被赋予的")
 
     def test_no_fake_minion_hint(self) -> None:
         body = function_body("BOTC_LunFakeAbilPick").replace("\r\n", "\n")
