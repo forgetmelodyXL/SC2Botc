@@ -52,7 +52,8 @@
   （`g_lunFakeAskNight` 收口）。原来挂在 `BOTC_BoffinSetRecipient()` 末尾的那次调用已删除。
 - 范围：`BOTC_LunFakeRoleAllowed()` = 善良阵营角色（镇民 / 外来者），**在场与不在场都可以**；
   相克排除与科学怪人共用 `BOTC_BoffinRoleBanned()`（14 酒鬼 / 38 疯子 / 62 理发师 / 74 食人族 /
-  80 农夫 / 91 小精灵 / 97 政客 / 101 异端分子 / 117 变脸师 / 118 悟道者 / 124 鸩 / 148 食人魔）。
+  80 农夫 / 91 小精灵 / 97 政客 / 101 异端分子 / 117 变脸师 / 118 悟道者 / 124 鸩 / 148 食人魔 /
+  169 戏子（改））。
 - 演戏：只发私聊（「因为科学怪人，你的恶魔能力额外拥有了「X」的能力」+「你得知X」），
   `g_lunFakeAbil` 不进能力层；唤醒时 `BOTC_SkillWorks()` 对 `g_lunFakeAct` 直接返回 false，
   面板照开、效果一律不生效，也不影响真恶魔与科学怪人的结算。
@@ -60,6 +61,8 @@
   是 → `g_lunFakeKeepNight` 记当夜，`BOTC_LunFakeNightOrder()` 才返回假能力位次；
   否 → `BOTC_LunFakeCancel()` 收回并置 `g_lunFakeStop`，此后不再提示也不再唤醒。
   首夜点【跳过】同样走 `BOTC_LunFakeCancel()`，之后不再有继续提示。
+  判定框被别的判定顶掉时按「未答」处理（`BOTC_JudgeAsk()` 对 kind 36 只把 `g_lunFakeAskNight`
+  清回 0，不调用取消入口），下一次点【唤醒下一个】会重新询问。
 - 一次性：假能力角色若是 `g_roleAct == 5`（祖母 22 / 灵言师 85 / 小精灵 91 等）只演发放当夜一次；
   自定义角色按自己的插入键判断（只有首夜键的一次性角色不跨夜重复）。
 

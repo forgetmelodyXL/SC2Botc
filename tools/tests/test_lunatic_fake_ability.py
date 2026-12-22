@@ -64,10 +64,10 @@ ROLE_ACT = {
     EMPATH: 1, GRANDMA: 5, MEZE: 5, SPRITE: 5, POISONER: 6, WITCH: 6,
 }
 ROLE_TEAM = {
-    EMPATH: 0, GRANDMA: 0, MEZE: 0, SPRITE: 0,
+    EMPATH: 0, GRANDMA: 0, MEZE: 0, SPRITE: 0, 169: 0,
     POISONER: 2, WITCH: 2, LUNATIC: 3, BOFFIN: 2,
 }
-ROLE_ALIGN = {EMPATH: 0, GRANDMA: 0, MEZE: 0, SPRITE: 0}
+ROLE_ALIGN = {EMPATH: 0, GRANDMA: 0, MEZE: 0, SPRITE: 0, 169: 0}
 
 
 def load_script() -> str:
@@ -428,10 +428,15 @@ class LunFakeSelectionTests(unittest.TestCase):
                 self.assertFalse(self.h.fake_allowed(role))
 
     def test_jinx_roles_rejected(self) -> None:
-        # 仓库现有恶魔相克清单（与科学怪人共用 BOTC_BoffinRoleBanned）。
-        for role in (14, 38, 62, 74, 80, 91, 97, 101, 117, 118, 124, 148):
+        # 仓库恶魔相克清单（与科学怪人共用 BOTC_BoffinRoleBanned），含 169 戏子（改）。
+        for role in (14, 38, 62, 74, 80, 91, 97, 101, 117, 118, 124, 148, 169):
             with self.subTest(role=role):
                 self.assertFalse(self.h.fake_allowed(role))
+
+    def test_role_169_rejected_on_both_sides(self) -> None:
+        # 169 戏子（改）是善良阵营，只靠相克清单排除：真实科怪与疯子假能力都必须选不到。
+        self.assertFalse(self.h.fake_allowed(169))
+        self.assertFalse(self.h.boffin_allowed(169))
 
     def test_real_boffin_filter_unchanged(self) -> None:
         # 真实科学怪人仍然要求「不在场」；假能力放行在场角色，两者只共享相克清单。
@@ -469,6 +474,17 @@ class LunFakeWiringTests(unittest.TestCase):
         # 两份候选共用同一份相克清单，避免以后只改一边。
         self.assertIn("BOTC_BoffinRoleBanned", function_body("BOTC_BoffinRoleAllowed"))
         self.assertIn("BOTC_BoffinRoleBanned", function_body("BOTC_LunFakeRoleAllowed"))
+        self.assertIn("role == 169", function_body("BOTC_BoffinRoleBanned"))
+
+    def test_superseded_judge_means_unanswered(self) -> None:
+        # 判定 36 被别的判定顶掉时按「未答」处理：清回 g_lunFakeAskNight，不能走取消分支。
+        body = function_body("BOTC_JudgeAsk").replace("\r\n", "\n")
+        supersede = body.index("if (g_judgeKind == 36) {")
+        auto_cancel = body.index("BOTC_JudgeAnswer(0);")
+        self.assertLess(supersede, auto_cancel, "36 的特判必须排在通用自动收掉之前")
+        block = body[supersede:auto_cancel]
+        self.assertIn("g_lunFakeAskNight = 0;", block)
+        self.assertNotIn("BOTC_LunFakeCancel", block, "顶掉不能静默取消假能力")
 
     def test_night_order_requires_confirmation(self) -> None:
         body = function_body("BOTC_LunFakeNightOrder").replace("\r\n", "\n")

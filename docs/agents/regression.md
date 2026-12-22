@@ -242,9 +242,10 @@
   `BOTC_LunFakeStep()` 在首夜 132 的位次（第 4 位）之后插一次选角色面板（132 不在场也照插），
   同一夜只弹一次，`BOTC_BoffinSetRecipient()` 末尾不得再调 `BOTC_LunFakeAbilAsk()`；
   选角范围是善良阵营（镇民 / 外来者，在场与不在场都可以），相克清单与 `BOTC_BoffinRoleBanned()`
-  共用（14 / 38 / 62 / 74 / 80 / 91 / 97 / 101 / 117 / 118 / 124 / 148）。
+  共用（14 / 38 / 62 / 74 / 80 / 91 / 97 / 101 / 117 / 118 / 124 / 148 / 169）。
   之后每夜先弹判定 36「是否继续欺骗」：点「是」当夜才按假能力位次唤醒（效果不生效），
   点「否」与首夜【跳过】都走 `BOTC_LunFakeCancel()`，此后不再提示、`BOTC_LunFakeNightOrder()` 恒为 0；
+  判定 36 被其它判定顶掉按未答处理（只清 `g_lunFakeAskNight`，不得静默取消假能力）；
   `g_roleAct == 5`（祖母 22 / 灵言师 85 等）只在发放当夜演一次，不得每夜重复唤醒。
   覆盖见 `tools/tests/test_lunatic_fake_ability.py`。
 - 理发师交换来源 `g_barberFrom` 只在理发师夜序之后补记；`BOTC_BarberOpen()` 在 `g_barberWait` 仍为真时不得直接返回，`BOTC_SkillBtnRender()` 不得关闭理发师正在用的面板。
