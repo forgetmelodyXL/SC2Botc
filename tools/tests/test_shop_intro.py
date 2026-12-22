@@ -9,7 +9,10 @@
   · 队列：p=1..13 有效玩家、排除退出与被黑名单踢出者；主 tick 每 0.5 秒一条；
   · 时机：BOTC_Init 末尾、BOTC_BanCheck() 返回之后；同一地图第二局不重播；
   · 清日志 / 选板页关闭时剩余队列丢弃，不补播；
-  · 防冒名：行首【入场】系统写死，正文禁止【】、@@、玩家N、说书人、连续 ----。
+  · 防冒名：行首【入场】系统写死，正文禁止【】、@@、玩家N、说书人、连续 ----；
+  · 彩名标签自动闭合（2026-12-22）：只写 `<c val="RRGGBB">`、省略 `</c>` 时接受，
+    保存 / 预览 / 播报前按开标签出现顺序栈式补齐，已闭合的正文原样保留，
+    非法 hex、多余 `</c>` 与其它 `<…>` 仍然拒绝。
 """
 
 import sys
@@ -19,12 +22,15 @@ from pathlib import Path
 TOOL_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = TOOL_ROOT.parent
 sys.path.insert(0, str(TOOL_ROOT))
+sys.path.insert(0, str(TOOL_ROOT / "tests"))
 
 from galaxy_check import FUNCTION_DEF, mask_galaxy_comments_and_strings, matching_brace
+from galaxy_lite import run_function_body
 
 SCRIPT = PROJECT_ROOT / "scripts" / "BOTC.galaxy"
 
 ALLOWED_PUNCT = "，。！？、；：…—～·（）《》"
+HEX_CHARS = set("0123456789abcdefABCDEF")
 
 
 def load() -> str:
@@ -55,6 +61,67 @@ def function_body_raw(source: str, name: str) -> str:
         if closing >= 0:
             return source[opening + 1 : closing]
     raise AssertionError(f"脚本里找不到函数 {name}()")
+
+
+def strip_comments(text: str) -> str:
+    """去掉 // 与 /* */ 注释，但保留字符串字面量（galaxy_lite 要执行真实源码）。"""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_string = False
+    while i < n:
+        char = text[i]
+        following = text[i + 1] if i + 1 < n else ""
+        if in_string:
+            out.append(char)
+            if char == "\\" and following:
+                out.append(following)
+                i += 2
+                continue
+            if char == '"':
+                in_string = False
+            i += 1
+            continue
+        if char == '"':
+            in_string = True
+            out.append(char)
+            i += 1
+            continue
+        if char == "/" and following == "/":
+            while i < n and text[i] not in "\r\n":
+                i += 1
+            continue
+        if char == "/" and following == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i += 2
+            continue
+        out.append(char)
+        i += 1
+    return "".join(out)
+
+
+def executable_body(source: str, name: str) -> str:
+    """函数体原文只去注释（保留字符串与中文），供 galaxy_lite 执行。"""
+    clean = mask_galaxy_comments_and_strings(source)
+    for match in FUNCTION_DEF.finditer(clean):
+        if match.group(1) != name:
+            continue
+        opening = match.end() - 1
+        closing = matching_brace(clean, opening)
+        if closing >= 0:
+            return strip_comments(source[opening + 1 : closing])
+    raise AssertionError(f"脚本里找不到函数 {name}()")
+
+
+def as_byte_view(text: str) -> str:
+    """Galaxy 的 StringLength / StringSub 按字节计，这里一个字节当一个字符喂给解释器。"""
+    return text.encode("utf-8").decode("latin-1")
+
+
+def from_byte_view(text: str) -> str:
+    return text.encode("latin-1").decode("utf-8")
 
 
 class ShopIntroPurchaseTests(unittest.TestCase):
@@ -225,7 +292,8 @@ class ShopIntroColorGateTests(unittest.TestCase):
         self.assertIn("canColor = BOTC_ShopHasColor(p);", body)
         self.assertIn("if (!canColor)", body)
         self.assertIn("s = BOTC_ChatNoColor(s);", body)
-        self.assertIn("if (canColor && !BOTC_ValidColorName(s))", body)
+        # 【自动补齐 </c>】（2026-12-22）：校验改用补齐函数，只写开标签不再算格式错误。
+        self.assertIn("if (canColor && StringLength(BOTC_ShopIntroColorClosed(s)) <= 0)", body)
 
     def test_save_strips_color_when_not_purchased(self) -> None:
         body = function_body(self.text, "BOTC_ShopIntroSave")
@@ -392,6 +460,164 @@ class ShopIntroGlobalsTests(unittest.TestCase):
         first_reset = body.index("g_shopIntroQN = 0;")
         guard = body.index("if (g_shopIntroQueued)")
         self.assertLess(first_reset, guard)
+
+
+class ShopIntroColorCloseTests(unittest.TestCase):
+    """只写开标签时自动补齐 `</c>`：直接执行 BOTC_ShopIntroColorClosed() 的真实函数体。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load()
+        cls.body = executable_body(cls.text, "BOTC_ShopIntroColorClosed")
+
+    def close(self, text: str) -> str:
+        funcs = {
+            "StringLength": lambda s: len(s),
+            "StringSub": lambda s, start, end: s[start - 1 : end],
+            "BOTC_IsHexChar": lambda ch: ch != "" and ch in HEX_CHARS,
+        }
+        result = run_function_body(self.body, {"s": as_byte_view(text)}, funcs)
+        return from_byte_view(result)
+
+    def test_single_unclosed_tag_is_closed(self) -> None:
+        self.assertEqual(
+            self.close('<c val="ffffff">大家好'),
+            '<c val="ffffff">大家好</c>',
+        )
+
+    def test_unclosed_tag_in_the_middle_closes_at_end(self) -> None:
+        self.assertEqual(
+            self.close('前<c val="ff0000">中后'),
+            '前<c val="ff0000">中后</c>',
+        )
+
+    def test_multiple_unclosed_tags_pair_as_stack(self) -> None:
+        # 按开标签出现顺序栈式配对：后开的先补，两个 `</c>` 都落在正文末尾。
+        self.assertEqual(
+            self.close('<c val="ff0000">红<c val="00ff00">绿'),
+            '<c val="ff0000">红<c val="00ff00">绿</c></c>',
+        )
+        self.assertEqual(
+            self.close('<c val="111111">A<c val="222222">B<c val="333333">C'),
+            '<c val="111111">A<c val="222222">B<c val="333333">C</c></c></c>',
+        )
+
+    def test_already_closed_text_is_untouched(self) -> None:
+        for text in (
+            '<c val="ff0000">红</c>',
+            '前<c val="ff0000">红</c>后<c val="00ff00">绿</c>',
+            '<c val="ff0000"><c val="00ff00">嵌套</c></c>',
+            "没有任何标签的纯文字",
+        ):
+            self.assertEqual(self.close(text), text, text)
+
+    def test_hex_case_is_preserved(self) -> None:
+        self.assertEqual(
+            self.close('<c val="FFFFFF">大写'),
+            '<c val="FFFFFF">大写</c>',
+        )
+        self.assertEqual(
+            self.close('<c val="AaBbCc">混合'),
+            '<c val="AaBbCc">混合</c>',
+        )
+
+    def test_tag_spelling_variants_are_still_rejected(self) -> None:
+        # 标签名大小写、单引号、缺字符、多余空格都按原规则拒绝，不放宽。
+        for text in (
+            '<c VAL="ffffff">大写标签',
+            '<C val="ffffff">大写标签',
+            "<c val='ffffff'>单引号",
+            '<c  val="ffffff">双空格',
+            '<c val="ffffff" >多余空格',
+            '<c val="fffff">五位',
+            '<c val="fffffff">七位',
+            '<c val="gggggg">非十六进制',
+            '<c val="ff 000">含空格',
+            '<c val="">空值',
+            '<c val=ffffff>缺引号',
+        ):
+            self.assertEqual(self.close(text), "", text)
+
+    def test_other_tags_and_at_sign_are_still_rejected(self) -> None:
+        for text in (
+            "<b>粗体</b>",
+            '<c val="ffffff">正常<i>斜体',
+            "带@符号",
+            "带>尖括号",
+        ):
+            self.assertEqual(self.close(text), "", text)
+
+    def test_unexpected_closing_tag_is_rejected(self) -> None:
+        # 没有对应开标签的多余 `</c>` 属于顺序异常，不静默丢弃，直接判格式错误。
+        for text in (
+            "前</c>后",
+            '<c val="ffffff">A</c></c>',
+            "</c>",
+        ):
+            self.assertEqual(self.close(text), "", text)
+
+    def test_empty_input_returns_empty(self) -> None:
+        self.assertEqual(self.close(""), "")
+
+    def test_long_input_is_kept_whole(self) -> None:
+        text = '<c val="abcdef">' + "字" * 20 + '<c val="123456">' + "词" * 20
+        result = self.close(text)
+        self.assertEqual(result, text + "</c></c>")
+        self.assertEqual(len(from_byte_view(as_byte_view(result))), len(text) + 8)
+
+    def test_save_then_edit_roundtrip_is_stable(self) -> None:
+        # 保存写入的是补齐后的正文；再次打开编辑框读回、再存一次不得重复补或改写。
+        for text in (
+            '<c val="ffffff">大家好',
+            '<c val="ff0000">红<c val="00ff00">绿',
+            '<c val="ff0000">红</c>蓝',
+            "纯文字",
+        ):
+            saved = self.close(text)
+            self.assertEqual(self.close(saved), saved, text)
+            # 在已保存正文后面继续输入，仍然只补最后缺的那一个闭合标签。
+            edited = saved + '<c val="0000ff">追加'
+            self.assertEqual(self.close(edited), edited + "</c>", text)
+
+    def test_visible_text_is_unaffected(self) -> None:
+        # 补齐只影响渲染闭合，不改变去掉标签后的可见文字。
+        body = function_body(self.text, "BOTC_ShopIntroCheck")
+        self.assertIn("v = BOTC_ChatNoColor(s);", body)
+
+
+class ShopIntroColorCloseWiringTests(unittest.TestCase):
+    """保存 / 预览 / 播报三条路径都在入库或显示前补齐，提示文案不改。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load()
+
+    def test_save_preview_body_all_close_tags(self) -> None:
+        for name in ("BOTC_ShopIntroSave", "BOTC_ShopIntroPreview", "BOTC_ShopIntroBody"):
+            body = function_body(self.text, name)
+            self.assertIn("s = BOTC_ShopIntroColorClosed(s);", body, name)
+
+    def test_save_writes_closed_text_in_the_same_order(self) -> None:
+        raw = function_body_raw(self.text, "BOTC_ShopIntroSave")
+        close = raw.index("s = BOTC_ShopIntroColorClosed(s);")
+        write = raw.index('BankValueSetFromString(bk, "shop", "introTxt", s);')
+        self.assertLess(close, write, "必须先补齐再写 bank")
+
+    def test_format_error_prompt_unchanged(self) -> None:
+        raw = function_body_raw(self.text, "BOTC_ShopIntroSave")
+        self.assertIn('颜色代码格式不正确：只允许 <c val=\\"RRGGBB\\">文字</c>。', raw)
+        preview = function_body_raw(self.text, "BOTC_ShopIntroPreview")
+        self.assertIn('预览不可用：颜色代码只允许 <c val=\\"RRGGBB\\">文字</c>。', preview)
+
+    def test_color_function_declared_and_hex_still_checked(self) -> None:
+        lines = {line.strip() for line in self.text.splitlines()}
+        self.assertIn(
+            "string BOTC_ShopIntroColorClosed (string s);  // 入场播报：补齐漏写的 </c>（非法返回空串）",
+            lines,
+        )
+        body = function_body(self.text, "BOTC_ShopIntroColorClosed")
+        self.assertIn("BOTC_IsHexChar(StringSub(code, j, j))", body)
+        self.assertIn("for (j = 1; j <= 6; j += 1)", body)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,9 @@
 > ② 保存校验除「最多 20 字（颜色标签不计入）」外，还按逐字符白名单与禁用词判定
 > （`BOTC_ShopIntroCheck()` 返回 3）；③ 播报严格晚于场次播报与黑名单踢人，且快速选板（`g_boardOpen` 为假）时
 > 整队丢弃剩余条目，§6 只写到「被清空风险」；④ 购买、输入、保存、预览、清空（停播不退款）都按物理玩家号
-> `1..13` 各一套控件。
+> `1..13` 各一套控件；⑤ 彩名标签按 2026-12-22 口径处理：只写开标签 `<c val="RRGGBB">` 省略 `</c>` 时接受，
+> 保存 / 预览 / 播报前由 `BOTC_ShopIntroColorClosed()` 按开标签顺序栈式补齐，已闭合原样保留；
+> 与本稿 §5.4 / §7 的「丢弃多余 `</c>`」不同，多余 `</c>` 属顺序异常，仍按格式错误拒绝（返回 4）。
 
 返回 [AGENTS.md](../../AGENTS.md)。商城与颜色名称现状见 [game-flow.md](game-flow.md) 第 179–181 条、
 [ui-and-sessions.md](ui-and-sessions.md) 第 7 节，窗口与点击约定见 [ui-interaction-conventions.md](../../ui-interaction-conventions.md)。

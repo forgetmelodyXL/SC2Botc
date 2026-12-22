@@ -52,7 +52,7 @@ TOKEN_RE = re.compile(
     r"""
       (?P<space>\s+)
     | (?P<number>\d+)
-    | (?P<string>"[^"\n]*")
+    | (?P<string>"(?:\\.|[^"\\\n])*")
     | (?P<name>[A-Za-z_][A-Za-z_0-9]*)
     | (?P<op>==|!=|<=|>=|&&|\|\||\+=|-=|\*=|/=|[+\-*/%<>=!(){}\[\];,])
     """,
@@ -60,6 +60,21 @@ TOKEN_RE = re.compile(
 )
 
 KEYWORDS = {"if", "else", "for", "while", "continue", "break", "return", "int", "bool", "true", "false"}
+
+
+def unescape_string(raw: str) -> str:
+    """把字面量里的 `\\"` / `\\\\` 还原成 `"` / `\\`（Galaxy 用反斜杠转义引号）。"""
+    out: list[str] = []
+    index = 0
+    while index < len(raw):
+        char = raw[index]
+        if char == "\\" and index + 1 < len(raw):
+            out.append(raw[index + 1])
+            index += 2
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
 
 
 def tokenize(text: str) -> list[tuple[str, str]]:
@@ -286,7 +301,7 @@ class Parser:
         if kind == "number":
             return ("number", int(value))
         if kind == "string":
-            return ("str", value[1:-1])
+            return ("str", unescape_string(value[1:-1]))
         if kind == "name":
             if value == "true":
                 return ("bool", True)
