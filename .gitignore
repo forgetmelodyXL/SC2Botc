@@ -34,6 +34,9 @@ tools/python.local.cmd
 .idea/
 *.code-workspace
 
+# Chat / editor attachment cache (never part of the map or toolchain)
+.attachments/
+
 # OS files
 Thumbs.db
 Desktop.ini
