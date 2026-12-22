@@ -2169,6 +2169,9 @@ int         g_lunFakeAbilTo; // 拿到假能力的疯子座位
 int         g_lunFakeNight;  // 发假能力的夜号，当作这份假能力的「首夜」
 int         g_lunFakeActed;  // 假能力已经行动过的夜号（同一夜不重复唤醒）
 int         g_lunFakeEditSeat; // 正在为其挑选假能力的疯子座位
+int         g_lunFakeAskNight; // 【疯子·假能力】已经弹过「是否继续欺骗」的夜号（同一夜只弹一次）
+int         g_lunFakeKeepNight; // 【疯子·假能力】说书人确认继续欺骗的夜号（未确认的夜晚不唤醒）
+bool        g_lunFakeStop;   // 【疯子·假能力】首夜跳过 / 中途点否：此后不再提示，也不再按假能力唤醒
 bool[14]    g_lunFakeAct;    // 这个座位正在按假能力唤醒 / 行动（按中毒 / 醉酒处理：面板照常，效果不生效）
 // 【首夜情报合批】：恶魔与疯子的爪牙 / 提线木偶 / 国王 / 书生等信息先按原夜序收集，
 //   到第 20 位书生信息处理完后各合成一条私聊，避免从消息到达顺序分辨信息来源。
@@ -4139,6 +4142,7 @@ void   BOTC_BoffinRecipientSync ();
 bool   BOTC_BoffinActiveFor (int q, int role);
 bool   BOTC_BoffinMustStayEvil (int q);
 bool   BOTC_BoffinRoleAllowed (int role);
+bool   BOTC_BoffinRoleBanned (int role);
 bool   BOTC_BoffinNestedHasRole (int q, int role);
 int    BOTC_BoffinNestedSourceFor (int q, int role);
 bool   BOTC_BoffinNestedWorksAt (int src, int q);
@@ -4754,9 +4758,13 @@ bool   BOTC_LunaticMinionAsk (int seat);      // 【疯子·假爪牙】假疯�
 void   BOTC_LunaticFakeKillAsk ();            // 【疯子·假疯子】每晚询问是否告知「假疯子」杀了谁
 int    BOTC_LunFakeBelievedRole (int q);      // 疯子以为自己是什么恶魔
 int    BOTC_LunFakeNightOrder (int q);        // 【疯子·假能力】假能力的夜序
-void   BOTC_LunFakeAbilAsk (int seat);        // 【疯子·假能力】科学怪人行动后询问是否发给疯子
+int    BOTC_LunFakeAskOrder (int q);          // 【疯子·假能力】独立夜序（首夜选角色 / 每夜继续提示）的位次
+void   BOTC_LunFakeAbilAsk (int seat);        // 【疯子·假能力】独立夜序：首夜问是否发给疯子
 void   BOTC_LunFakeAbilPick (int role);       // 【疯子·假能力】选定一个善良角色
-int    BOTC_LunFakeRoleAllowed (int role);
+int    BOTC_LunFakeRoleAllowed (int role);    // 【疯子·假能力】可选范围：善良角色（在场也可以）
+void   BOTC_LunFakeContinueAsk ();            // 【疯子·假能力】每夜问是否继续欺骗
+void   BOTC_LunFakeCancel ();                 // 【疯子·假能力】跳过 / 点否：收回并停止提示
+bool   BOTC_LunFakeStep (int stepOrd);        // 【疯子·假能力】独立夜序节点
 int    BOTC_LunFakeRoleByName (string s);     // 按中文角色名反查角色索引
 void   BOTC_LunInfoClean ();                  // 【疯子信息合批】丢弃攒下的内容
 void   BOTC_LunInfoAdd (int seat, string line); // 【疯子信息合批】把一条信息攒起来
@@ -23946,6 +23954,9 @@ void BOTC_ResetGameVars () {
     g_lunFakeNight = 0;
     g_lunFakeActed = 0;
     g_lunFakeEditSeat = 0;
+    g_lunFakeAskNight = 0;
+    g_lunFakeKeepNight = 0;
+    g_lunFakeStop = false;
     for (i = 1; i <= 13; i += 1) {
         g_lunFakeAct[i] = false;
     }
@@ -42653,7 +42664,9 @@ void BOTC_PickChoose (int ob, int idx) {
             BOTC_LunFakeAbilPick(idx);
         }
         else {
-            BOTC_PmStore(g_teller, "【疯子·假能力】已跳过，这次不给疯子假能力。");
+            // 【首夜跳过】（2026-12-22）：本局不再给疯子假能力，之后也不再弹继续提示。
+            BOTC_LunFakeCancel();
+            BOTC_PmStore(g_teller, "【疯子·假能力】首夜已跳过：本局不给疯子假能力，之后也不再提示。");
         }
         return;
     }
@@ -43832,6 +43845,8 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
             g_lunFakeAbilTo = 0;
             g_lunFakeNight = 0;
             g_lunFakeActed = 0;
+            g_lunFakeKeepNight = 0;
+            g_lunFakeStop = false;      // 记录随原身份一起收回；新身份重新按剧本判定
             BOTC_PmStore(g_teller, "【疯子·假能力】" + BOTC_NameStr(seat) + " 换了身份 → 收回那份假能力。");
         }
         g_lunFakeAct[seat] = false;
@@ -54993,7 +55008,7 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     if (mode == 32) {
         return BOTC_BoffinRoleAllowed(r);
     }
-    // 【疯子·假能力】（用户 2026-11-10）：只列镇民和外来者。
+    // 【疯子·假能力】（用户 2026-11-10；2026-12-22 最终口径）：善良阵营角色都可以，在场也行。
     if (mode == 33) {
         return (BOTC_LunFakeRoleAllowed(r) == 1);
     }
@@ -66321,8 +66336,27 @@ void BOTC_JudgeAsk (int kind, string title, int a, int b, int c) {
     if (kind == 33) { yl = "是：停止提名链"; nl = "否：继续提名"; }
     // 【洗脑师 / 狐媚娘 × 疯子目标】（用户 2026-12-21）：确认后按原逻辑继续，取消则重开选择面板。
     if (kind == 35) { yl = "是：确认生效"; nl = "否：重新选择"; }
+    // 【疯子 · 假科学怪人能力 · 每夜继续提示】（2026-12-22）：是 = 今晚仍按假能力唤醒，否 = 收回。
+    if (kind == 36) { yl = "是：继续欺骗"; nl = "否：取消假能力"; }
     if (g_judgeKind != 0) {
-        BOTC_JudgeAnswer(0);                 // 上一个没答完 → 先按「否」收掉
+        // 【疯子·假能力 · 顶掉等于未答】（2026-12-22）：判定 36 被别的判定顶掉时不能按「否」静默取消
+        //   假能力，只把这一夜记回「还没问」，下一次点【唤醒下一个】会重新弹。
+        if (g_judgeKind == 36) {
+            g_lunFakeAskNight = 0;
+            g_judgeKind = 0;
+            g_judgeA = 0;
+            g_judgeB = 0;
+            g_judgeC = 0;
+            g_judgeAskSec = 0;
+            g_judgeTimeoutAns = -1;
+            if (g_judgeDlg != 0) {
+                DialogSetVisible(g_judgeDlg, PlayerGroupAll(), false);
+            }
+            BOTC_PmStore(g_teller, "【疯子·假能力】「是否继续欺骗」被其它判定顶掉，按未答处理：下一次点【唤醒下一个】会重新询问。");
+        }
+        else {
+            BOTC_JudgeAnswer(0);                 // 上一个没答完 → 先按「否」收掉
+        }
     }
     g_judgeKind = kind;
     g_judgeA = a;
@@ -66378,6 +66412,19 @@ void BOTC_JudgeAnswer (int yes) {
         else {
             BOTC_PmStore(g_teller, "【暴乱×镇长】镇长选择继续提名。");
             BOTC_RiotPromptStart(a);
+        }
+        return;
+    }
+    // 【疯子 · 假科学怪人能力 · 每夜继续提示】（2026-12-22）：是 = 今晚仍按假能力唤醒（不产生效果），
+    //   否 = 收回假能力，此后不再提示也不再唤醒。
+    if (kind == 36) {
+        if (yes != 0) {
+            g_lunFakeKeepNight = g_nightNum;
+            BOTC_PmStore(g_teller, "【疯子·假能力】继续欺骗：" + BOTC_NameStr(a) + " 今晚仍按「" + BOTC_RoleNameSafe(g_lunFakeAbil - 1) + "」夜序被唤醒（效果不生效）。");
+        }
+        else {
+            BOTC_LunFakeCancel();
+            BOTC_PmStore(g_teller, "【疯子·假能力】已取消：之后不再提示，也不再按该假能力唤醒疯子。");
         }
         return;
     }
@@ -67607,6 +67654,23 @@ bool BOTC_BoffinMustStayEvil (int q) {
     return (BOTC_BoffinActiveFor(q, 106) || BOTC_BoffinActiveFor(q, 37));
 }
 
+// 【恶魔不能拥有的能力】（2026-12-22 抽出共用）：认知覆盖、会再次改身份、以及官方明确
+//   不允许恶魔获得的角色。科学怪人（真实赋能力）与疯子假能力共用这一份清单，
+//   改这里两边一起变，避免两份列表漂移。
+//   169 戏子（改）会让善良玩家醉酒并让善良阵营无法转变，恶魔持有会直接改写阵营判定，一并排除。
+bool BOTC_BoffinRoleBanned (int role) {
+    if (role == 14 || role == 38 || role == 62 || role == 74 || role == 80) {
+        return true;
+    }
+    if (role == 91 || role == 97 || role == 101 || role == 117 || role == 118 || role == 124 || role == 148) {
+        return true;
+    }
+    if (role == 169) {
+        return true;
+    }
+    return false;
+}
+
 bool BOTC_BoffinRoleAllowed (int role) {
     int i;
     int n;
@@ -67636,10 +67700,7 @@ bool BOTC_BoffinRoleAllowed (int role) {
     }
     // 认知覆盖、会再次改身份、或官方明确不允许恶魔获得的能力不在候选里。
     // 哲学家 / 炼金术士例外：走专用嵌套附加能力，不修改恶魔牌面。
-    if (role == 14 || role == 38 || role == 62 || role == 74 || role == 80) {
-        return false;
-    }
-    if (role == 91 || role == 97 || role == 101 || role == 117 || role == 118 || role == 124 || role == 148) {
+    if (BOTC_BoffinRoleBanned(role)) {
         return false;
     }
     return true;
@@ -67715,12 +67776,15 @@ void BOTC_BoffinSyncKnowledge () {
         if (d == g_boffinAnnouncedBy[b]) {
             continue;
         }
-        BOTC_InfoSeat(d, "【信息】你得知" + g_roleName[role]);
+        // 【接收者（恶魔）】点名角色（2026-12-22 定稿）：只说「你被赋予了「X」的能力」，
+        //   不提科学怪人、不加「额外拥有」分句——疯子假能力要逐字复用这一句，不能有假能力专属措辞。
+        BOTC_InfoSeat(d, "【信息】你被赋予了「" + g_roleName[role] + "」的能力");
         if (BOTC_SeatTrueRole(b) == 95) {
             BOTC_PmStore(g_teller, "【炼金科怪】只通知恶魔 " + BOTC_NameStr(d) + "：" + BOTC_NameStr(b) + " 给予「" + g_roleName[role] + "」能力。");
         }
         else {
-            BOTC_InfoSeat(b, "【信息】你得知" + g_roleName[role]);
+            // 【科学怪人本人】点名角色，让他知道自己给出去的是哪一个。
+            BOTC_InfoSeat(b, "【信息】你赋予了恶魔「" + g_roleName[role] + "」的能力");
             BOTC_PmStore(g_teller, "【科学怪人】" + BOTC_NameStr(b) + " 赋予恶魔 " + BOTC_NameStr(d) + "「" + g_roleName[role] + "」能力。");
         }
         g_boffinAnnouncedBy[b] = d;
@@ -67825,9 +67889,9 @@ void BOTC_BoffinSetRecipient (int q) {
     BOTC_SeatStateSync();
     BOTC_GrimRender(g_teller);
     BOTC_PmStore(g_teller, "【科学怪人】" + BOTC_NameStr(src) + " 选择「" + g_roleName[role - 1] + "」，接收者 " + BOTC_NameStr(q) + "。");
-    // 【疯子·假科学怪人能力】（用户 2026-11-10）：科学怪人这一步走完之后，可以再给疯子一份
-    //   「假的善良能力」——他只是以为自己拿到了，结算不产生任何效果。
-    BOTC_LunFakeAbilAsk(BOTC_RealLunaticSeat());
+    // 【疯子·假科学怪人能力】（2026-12-22）：原来在这里追加一次 BOTC_LunFakeAbilAsk()，
+    //   已改成独立夜序（BOTC_LunFakeStep，首夜按 132 的位次插入），同一夜只弹一次，
+    //   不再跟随科学怪人这一次赋能力流程。
 }
 
 bool BOTC_BoffinFirstWakeStep () {
@@ -67879,7 +67943,9 @@ int BOTC_ActRoleOf (int p) {
     if (p == 1 && g_pdRole > 0 && g_pdRole <= 172) {
         return g_pdRole - 1;
     }
-    if (g_lunFakeAct[p] && g_lunFakeAbil > 0 && g_lunFakeAbil <= 172) {
+    // 【自定义角色放行】（2026-12-22）：疯子假能力也可以选自定义角色（301..500），
+    //   夜序与面板都按角色 ID 合法区间放行，不再卡在 172。
+    if (g_lunFakeAct[p] && g_lunFakeAbil > 0 && BOTC_RoleIdValid(g_lunFakeAbil - 1)) {
         return g_lunFakeAbil - 1;
     }
     if (g_boffinActing[p]) {
@@ -70854,18 +70920,60 @@ int BOTC_LunFakeRoleByName (string s) {
     return -1;
 }
 
-// 【疯子 · 假科学怪人能力】（用户 2026-11-10）：剧本里有科学怪人时，科学怪人行动结束后
-//   可选给疯子一份「假的善良能力」。他只是以为自己拿到了，面板照常能开，结算什么都不产生。
+// 【疯子 · 假科学怪人能力】（用户 2026-11-10；2026-12-22 改成独立夜序 + 每夜继续提示）：
+//   剧本角色列表上有科学怪人（132）时，说书人可以骗疯子「因为科学怪人，你的恶魔能力额外拥有了
+//   一个善良角色的能力」。疯子只是以为自己拿到了：面板照常开、信息照发，
+//   结算一律不产生效果（BOTC_SkillWorks 对 g_lunFakeAct 返回 false），也不影响真恶魔与科学怪人。
+//   · 首夜：科学怪人夜序（夜序表 132 = 第 4 位）之后单独插一步选角色，132 这次不在场也照插；
+//   · 之后每夜：在假能力自己的夜序之前先问一次「今晚是否继续欺骗」，点否则收回、之后不再提示；
+//   · 可选择范围（2026-12-22 用户最终口径）：善良阵营角色（镇民 / 外来者），**在场与不在场都可以**；
+//     相克排除与科学怪人共用同一份 BOTC_BoffinRoleBanned（异端分子 / 食人魔 / 政客 / 酒鬼 /
+//     悟道者 等恶魔不能拥有的能力），不再套用科学怪人「必须不在场」的限制。
 int BOTC_LunFakeRoleAllowed (int role) {
-    // 【自定义角色放行】（用户 2026-12-13）：疯子假能力面板里，旧守卫 r>174
-    //   把自定义角色（301..500）镇民/外来者全拒掉。现在按 BOTC_RoleIdValid 放行 0..1000。
     if (!BOTC_RoleIdValid(role)) {
         return 0;
     }
     if (BOTC_RoleTeam(role) != 0 && BOTC_RoleTeam(role) != 1) {
         return 0;
     }
+    if (BOTC_RoleAlign(role) != 0) {
+        return 0;
+    }
+    if (BOTC_BoffinRoleBanned(role)) {
+        return 0;
+    }
     return 1;
+}
+
+int BOTC_LunFakeAskOrder (int q) {
+    int role;
+    int o;
+    if (q < 2 || q > 13) {
+        return 0;
+    }
+    // 首夜固定按夜序表里科学怪人自己的位置（不看他这次在不在场，也还没发假能力）。
+    if (g_nightNum <= 1) {
+        return BOTC_NoFirstOf(132);
+    }
+    if (g_lunFakeAbil <= 0) {
+        return 0;
+    }
+    role = g_lunFakeAbil - 1;
+    if (!BOTC_RoleIdValid(role)) {
+        return 0;
+    }
+    if (BOTC_RoleIsCustom(role)) {
+        o = BOTC_CustomOrdBase(role, 1);
+        if (o > 0) {
+            return o;
+        }
+        return BOTC_CustomOrdBase(role, 0);
+    }
+    o = BOTC_NoOtherOf(role);
+    if (o > 0) {
+        return o;
+    }
+    return BOTC_NoFirstOf(role);
 }
 
 void BOTC_LunFakeAbilAsk (int seat) {
@@ -70879,6 +70987,14 @@ void BOTC_LunFakeAbilAsk (int seat) {
     if (!BOTC_RoleOnBoard(132)) {
         return;
     }
+    if (g_lunFakeStop) {
+        return;
+    }
+    // 【同一夜只弹一次】原来挂在科学怪人流程末尾的那次调用已并入本独立夜序，这里统一收口。
+    if (g_lunFakeAskNight == g_nightNum) {
+        return;
+    }
+    g_lunFakeAskNight = g_nightNum;
     g_lunFakeEditSeat = seat;
     g_pickMode[g_teller] = 33;
     g_pickWho[g_teller] = 1;
@@ -70891,7 +71007,7 @@ void BOTC_LunFakeAbilAsk (int seat) {
         DialogControlSetVisible(g_pickIcon[i], PlayerGroupSingle(g_teller), false);
         DialogControlSetVisible(g_pickName[i], PlayerGroupSingle(g_teller), false);
     }
-    libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("【疯子·假能力】选一个善良角色"), PlayerGroupSingle(g_teller));
+    libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("【疯子·假能力】选一个善良角色（跳过 = 不给）"), PlayerGroupSingle(g_teller));
     DialogControlSetVisible(g_pickClear, PlayerGroupSingle(g_teller), true);
     libNtve_gf_SetDialogItemText(g_pickClear, StringToText("跳过"), PlayerGroupSingle(g_teller));
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), true);
@@ -70907,7 +71023,8 @@ void BOTC_LunFakeAbilPick (int role) {
     if (lu < 2 || lu > 13) {
         return;
     }
-    // 【自定义角色放行】（用户 2026-12-13）：疯子假能力选自定义善良角色时放行。
+    // 【与科学怪人同一套相克排除】（2026-12-22）：善良阵营（镇民 / 外来者）都行，在场也可以；
+    //   认知覆盖 / 改身份 / 官方不允许恶魔拥有的角色不在候选里；自定义角色（301..500）同样放行。
     if (!BOTC_RoleIdValid(role) || BOTC_LunFakeRoleAllowed(role) == 0) {
         BOTC_Notice(g_teller, "只能选一个善良角色。");
         return;
@@ -70916,10 +71033,103 @@ void BOTC_LunFakeAbilPick (int role) {
     g_lunFakeAbilTo = lu;
     g_lunFakeNight = g_nightNum;
     g_lunFakeActed = 0;
-    BOTC_InfoSend(lu, "【信息】你得知" + g_roleName[role], "疯子·假能力");
+    g_lunFakeStop = false;
+    g_lunFakeKeepNight = g_nightNum;
+    g_lunFakeAskNight = g_nightNum;
+    // 【与真恶魔逐字一致】（2026-12-22 定稿）：真实科学怪人给接收者（恶魔）发的是
+    //   BOTC_BoffinSyncKnowledge() 里那一句
+    //   BOTC_InfoSeat(d, "【信息】你被赋予了「X」的能力")；
+    //   疯子这边必须一字不差（分句、标点全部相同），否则他能反推自己不是恶魔。
+    BOTC_InfoSeat(lu, "【信息】你被赋予了「" + g_roleName[role] + "」的能力");
+    BOTC_PmStore(g_teller, "【疯子·假能力】已告诉 " + BOTC_NameStr(lu) + " 他额外拥有「" + g_roleName[role] + "」能力（假的，不产生任何效果）。");
 }
 
-// 假能力的夜序：和真能力一样按能力表的夜序走，只是同一夜只唤醒一次。
+// 【跳过 / 点否】收回假能力并上锁：之后不再弹继续提示，也不再按该假能力唤醒疯子。
+void BOTC_LunFakeCancel () {
+    int lu;
+    lu = g_lunFakeAbilTo;
+    g_lunFakeAbil = 0;
+    g_lunFakeAbilTo = 0;
+    g_lunFakeNight = 0;
+    g_lunFakeActed = 0;
+    g_lunFakeKeepNight = 0;
+    g_lunFakeStop = true;
+    if (lu >= 2 && lu <= 13) {
+        g_lunFakeAct[lu] = false;
+    }
+}
+
+// 【每夜继续提示】在假能力对应夜序之前先问一次：是 = 今晚仍按假能力唤醒（效果不生效），
+//   否 = 收回假能力，此后不再提示也不再唤醒。
+void BOTC_LunFakeContinueAsk () {
+    int role;
+    if (g_lunFakeAbil <= 0) {
+        return;
+    }
+    role = g_lunFakeAbil - 1;
+    if (!BOTC_RoleIdValid(role)) {
+        return;
+    }
+    g_lunFakeAskNight = g_nightNum;
+    BOTC_JudgeAsk(36, "疯子以为自己有「" + g_roleName[role] + "」的能力（科学怪人·演戏）。今晚还继续骗他吗？", g_lunFakeAbilTo, 0, 0);
+}
+
+// 【独立夜序节点】返回 true = 这一拍已经弹过面板，调用方收工等下一次点击。
+bool BOTC_LunFakeStep (int stepOrd) {
+    int lu;
+    int key;
+    if (g_lunFakeAskNight == g_nightNum) {
+        return false;
+    }
+    if (g_lunFakeStop) {
+        return false;
+    }
+    // 前提：剧本角色列表上有科学怪人（不必真的在场）。
+    if (!BOTC_RoleOnBoard(132)) {
+        return false;
+    }
+    lu = BOTC_RealLunaticSeat();
+    if (lu < 2 || lu > 13) {
+        return false;
+    }
+    if (!g_seatOn[lu] || BOTC_SeatDead(lu)) {
+        return false;
+    }
+    // ① 首夜：科学怪人位次之后插一步（132 不在场也照插）。
+    if (g_nightNum <= 1) {
+        if (g_lunFakeAbil > 0) {
+            return false;
+        }
+        key = BOTC_LunFakeAskOrder(lu);
+        if (key <= 0) {
+            return false;
+        }
+        if (stepOrd > 0 && stepOrd <= (key * 100)) {
+            return false;
+        }
+        BOTC_LunFakeAbilAsk(lu);
+        return (g_lunFakeAskNight == g_nightNum);
+    }
+    // ② 之后每夜：确认过今晚就跳过；假能力对应夜序之前先问是否继续。
+    if (g_lunFakeAbil <= 0 || g_lunFakeAbilTo != lu) {
+        return false;
+    }
+    if (g_lunFakeKeepNight == g_nightNum) {
+        return false;
+    }
+    key = BOTC_LunFakeAskOrder(lu);
+    if (key <= 0) {
+        return false;
+    }
+    if (stepOrd > 0 && stepOrd <= (key * 100)) {
+        return false;
+    }
+    BOTC_LunFakeContinueAsk();
+    return (g_lunFakeAskNight == g_nightNum);
+}
+
+// 假能力的夜序：和真能力一样按能力表的夜序走，同一夜只唤醒一次；
+//   发放当夜之外必须先由说书人确认「继续欺骗」，否则一律不唤醒。
 int BOTC_LunFakeNightOrder (int q) {
     int act;
     int o;
@@ -70930,6 +71140,9 @@ int BOTC_LunFakeNightOrder (int q) {
     if (g_lunFakeAbil <= 0 || g_lunFakeAbilTo != q) {
         return 0;
     }
+    if (g_lunFakeStop) {
+        return 0;
+    }
     if (!g_seatOn[q] || BOTC_SeatDead(q)) {
         return 0;
     }
@@ -70937,26 +71150,52 @@ int BOTC_LunFakeNightOrder (int q) {
         return 0;
     }
     role = g_lunFakeAbil - 1;
-    // 【自定义角色放行】（用户 2026-12-13）：疯子假能力夜序放行自定义角色。
     if (!BOTC_RoleIdValid(role)) {
         return 0;
     }
     if (g_lunFakeNight < 1 || g_nightNum < g_lunFakeNight) {
         return 0;
     }
+    // 【未确认继续不唤醒】（2026-12-22）：发放当夜以外，必须先点过「是」。
+    if (g_nightNum != g_lunFakeNight && g_lunFakeKeepNight != g_nightNum) {
+        return 0;
+    }
+    // 【自定义角色】（2026-12-22）：自定义角色没有 g_roleAct，按自己的插入键判断能不能再唤醒；
+    //   只有首夜键、没有其他夜晚键的一次性角色不会跨夜重复。
+    if (BOTC_RoleIsCustom(role)) {
+        if (g_nightNum == g_lunFakeNight) {
+            o = BOTC_CustomOrdBase(role, 0);
+            if (o > 0) {
+                return o;
+            }
+        }
+        return BOTC_CustomOrdBase(role, 1);
+    }
     act = g_roleAct[role];
-    if (act == 2 && g_nightNum == g_lunFakeNight) {
-        return 0;
-    }
-    if (act != 1 && act != 2 && act != 5 && act != 6) {
-        return 0;
-    }
-    if (g_lunFakeNight == g_nightNum) {
+    // 【首夜一次类】（2026-12-22）：祖母（22）/ 灵言师（85）/ 小精灵（91）这类 act == 5 只演当夜一次，
+    //   之后不再按「其他夜晚位次」重复唤醒（原来每夜都会返回 NoOtherOf，反复弹面板）。
+    if (act == 5) {
+        if (g_nightNum != g_lunFakeNight) {
+            return 0;
+        }
         o = BOTC_NoFirstOf(role);
         if (o > 0) {
             return o;
         }
         return BOTC_NoOtherOf(role);
+    }
+    if (act != 1 && act != 2 && act != 6) {
+        return 0;
+    }
+    // 带星号（act == 2）没有首夜行动：发放当夜不唤醒，从下一夜起按其他夜晚位次。
+    if (g_lunFakeNight == g_nightNum) {
+        if (act == 2) {
+            return 0;
+        }
+        o = BOTC_NoFirstOf(role);
+        if (o > 0) {
+            return o;
+        }
     }
     return BOTC_NoOtherOf(role);
 }
@@ -75900,6 +76139,12 @@ void BOTC_AutoWakeNext () {
         BOTC_WakeRender();
         return;
     }
+    // 【疯子 · 假科学怪人能力】（2026-12-22）：独立夜序 —— 首夜在科学怪人（132）位次之后问一次
+    //   要不要给疯子一份假的善良角色能力；之后每夜在假能力自己的夜序之前问是否继续欺骗。
+    if (BOTC_LunFakeStep(stepOrd)) {
+        BOTC_WakeRender();
+        return;
+    }
     // 非唤醒夜序节点：到点提示说书人打死亡 token；农夫到点才弹选人面板。
     // 军团求死 +5 与正常军团刀人 +6 也在其中统一排序。
     if (BOTC_NonWakeOrderStep(stepOrd)) {
@@ -76504,10 +76749,10 @@ void BOTC_WakeApply (int q, bool manual) {
         BOTC_TellerPmTo(q);
         return;
     }
-    // 【疯子·假能力】（用户 2026-11-10）：这一步只把疯子骗过去 ——
+    // 【疯子·假能力】（用户 2026-11-10；2026-12-22 放行自定义角色）：这一步只把疯子骗过去 ——
     //   照常唤醒、照常开面板让他选人；确认后走正常结算，但 BOTC_SkillWorks 期间返回 false，
     //   所以效果按中毒 / 醉酒处理、一律不生效；这里也顺带不碰任何角色专用面板。
-    if (g_lunFakeAct[q] && g_lunFakeAbil > 0 && g_lunFakeAbil <= 172) {
+    if (g_lunFakeAct[q] && g_lunFakeAbil > 0 && BOTC_RoleIdValid(g_lunFakeAbil - 1)) {
         g_awake[q] = true;
         // 【亡魂（180）】实时推送这次唤醒。
         BOTC_WraithNoteWake(q);
