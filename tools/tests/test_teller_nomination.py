@@ -152,6 +152,7 @@ class _Env:
             "g_nomFreeSec": 30,
             "g_speechLock": 0,
             "g_riotDay": False,
+            "g_pointOn": False,
             "g_boomResult": False,
             "g_tSpeech": 0,
             "g_tNomFree": 0,

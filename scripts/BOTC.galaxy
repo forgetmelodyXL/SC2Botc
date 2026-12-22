@@ -1545,6 +1545,12 @@ int[14]     g_boomCount;         // 最终各座位获得的票数
 bool        g_boomResult;        // 炸弹人投票已结束，座位下方正在显示最终票数
 int         g_boomTellerBtn;     // 炸弹人指向投票：所有玩家可见的「指向说书人」按钮
 bool        g_boomBlastOn;       // 炸弹人爆炸正在按顺时针逐座结算
+// 【全体指认】（用户 2026-12-22）：说书人工具面板发起的 10 秒集体指认，纯记录、不与任何角色能力挂钩。
+bool        g_pointOn;           // 10 秒指认正在进行
+int[14]     g_pointVote;         // 各座位本轮指认的目标（0 = 未指认）
+int[14]     g_pointCount;        // 本轮最终各座位获得的票数（公布时按从高到低消费）
+bool[14]    g_pointGrim;         // 指认开始前该座位是否已经在看魔典（结束后只把原本没看的关回去）
+int         g_pointBtn;          // 说书人工具面板上的【全体指认】按钮
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_boomBlastList;     // 顺时针待炸座位队列（不含保留者 / 已死亡 / 带免死 token 的座位）
 int         g_boomBlastN;        // 队列长度
@@ -4188,6 +4194,10 @@ void   BOTC_BoomKeepConfirm ();
 void   BOTC_BoomVoteStart ();
 void   BOTC_BoomVotePick (int p, int q);
 void   BOTC_BoomVoteEnd ();
+// 【全体指认】（用户 2026-12-22）：说书人工具里的纯记录工具，10 秒集体点选 + 票数公布
+void   BOTC_PointStart ();
+void   BOTC_PointPick (int p, int q);
+void   BOTC_PointEnd ();
 bool   BOTC_BoomHasImmuneToken (int q);
 void   BOTC_HarpyApplyPair (int src, int a, int b);
 void   BOTC_OrganOpen (int q);
@@ -13209,6 +13219,13 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         }
         return true;
     }
+    // 【全体指认】（用户 2026-12-22）：说书人工具面板入口，只有说书人能点。
+    if (c == g_pointBtn) {
+        if (p == g_teller) {
+            BOTC_PointStart();
+        }
+        return true;
+    }
     // 玩家1 真的在点界面 → 他百分之百是真人（电脑不会点）。智能说书已删除，这里不再切模式。
     // 胜负横幅上的【重新开始】：说书人点一下 = 清掉上一局并回到剧本选择页面（用户 2026-11-01）
     //   【说书人退出 · 平局】（用户 2026-11-20）：禁止重开，保持结算阶段供全场查看魔典。
@@ -13408,6 +13425,15 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     if (c == g_kickNo) {
         BOTC_KickCast(p, 0);
         return true;
+    }
+    // 【全体指认】（用户 2026-12-22）：10 秒内点一名其他玩家的座位；必须排在炸弹人分支之前（两者互斥）。
+    if (g_pointOn) {
+        for (q = 2; q <= 13; q += 1) {
+            if (c == g_grimSeat[q]) {
+                BOTC_PointPick(p, q);
+                return true;
+            }
+        }
     }
     // 炸弹人 10 秒指向投票：所有在座参与者点一个座位，倒计时结束前可随时改选。
     if (g_boomVoteOn) {
@@ -37050,6 +37076,9 @@ void BOTC_BuildSpec () {
     //   正常多人局两颗按钮都不显示，避免把测试入口暴露给线上玩家。
     g_specTestBtn = BOTC_NewButton(g_specDlg, 255, 56, 600, 266, "测试模式：关闭");
     g_specProxyBtn = BOTC_NewButton(g_specDlg, 255, 56, 885, 266, "代理座位：未选");
+    // 【全体指认】（用户 2026-12-22）：第四行左侧；10 秒集体点选，纯记录，不触发任何角色能力。
+    //   第三行已被传奇 / 博学 / 测试 / 代理占满，第四行 y≈336 与既有控件不重叠（面板高 860）。
+    g_pointBtn = BOTC_NewButton(g_specDlg, 255, 56, 30, 336, "全体指认");
     DialogControlSetVisible(g_specTestBtn, PlayerGroupAll(), false);
     DialogControlSetVisible(g_specProxyBtn, PlayerGroupAll(), false);
     for (i = 0; i < 6; i += 1) {
@@ -52197,6 +52226,10 @@ void BOTC_BoomKeepOpen () {
 void BOTC_BoomVoteStart () {
     int i;
     g_boomKeepPick = false;
+    // 【互斥】炸弹人指向投票与【全体指认】共用魔典点选 + g_tVote：指认还没结束就先收尾，不叠加两套计时。
+    if (g_pointOn) {
+        BOTC_PointEnd();
+    }
     g_boomVoteOn = true;
     g_boomResult = false;
     g_skillPicking[1] = false;
@@ -52301,6 +52334,184 @@ void BOTC_BoomVoteEnd () {
         }
     }
     g_boomPending = false;
+}
+
+//--------------------------------------------------------------------------------------------------
+// 【全体指认】（用户 2026-12-22）：说书人工具面板里的纯记录工具。
+//   · 点击后全场 10 秒倒计时，存活玩家点一名**其他**玩家的座位（不能点自己），倒计时内可以改选；
+//   · 结束只按得票数从高到低公聊公布（0 票不显示、不公布谁投给谁），每个玩家投给谁只写进日志；
+//   · 不与任何角色能力挂钩：不触发任何效果、不改胜负与状态；
+//   · 复用炸弹人「全员同时点选 + 座位票数」的机制，但**结束后恢复被强制打开的魔典**：
+//     开始前逐人记下 g_pointGrim（原本是否已经在看魔典），结束时只把原本没看的那些关回去，
+//     魔典本身不给玩家任何角色信息（非说书人那一行除自己的座位外都是空的）。
+//   · 边界：游戏未开始 / 非白天 / 提名进行中（阶段 2..5）不可用；重复点击不叠加；换座与退出按座位实时计算。
+//--------------------------------------------------------------------------------------------------
+void BOTC_PointStart () {
+    int i;
+    if (g_gameOver || !g_started) {
+        BOTC_Notice(g_teller, "【全体指认】游戏正式开始后才能使用。");
+        return;
+    }
+    if (g_isNight) {
+        BOTC_Notice(g_teller, "【全体指认】只在白天使用。");
+        return;
+    }
+    // 重复点击不叠加：正在进行中再点一次只提示，不重置倒计时、不清已经点好的票。
+    if (g_pointOn) {
+        BOTC_Notice(g_teller, "【全体指认】正在进行中，等这段倒计时结束。");
+        return;
+    }
+    if (g_boomVoteOn) {
+        BOTC_Notice(g_teller, "【全体指认】炸弹人指向投票正在进行，等它结束再用。");
+        return;
+    }
+    if (g_cultOn) {
+        BOTC_Notice(g_teller, "【全体指认】教派投票正在进行，等它结束再用。");
+        return;
+    }
+    // 只在「白天自由活动」与「自由提名阶段」可用：投票 / 发言阶段点座位已有别的含义。
+    if (g_phase != 0 && g_phase != 1) {
+        BOTC_Notice(g_teller, "【全体指认】只在白天的自由活动或自由提名阶段使用。");
+        return;
+    }
+    for (i = 1; i <= 13; i += 1) {
+        g_pointVote[i] = 0;
+        g_pointCount[i] = 0;
+        g_pointGrim[i] = false;
+    }
+    g_pointOn = true;
+    // 先记下谁原本已经在看魔典，结束后只把原本没看的关回去（修掉炸弹人指向投票不恢复的遗留）。
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        g_pointGrim[i] = g_grimOn[g_who[i]];
+    }
+    BOTC_PlaySfx(g_sfxCountName);
+    DialogSetVisible(g_cdDlg, PlayerGroupAll(), true);
+    libNtve_gf_SetDialogItemImage(g_cdLbl, BOTC_CdImg(10), PlayerGroupAll());
+    BOTC_BigNotice("点一名其他玩家的座位");
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        // 只有存活玩家参与：死人不动界面，也不会被算进本轮。
+        if (BOTC_PublicDead(i)) {
+            continue;
+        }
+        BOTC_Notice(BOTC_SeatPid(i), "【全体指认】点一名其他玩家的座位；倒计时结束前可以随时更改。");
+        DialogSetVisible(g_grimDlg, BOTC_SeatGroup(i), true);
+        g_grimOn[g_who[i]] = true;
+    }
+    libNtve_gf_StopTimer(g_tVote);
+    TimerStart(g_tVote, 10.0, false, c_timeGame);
+}
+
+void BOTC_PointPick (int p, int q) {
+    int seat;
+    if (!g_pointOn || p < 2 || p > 13) {
+        return;
+    }
+    seat = BOTC_PosOf(p);
+    if (seat < 2 || seat > 13 || !g_seatOn[seat]) {
+        BOTC_Notice(p, "你已经不能参与这次指认。");
+        return;
+    }
+    if (BOTC_PublicDead(seat)) {
+        BOTC_Notice(p, "【全体指认】只有存活玩家能点，你已经死亡。");
+        return;
+    }
+    if (q == seat) {
+        BOTC_Notice(p, "【全体指认】不能指认自己，请点另一名玩家。");
+        return;
+    }
+    if (q < 2 || q > 13 || !g_seatOn[q]) {
+        BOTC_Notice(p, "【全体指认】只能指认一名在座的其他玩家。");
+        return;
+    }
+    g_pointVote[seat] = q;
+    BOTC_Notice(p, "已指认 " + BOTC_NameStr(q) + "；倒计时结束前可以继续改选。");
+}
+
+void BOTC_PointEnd () {
+    int i;
+    int q;
+    int best;
+    int bestSeat;
+    int listed;
+    string s;
+    string detail;
+    if (!g_pointOn) {
+        return;
+    }
+    g_pointOn = false;
+    DialogSetVisible(g_cdDlg, PlayerGroupAll(), false);
+    // 【魔典恢复】原本没在看魔典的人关回去；提名阶段魔典本来就是强制打开的，不动。
+    if (g_phase == 0) {
+        for (i = 2; i <= 13; i += 1) {
+            if (!g_seatOn[i] || g_pointGrim[i]) {
+                continue;
+            }
+            if (g_who[i] == g_teller) {
+                continue;
+            }
+            DialogSetVisible(g_grimDlg, PlayerGroupSingle(g_who[i]), false);
+            g_grimOn[g_who[i]] = false;
+        }
+    }
+    for (i = 1; i <= 13; i += 1) {
+        g_pointCount[i] = 0;
+    }
+    // 按座位实时统计：中途退出 / 换座的人按当前 g_seatOn 与逻辑格算，不认旧快照。
+    detail = "";
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        q = g_pointVote[i];
+        if (q < 1 || q > 13) {
+            continue;
+        }
+        if (!g_seatOn[q]) {
+            continue;                  // 被指认的人已经退出：这一票作废
+        }
+        g_pointCount[q] = g_pointCount[q] + 1;
+        if (detail != "") {
+            detail = detail + "；";
+        }
+        detail = detail + BOTC_NameStr(i) + "→" + BOTC_NameStr(q);
+    }
+    // 公聊：只按得票数从高到低公布，0 票不显示，不公布谁投给谁。
+    s = "";
+    listed = 0;
+    for (i = 0; i < 13; i += 1) {
+        best = 0;
+        bestSeat = 0;
+        for (q = 1; q <= 13; q += 1) {
+            if (g_pointCount[q] > best) {
+                best = g_pointCount[q];
+                bestSeat = q;
+            }
+        }
+        if (bestSeat == 0 || best <= 0) {
+            break;
+        }
+        if (listed > 0) {
+            s = s + "、";
+        }
+        s = s + BOTC_NameStr(bestSeat) + " " + IntToString(best) + " 票";
+        g_pointCount[bestSeat] = 0;    // 已经列过，避免重复
+        listed = listed + 1;
+    }
+    if (listed == 0) {
+        BOTC_PubAnnounce("【全体指认】本轮没有人指认。");
+        BOTC_Notice(g_teller, "【全体指认】10 秒结束：本轮全员 0 票，没有可公布的结果。");
+        return;
+    }
+    BOTC_PubVoteLine("【全体指认】得票： " + s, 0);
+    // 明细只进日志（每个玩家投给了谁），不在公聊公布。
+    BOTC_VoteLogAdd(BOTC_PeriodStr() + " · 【全体指认】明细：" + detail);
+    BOTC_PmStore(g_teller, "【全体指认】10 秒结束，得票： " + s + "；明细：" + detail);
 }
 
 void BOTC_BoomKeepConfirm () {
@@ -120749,8 +120960,8 @@ void BOTC_CdRender () {
     }
     sub = "";
     imgSec = -1;
-    // 炸弹人的 10 秒指向投票复用提名倒计时素材。
-    if (g_boomVoteOn) {
+    // 炸弹人的 10 秒指向投票 / 【全体指认】的 10 秒倒计时复用提名倒计时素材。
+    if (g_boomVoteOn || g_pointOn) {
         rem = TimerGetRemaining(g_tVote);
         sec = FixedToInt(rem);
         if (sec < 1) {
@@ -121180,7 +121391,7 @@ void BOTC_NomUI () {
         }
     }
     // 倒计时面板：这里只管显不显示，图片内容统一交给 BOTC_CdRender 按真实剩余秒数画
-    if ((g_phase == 5 && !g_cultOn) || g_boomVoteOn) {       // 炸弹人复用提名投票倒计时
+    if ((g_phase == 5 && !g_cultOn) || g_boomVoteOn || g_pointOn) {       // 炸弹人 / 全体指认复用提名投票倒计时
         DialogSetVisible(g_cdDlg, PlayerGroupAll(), true);
     }
     else {
@@ -121673,6 +121884,10 @@ void BOTC_NomWant (int p) {
     if (g_phase != 1) {
         return;
     }
+    // 【全体指认】还在进行 → 先收尾：新提名会重设 g_tVote 与魔典点击，不能两套计时并存。
+    if (g_pointOn) {
+        BOTC_PointEnd();
+    }
     // 【超时取消后的冷却】（用户 2026-11-02）：10 秒没选人取消后，5 秒内不能再发起
     if (g_nomPickCool[p] > 0) {
         BOTC_Notice(BOTC_SeatPid(p), "刚取消过一次发起提名，请等 5 秒后再试。");
@@ -121843,6 +122058,10 @@ void BOTC_TellerNomWant () {
     int i;
     if (g_phase != 1) {
         return;
+    }
+    // 【全体指认】还在进行 → 先收尾：新提名会重设 g_tVote 与魔典点击，不能两套计时并存。
+    if (g_pointOn) {
+        BOTC_PointEnd();
     }
     // 【超时取消后的冷却】（与玩家版同一条）：10 秒没选人取消后，5 秒内不能再发起。
     if (g_nomPickCool[1] > 0) {
@@ -122263,6 +122482,16 @@ void BOTC_NomReset () {
     g_nomPickBy = 0;
     g_nomByTeller = false;         // 【说书人发起提名】跨天 / 新局一起清，不留到下一轮
     g_nomTellerPick = false;
+    // 【全体指认】跨天 / 新局一起清：票数、目标与魔典显隐快照都不带进下一轮。
+    if (g_pointOn) {
+        DialogSetVisible(g_cdDlg, PlayerGroupAll(), false);
+    }
+    g_pointOn = false;
+    for (i = 1; i <= 13; i += 1) {
+        g_pointVote[i] = 0;
+        g_pointCount[i] = 0;
+        g_pointGrim[i] = false;
+    }
     g_speechLock = 0;
     // 【提名阶段结束倒计时】跨天 / 新局先停掉（下一次进提名环节会重新从 30 秒开始）
     g_nomFreeOn = false;
@@ -123120,6 +123349,11 @@ bool BOTC_SpeechTimer_Func (bool testConds, bool runActions) {
 
 bool BOTC_VoteTimer_Func (bool testConds, bool runActions) {
     if (!runActions) {
+        return true;
+    }
+    // 【全体指认】必须排在炸弹人之前：两者共用 g_tVote，顺序错会把指认当成炸弹人结算。
+    if (g_pointOn) {
+        BOTC_PointEnd();
         return true;
     }
     if (g_boomVoteOn) {
