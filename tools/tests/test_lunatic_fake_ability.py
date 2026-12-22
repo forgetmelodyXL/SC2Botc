@@ -216,7 +216,17 @@ class LunFakeHarness:
 
 
 class BoffinRoleFilterHarness:
-    """跑真实的 BOTC_BoffinRoleAllowed()：假能力的选择范围必须与它完全一致。"""
+    """跑真实的 BOTC_LunFakeRoleAllowed() / BOTC_BoffinRoleAllowed() / BOTC_BoffinRoleBanned()。
+
+    最终口径（2026-12-22）：假能力的可选范围是「善良阵营角色（镇民 / 外来者）」，
+    在场与不在场都可以；相克排除与科学怪人共用同一份 BOTC_BoffinRoleBanned()。
+    """
+
+    REAL_FUNCS = (
+        "BOTC_LunFakeRoleAllowed",
+        "BOTC_BoffinRoleAllowed",
+        "BOTC_BoffinRoleBanned",
+    )
 
     def __init__(self) -> None:
         self.scope: dict = {
@@ -234,10 +244,27 @@ class BoffinRoleFilterHarness:
             "BOTC_SeatDead": lambda q: False,
             "BOTC_SeatTrueRole": lambda q: int(self.scope["g_seatTrueRole"].get(q)) - 1,
         }
+        self.params: dict = {}
+        self.bodies: dict = {}
+        for name in self.REAL_FUNCS:
+            self.params[name] = function_params(name)
+            self.bodies[name] = function_body(name)
+            self.funcs[name] = self._real(name)
 
-    def allowed(self, role: int) -> bool:
-        body = function_body("BOTC_BoffinRoleAllowed")
-        return bool(run_function_body(body, self.scope, self.funcs, ["role"], [role]))
+    def _real(self, name: str):
+        params = self.params[name]
+        body = self.bodies[name]
+
+        def wrapper(*args):
+            return run_function_body(body, self.scope, self.funcs, params, list(args))
+
+        return wrapper
+
+    def fake_allowed(self, role: int) -> bool:
+        return bool(self.funcs["BOTC_LunFakeRoleAllowed"](role))
+
+    def boffin_allowed(self, role: int) -> bool:
+        return bool(self.funcs["BOTC_BoffinRoleAllowed"](role))
 
 
 class LunFakeNightOrderTests(unittest.TestCase):
@@ -380,28 +407,42 @@ class LunFakeNightOrderTests(unittest.TestCase):
 
 
 class LunFakeSelectionTests(unittest.TestCase):
-    """选择范围必须与科学怪人发给恶魔的真实能力完全一致。"""
+    """选择范围：善良阵营（镇民 / 外来者），在场也可以；相克排除与科学怪人一致。"""
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.h = BoffinRoleFilterHarness()
 
-    def test_good_not_in_play_allowed(self) -> None:
+    def test_good_roles_allowed_in_play_or_not(self) -> None:
         for role in (EMPATH, GRANDMA, MEZE):
-            with self.subTest(role=role):
-                self.assertTrue(self.h.allowed(role))
+            with self.subTest(role=role, in_play=True):
+                self.h.in_play = {role}
+                self.assertTrue(self.h.fake_allowed(role), "在场的善良角色也可以选")
+            with self.subTest(role=role, in_play=False):
+                self.h.in_play = set()
+                self.assertTrue(self.h.fake_allowed(role), "不在场的善良角色也可以选")
 
     def test_evil_and_demon_roles_rejected(self) -> None:
         for role in (POISONER, WITCH, LUNATIC, BOFFIN):
             with self.subTest(role=role):
-                self.assertFalse(self.h.allowed(role))
+                self.assertFalse(self.h.fake_allowed(role))
 
-    def test_in_play_role_rejected(self) -> None:
+    def test_jinx_roles_rejected(self) -> None:
+        # 仓库现有恶魔相克清单（与科学怪人共用 BOTC_BoffinRoleBanned）。
+        for role in (14, 38, 62, 74, 80, 91, 97, 101, 117, 118, 124, 148):
+            with self.subTest(role=role):
+                self.assertFalse(self.h.fake_allowed(role))
+
+    def test_real_boffin_filter_unchanged(self) -> None:
+        # 真实科学怪人仍然要求「不在场」；假能力放行在场角色，两者只共享相克清单。
         self.h.in_play = {EMPATH}
         try:
-            self.assertFalse(self.h.allowed(EMPATH), "在场的角色不能被赋予")
+            self.assertFalse(self.h.boffin_allowed(EMPATH), "真实科怪不能赋给在场的角色")
+            self.assertTrue(self.h.fake_allowed(EMPATH), "假能力可以拿在场的善良角色演戏")
         finally:
             self.h.in_play = set()
+        self.assertFalse(self.h.boffin_allowed(101))
+        self.assertFalse(self.h.fake_allowed(101))
 
 
 class LunFakeWiringTests(unittest.TestCase):
@@ -418,11 +459,16 @@ class LunFakeWiringTests(unittest.TestCase):
         self.assertNotIn("BOTC_LunFakeAbilAsk(", body, "同一夜不能既在科怪流程里弹、又在独立夜序里弹")
         self.assertIn("g_boffinTargetBy[src] = q;", body, "真实科学怪人的赋能力结算保持不动")
 
-    def test_selection_uses_boffin_filter(self) -> None:
+    def test_selection_uses_fake_filter(self) -> None:
         for name in ("BOTC_LunFakeAbilAsk", "BOTC_LunFakeAbilPick"):
             with self.subTest(function=name):
-                self.assertIn("BOTC_BoffinRoleAllowed", function_body(name))
-        self.assertIn("BOTC_BoffinRoleAllowed", function_body("BOTC_PickModeRoleAllowed"))
+                self.assertIn("BOTC_LunFakeRoleAllowed", function_body(name))
+        self.assertIn("BOTC_LunFakeRoleAllowed", function_body("BOTC_PickModeRoleAllowed"))
+
+    def test_jinx_list_is_shared(self) -> None:
+        # 两份候选共用同一份相克清单，避免以后只改一边。
+        self.assertIn("BOTC_BoffinRoleBanned", function_body("BOTC_BoffinRoleAllowed"))
+        self.assertIn("BOTC_BoffinRoleBanned", function_body("BOTC_LunFakeRoleAllowed"))
 
     def test_night_order_requires_confirmation(self) -> None:
         body = function_body("BOTC_LunFakeNightOrder").replace("\r\n", "\n")

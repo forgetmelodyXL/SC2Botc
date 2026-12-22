@@ -4142,6 +4142,7 @@ void   BOTC_BoffinRecipientSync ();
 bool   BOTC_BoffinActiveFor (int q, int role);
 bool   BOTC_BoffinMustStayEvil (int q);
 bool   BOTC_BoffinRoleAllowed (int role);
+bool   BOTC_BoffinRoleBanned (int role);
 bool   BOTC_BoffinNestedHasRole (int q, int role);
 int    BOTC_BoffinNestedSourceFor (int q, int role);
 bool   BOTC_BoffinNestedWorksAt (int src, int q);
@@ -4760,6 +4761,7 @@ int    BOTC_LunFakeNightOrder (int q);        // 【疯子·假能力】假能�
 int    BOTC_LunFakeAskOrder (int q);          // 【疯子·假能力】独立夜序（首夜选角色 / 每夜继续提示）的位次
 void   BOTC_LunFakeAbilAsk (int seat);        // 【疯子·假能力】独立夜序：首夜问是否发给疯子
 void   BOTC_LunFakeAbilPick (int role);       // 【疯子·假能力】选定一个善良角色
+int    BOTC_LunFakeRoleAllowed (int role);    // 【疯子·假能力】可选范围：善良角色（在场也可以）
 void   BOTC_LunFakeContinueAsk ();            // 【疯子·假能力】每夜问是否继续欺骗
 void   BOTC_LunFakeCancel ();                 // 【疯子·假能力】跳过 / 点否：收回并停止提示
 bool   BOTC_LunFakeStep (int stepOrd);        // 【疯子·假能力】独立夜序节点
@@ -55006,9 +55008,9 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     if (mode == 32) {
         return BOTC_BoffinRoleAllowed(r);
     }
-    // 【疯子·假能力】（用户 2026-11-10；2026-12-22 与真实科学怪人同口径）：不在场的善良角色。
+    // 【疯子·假能力】（用户 2026-11-10；2026-12-22 最终口径）：善良阵营角色都可以，在场也行。
     if (mode == 33) {
-        return BOTC_BoffinRoleAllowed(r);
+        return (BOTC_LunFakeRoleAllowed(r) == 1);
     }
     if (mode == 35) {
         return (BOTC_RoleAlign(r) == 0 && r != 56 && r != 95);
@@ -67635,6 +67637,19 @@ bool BOTC_BoffinMustStayEvil (int q) {
     return (BOTC_BoffinActiveFor(q, 106) || BOTC_BoffinActiveFor(q, 37));
 }
 
+// 【恶魔不能拥有的能力】（2026-12-22 抽出共用）：认知覆盖、会再次改身份、以及官方明确
+//   不允许恶魔获得的角色。科学怪人（真实赋能力）与疯子假能力共用这一份清单，
+//   改这里两边一起变，避免两份列表漂移。
+bool BOTC_BoffinRoleBanned (int role) {
+    if (role == 14 || role == 38 || role == 62 || role == 74 || role == 80) {
+        return true;
+    }
+    if (role == 91 || role == 97 || role == 101 || role == 117 || role == 118 || role == 124 || role == 148) {
+        return true;
+    }
+    return false;
+}
+
 bool BOTC_BoffinRoleAllowed (int role) {
     int i;
     int n;
@@ -67664,10 +67679,7 @@ bool BOTC_BoffinRoleAllowed (int role) {
     }
     // 认知覆盖、会再次改身份、或官方明确不允许恶魔获得的能力不在候选里。
     // 哲学家 / 炼金术士例外：走专用嵌套附加能力，不修改恶魔牌面。
-    if (role == 14 || role == 38 || role == 62 || role == 74 || role == 80) {
-        return false;
-    }
-    if (role == 91 || role == 97 || role == 101 || role == 117 || role == 118 || role == 124 || role == 148) {
+    if (BOTC_BoffinRoleBanned(role)) {
         return false;
     }
     return true;
@@ -70886,12 +70898,29 @@ int BOTC_LunFakeRoleByName (string s) {
 
 // 【疯子 · 假科学怪人能力】（用户 2026-11-10；2026-12-22 改成独立夜序 + 每夜继续提示）：
 //   剧本角色列表上有科学怪人（132）时，说书人可以骗疯子「因为科学怪人，你的恶魔能力额外拥有了
-//   一个不在场的镇民 / 外来者能力」。疯子只是以为自己拿到了：面板照常开、信息照发，
+//   一个善良角色的能力」。疯子只是以为自己拿到了：面板照常开、信息照发，
 //   结算一律不产生效果（BOTC_SkillWorks 对 g_lunFakeAct 返回 false），也不影响真恶魔与科学怪人。
 //   · 首夜：科学怪人夜序（夜序表 132 = 第 4 位）之后单独插一步选角色，132 这次不在场也照插；
 //   · 之后每夜：在假能力自己的夜序之前先问一次「今晚是否继续欺骗」，点否则收回、之后不再提示；
-//   · 选择范围直接复用 BOTC_BoffinRoleAllowed —— 与科学怪人发给恶魔的真实能力完全同一套限制
-//     （不在场、善良阵营、认知覆盖 / 改身份 / 恶魔相克一并排除）。
+//   · 可选择范围（2026-12-22 用户最终口径）：善良阵营角色（镇民 / 外来者），**在场与不在场都可以**；
+//     相克排除与科学怪人共用同一份 BOTC_BoffinRoleBanned（异端分子 / 食人魔 / 政客 / 酒鬼 /
+//     悟道者 等恶魔不能拥有的能力），不再套用科学怪人「必须不在场」的限制。
+int BOTC_LunFakeRoleAllowed (int role) {
+    if (!BOTC_RoleIdValid(role)) {
+        return 0;
+    }
+    if (BOTC_RoleTeam(role) != 0 && BOTC_RoleTeam(role) != 1) {
+        return 0;
+    }
+    if (BOTC_RoleAlign(role) != 0) {
+        return 0;
+    }
+    if (BOTC_BoffinRoleBanned(role)) {
+        return 0;
+    }
+    return 1;
+}
+
 int BOTC_LunFakeAskOrder (int q) {
     int role;
     int o;
@@ -70947,14 +70976,14 @@ void BOTC_LunFakeAbilAsk (int seat) {
     g_pickWho[g_teller] = 1;
     BOTC_PickFilter(g_teller, false);
     for (i = 0; i < 64; i += 1) {
-        if (BOTC_BoffinRoleAllowed(g_gridSlot[i])) {
+        if (BOTC_LunFakeRoleAllowed(g_gridSlot[i]) != 0) {
             continue;
         }
         DialogControlSetVisible(g_pickBtn[i], PlayerGroupSingle(g_teller), false);
         DialogControlSetVisible(g_pickIcon[i], PlayerGroupSingle(g_teller), false);
         DialogControlSetVisible(g_pickName[i], PlayerGroupSingle(g_teller), false);
     }
-    libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("【疯子·假能力】选一个不在场的善良角色（跳过 = 不给）"), PlayerGroupSingle(g_teller));
+    libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("【疯子·假能力】选一个善良角色（跳过 = 不给）"), PlayerGroupSingle(g_teller));
     DialogControlSetVisible(g_pickClear, PlayerGroupSingle(g_teller), true);
     libNtve_gf_SetDialogItemText(g_pickClear, StringToText("跳过"), PlayerGroupSingle(g_teller));
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), true);
@@ -70970,10 +70999,10 @@ void BOTC_LunFakeAbilPick (int role) {
     if (lu < 2 || lu > 13) {
         return;
     }
-    // 【与真实科学怪人同一套限制】（2026-12-22）：不在场、善良阵营、认知覆盖 / 改身份 /
-    //   恶魔相克角色都不在候选里；自定义角色（301..500）同样放行。
-    if (!BOTC_RoleIdValid(role) || !BOTC_BoffinRoleAllowed(role)) {
-        BOTC_Notice(g_teller, "科学怪人只能把不在场的善良角色能力赋给恶魔。");
+    // 【与科学怪人同一套相克排除】（2026-12-22）：善良阵营（镇民 / 外来者）都行，在场也可以；
+    //   认知覆盖 / 改身份 / 官方不允许恶魔拥有的角色不在候选里；自定义角色（301..500）同样放行。
+    if (!BOTC_RoleIdValid(role) || BOTC_LunFakeRoleAllowed(role) == 0) {
+        BOTC_Notice(g_teller, "只能选一个善良角色。");
         return;
     }
     g_lunFakeAbil = role + 1;
@@ -76085,7 +76114,7 @@ void BOTC_AutoWakeNext () {
         return;
     }
     // 【疯子 · 假科学怪人能力】（2026-12-22）：独立夜序 —— 首夜在科学怪人（132）位次之后问一次
-    //   要不要给疯子一份假的镇民能力；之后每夜在假能力自己的夜序之前问是否继续欺骗。
+    //   要不要给疯子一份假的善良角色能力；之后每夜在假能力自己的夜序之前问是否继续欺骗。
     if (BOTC_LunFakeStep(stepOrd)) {
         BOTC_WakeRender();
         return;
