@@ -406,6 +406,79 @@ class LunFakeNightOrderTests(unittest.TestCase):
         self.assertEqual(h.ask_order(1), BOFFIN_FIRST)
 
 
+class LunFakeAmneOrderTests(unittest.TestCase):
+    """D2（2026-12-22 QA）：首夜选角面板必须紧跟在 132 之后，不能被失忆者抢先。
+
+    过去 BOTC_AutoWakeNext() 里 BOTC_AmneFirstNightStep(stepOrd) 排在 BOTC_LunFakeStep(stepOrd)
+    之前，而首夜 4 位之后最早可唤醒的是哲学家（6 → 650）：失忆者（第 5 位）每次都先命中，
+    科学怪人×疯子的选角面板永远弹不出来。
+    """
+
+    AMNE_SEAT = 9
+    AMNE_FIRST = 5
+
+    def harness(self) -> "LunFakeHarness":
+        h = LunFakeHarness()
+        h.scope["g_isNight"] = True
+        h.scope["g_amneDoneNight"] = 0
+        h.amne_picks: list[int] = []
+        h.funcs["BOTC_SeatOfRole"] = lambda r: self.AMNE_SEAT if r == 73 else 0
+        h.funcs["BOTC_NightOrderOf"] = lambda q: self.AMNE_FIRST if q == self.AMNE_SEAT else 0
+        h.funcs["BOTC_AmnePickOpen"] = lambda q: h.amne_picks.append(q)
+        body = function_body("BOTC_AmneFirstNightStep")
+        params = function_params("BOTC_AmneFirstNightStep")
+
+        def amne_step(step_ord: int) -> bool:
+            return bool(run_function_body(body, h.scope, h.funcs, params, [step_ord]))
+
+        h.amne_step = amne_step
+        return h
+
+    def dispatch(self, h: "LunFakeHarness", step_ord: int) -> str:
+        """按 BOTC_AutoWakeNext 里的真实调用顺序跑这两个非唤醒节点，返回先命中的那个。"""
+        body = function_body("BOTC_AutoWakeNext").replace("\r\n", "\n")
+        order = sorted(
+            ("BOTC_LunFakeStep", "BOTC_AmneFirstNightStep"),
+            key=lambda name: body.index(f"{name}(stepOrd)"),
+        )
+        for name in order:
+            if name == "BOTC_LunFakeStep":
+                if h.step(1, step_ord):
+                    return name
+            elif h.amne_step(step_ord):
+                return name
+        return ""
+
+    def test_first_night_select_pops_before_amnesiac(self) -> None:
+        h = self.harness()
+        # 4 位之后最早可唤醒的是哲学家（6 → 650）：过去这一步由失忆者命中。
+        self.assertEqual(self.dispatch(h, 650), "BOTC_LunFakeStep")
+        self.assertEqual(h.calls, [("ask", LUNATIC_SEAT)])
+        self.assertEqual(h.amne_picks, [], "这一拍还没轮到失忆者")
+        # 下一拍才弹失忆者选能力。
+        self.assertEqual(self.dispatch(h, 650), "BOTC_AmneFirstNightStep")
+        self.assertEqual(h.amne_picks, [self.AMNE_SEAT])
+
+    def test_without_amnesiac_same_winner(self) -> None:
+        h = self.harness()
+        h.funcs["BOTC_SeatOfRole"] = lambda r: 0
+        self.assertEqual(self.dispatch(h, 650), "BOTC_LunFakeStep")
+
+    def test_amnesiac_alone_still_pops(self) -> None:
+        # 剧本里没有科学怪人（132）时这一步不存在，失忆者照旧弹。
+        h = self.harness()
+        h.on_board = set()
+        self.assertEqual(self.dispatch(h, 650), "BOTC_AmneFirstNightStep")
+        self.assertEqual(h.amne_picks, [self.AMNE_SEAT])
+        self.assertEqual(h.calls, [])
+
+    def test_dispatch_order_matches_positions(self) -> None:
+        body = function_body("BOTC_AutoWakeNext").replace("\r\n", "\n")
+        lun = body.index("BOTC_LunFakeStep(stepOrd)")
+        self.assertLess(lun, body.index("BOTC_AmneFirstNightStep(stepOrd)"), "132 之后（4）要早于失忆者（5）")
+        self.assertLess(lun, body.index("BOTC_CultChoiceStep(stepOrd)"), "也要早于异教领袖（78）")
+
+
 class LunFakeSelectionTests(unittest.TestCase):
     """选择范围：善良阵营（镇民 / 外来者），在场也可以；相克排除与科学怪人一致。"""
 

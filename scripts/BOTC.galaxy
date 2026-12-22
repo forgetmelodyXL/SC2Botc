@@ -76178,6 +76178,15 @@ void BOTC_AutoWakeNext () {
         BOTC_WakeRender();
         return;
     }
+    // 【疯子 · 假科学怪人能力】（2026-12-22）：独立夜序 —— 首夜在科学怪人（132）位次之后问一次
+    //   要不要给疯子一份假的善良角色能力；之后每夜在假能力自己的夜序之前问是否继续欺骗。
+    //   【排到失忆者之前】（2026-12-22 缺陷修复）：它挂在 132（首夜第 4 位）后面，比失忆者（第 5 位）早；
+    //   过去排在失忆者之后，首夜 4 位之后最早可唤醒的是哲学家（6 → 650），失忆者每次都先命中，
+    //   说书人永远看不到「132 之后立刻选假能力」。
+    if (BOTC_LunFakeStep(stepOrd)) {
+        BOTC_WakeRender();
+        return;
+    }
     // 【异教领袖（106）】到夜序时不唤醒、不私聊，弹窗让说书人选相邻存活玩家的阵营。
     if (BOTC_CultChoiceStep(stepOrd)) {
         BOTC_WakeRender();
@@ -76185,12 +76194,6 @@ void BOTC_AutoWakeNext () {
     }
     // 【失忆者（73）· 首夜选能力】在自己的夜序只弹说书人角色网格，不唤醒本人。
     if (BOTC_AmneFirstNightStep(stepOrd)) {
-        BOTC_WakeRender();
-        return;
-    }
-    // 【疯子 · 假科学怪人能力】（2026-12-22）：独立夜序 —— 首夜在科学怪人（132）位次之后问一次
-    //   要不要给疯子一份假的善良角色能力；之后每夜在假能力自己的夜序之前问是否继续欺骗。
-    if (BOTC_LunFakeStep(stepOrd)) {
         BOTC_WakeRender();
         return;
     }
