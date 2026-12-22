@@ -298,11 +298,13 @@ sub  = 50        内置角色自身
   内部 UI 高度固定 1200、宽度只有 1600/1920/2133，1900×1300 时下边缘 1406、右边缘 2270，
   底部那排按钮（含关闭）在任何分辨率下都在屏外。
 - 左右两栏各 730 宽（左栏 x=20、右栏 x=790），一屏 14 行、行高 50
-  （`c_pvVisRows` / `c_pvRowH`），行区 y=96..796；每栏右侧一条竖直滚动条
-  （轨道 20 宽 × 700 高，滑块高度按「一屏行数 / 总行数」的比例，下限 36）。
-- 每栏底部 y=804：`上移` / `下移` / `移出` / `▲ 上一页` / `▼ 下一页`（翻页按钮 130 宽，
-  96 宽会把文字压成省略号）；面板底部 y=856 只有 `恢复默认` / `关闭并保存`（居中）；
-  说明行 y=906。全部控件都在 1000 高以内。
+  （`c_pvVisRows` / `c_pvRowH`），行区 y=96..796；超出部分只用 ▲ 上一页 / ▼ 下一页
+  按整页翻页（2026-12-22 删除两侧竖直滚动条，轨道 / 滑块 / 点击区 / 拖动逻辑一并移除）。
+- 栏标题右侧 `g_cPvPageLbl[side]`（x+540，宽 180）显示「第 X / Y 页」；首页的上一页、
+  末页的下一页由 `BOTC_CPvPageRender()` 置灰，`BOTC_CPvPage()` 在两端原地不动。
+- 每栏底部 y=804：`上移` / `下移` / `移出` / `▲ 上一页` / `▼ 下一页`（翻页按钮各 170 宽，
+  `x + 384` / `x + 560`，右边缘 `x + 730` 仍在栏宽以内；96 / 130 宽会把文字压成省略号）；
+  面板底部 y=856 只有 `恢复默认` / `关闭并保存`（居中）；说明行 y=906。全部控件都在 1000 高以内。
 - 【2026-12-22 精简】`放入首个夜晚` / `放入其他夜晚` / `关闭` 三个按钮删除：
   要放入某栏就点那一栏里「＋ …（未加入，点击放入）」的行；面板出口只留 `关闭并保存`
   （没改动时等同关闭、不写盘），保存失败仍留在面板。
@@ -313,14 +315,14 @@ sub  = 50        内置角色自身
   否则整组会带走自定义角色的旧位次，向上跨一次之后就再也移不回来（2026-12-22 实机问题）。
 - 未加入该栏的自定义角色排在该栏最末（「＋ …（未加入，点击放入）」），点一下放入该栏最底部。
 - 同一角色两侧位置不同时，两栏各自显示、各自调整，互不影响。
-- 滚动条：滑块 / 上方空白 / 下方空白各一枚透明点击区（`g_cPvThumbBtn` / `g_cPvPageUp` /
-  `g_cPvPageDn`，`BOTC_NewClickZone()` 创建、渲染时跟滑块重排），点击走对话框点击事件，
-  两栏完全同路径；点滑块开始拖动、移动鼠标滚动（只认「第一次移动定锚点 + 鼠标 Y 位移」，
-  松开或再按一下结束），点上下空白翻页。本版本没有原生滚轮事件，不接滚轮。
+- 翻页：`BOTC_CPvPages()` 总页数（空列表也算 1 页）、`BOTC_CPvPageStart()` 页首行
+  （对齐 `c_pvVisRows` 的整数倍并夹在 0..末页）、`BOTC_CPvPage()` 按整页推进；
+  首页再往前 / 末页再往后都不动，页码与按钮置灰由 `BOTC_CPvPageRender()` 统一刷新。
+  两栏各自记 `g_cPvShift[side]` 与 `g_cPvRows[side]`，互不影响；本版本不接滚轮、不接拖动。
 - 自检：`PreviewLayoutTests.test_panel_fits_ui_space` 断言 `c_pvW ≤ 1560`、`c_pvH ≤ 1120`
   且 `DialogCreate` 必须使用 `c_anchorCenter`；`test_controls_stay_inside_panel` 断言所有控件
-  `y < c_pvH` 且 `c_pvRowsTop + c_pvTrackH ≤ 900`；
-  `test_scrollbar_uses_click_zones_not_screen_guess` 断言不再出现按屏幕坐标命中的旧实现。改尺寸时这些会直接失败。
+  `y < c_pvH` 且行区下边缘 < 804；`test_scrollbar_removed_without_dead_code` 断言滚动条
+  控件 / 状态 / 函数在源码里彻底不存在。改尺寸时这些会直接失败。
 
 ### 5.3 权限与点击
 
@@ -406,7 +408,8 @@ sub  = 50        内置角色自身
 | --- | --- | --- | --- | --- |
 | A. 预览 | 新增 `夜序预览` 按钮和二级弹窗；读 `g_noAllFirst` / `g_noAllOther` + `g_csel`；只显示名字；内置顺序固定 | `BOTC_BuildCustom`、`BOTC_CustomClick`、新增预览渲染；约 400–500 行 | 低 | 内置顺序与现有夜序面板一致；只有说书人能操作；点击不穿透 |
 | A2. 长列表与尺寸（2026-12-20 追加） | 两栏改 14 行可视 + 竖直滚动条（拖滑块 / 点空白翻页 / 按比例显示滑块）；面板压到 1560×1000 居中（`c_anchorCenter`，偏移 `(0,-20)`）并修掉底排按钮出屏；底部新增【关闭并保存】 | `BOTC_BuildCustomPreview`、`BOTC_CPvRenderSide`、`BOTC_CPvThumbH` / `BOTC_CPvThumbTop` / `BOTC_CPvShiftAt` / `BOTC_CPvPage` / `BOTC_CPvScrollDrag` / `BOTC_CPvSaveClose`、`BOTC_DlgDragMove_Func` / `BOTC_DlgDragUp_Func`、`BOTC_CustomInsSave` / `BOTC_CustomInsLoad` / `BOTC_CustomInsVerifySaved` | 中 | 任何分辨率下所有按钮都在屏内；滑块比例与可视范围一致；有改动才写盘、写失败留在面板；`c_pvW ≤ 1560`、`c_pvH ≤ 1120` 自检通过 |
-| A3. 四个实机问题（2026-12-22） | ① 滚动条改成透明点击区（滑块 / 上空白 / 下空白）+ 位移拖动，两栏同路径；② ▲/▼ 翻页按钮加宽到 130；③ `BOTC_CInsMove` 与内置整组交换时同步交换位次（修「上移一次后无法下移」）+ 边界提示；④ 删除 `关闭` / `放入首个夜晚` / `放入其他夜晚`，出口只留 `关闭并保存` | `BOTC_NewClickZone`、`BOTC_BuildCustomPreview`、`BOTC_CPvRenderSide`、`BOTC_CPvClick`、`BOTC_CPvScrollDrag`、`BOTC_CInsMove` | 中 | 两栏滑块都能拖 / 翻页；翻页按钮文字完整；上移后能下移回去；放到某栏改为点行；保存出口仍在 |
+| A3. 四个实机问题（2026-12-22，滚动条部分已被 A4 取代） | ① 滚动条改成透明点击区（滑块 / 上空白 / 下空白）+ 位移拖动，两栏同路径；② ▲/▼ 翻页按钮加宽到 130；③ `BOTC_CInsMove` 与内置整组交换时同步交换位次（修「上移一次后无法下移」）+ 边界提示；④ 删除 `关闭` / `放入首个夜晚` / `放入其他夜晚`，出口只留 `关闭并保存` | `BOTC_NewClickZone`、`BOTC_BuildCustomPreview`、`BOTC_CPvRenderSide`、`BOTC_CPvClick`、`BOTC_CPvScrollDrag`、`BOTC_CInsMove` | 中 | 两栏滑块都能拖 / 翻页；翻页按钮文字完整；上移后能下移回去；放到某栏改为点行；保存出口仍在 |
+| A4. 删除滚动条（2026-12-22） | 两栏竖直滚动条（轨道 / 滑块 / 点击区）与拖动状态、函数全部删除；翻页只留 ▲ / ▼，栏标题右侧加「第 X / Y 页」与按钮置灰；翻页按钮从 130 加宽到 170，用上腾出的横向空间 | `BOTC_BuildCustomPreview`、`BOTC_CPvRenderSide`、`BOTC_CPvClick`、`BOTC_CPvPage` / `BOTC_CPvPages` / `BOTC_CPvPageStart` / `BOTC_CPvPageRender`、`BOTC_DlgDragDown/Move/Up_Func` | 中 | 首页 / 末页 / 行数不足一页 / 跨栏独立翻页全部正确；源码无滚动条残留；按钮文字完整且不越栏宽 |
 | B. 插入与排序 | 新增 `nv` / `nf` / `no` 数据、编解码、重建逻辑；预览加入自定义角色和上下移动；接入有效夜序键层与约 30 处 `×10` 排序点 | `BOTC_CustomSaveBank`、`BOTC_CustomBankApply`、`BOTC_CustomOpenSlot`、清理/删除、`BOTC_NoFirstOf` / `BOTC_NoOtherOf`、`BOTC_NightOrderPosMax`、`BOTC_NightOrderRender`、`BOTC_AutoWakeNext`、`BOTC_NonWakeOrderStep`；中–大 | 中–高 | 预览顺序 = 实际唤醒；首夜/其他夜互不影响；切槽位/第二局无残留 |
 | C. 移除旧设置 | 删除夜间/能力下拉与全局字段；保留「能力限一次」；`nm` / `ab` 直接删除并在保存时清键；更新文档与回归清单 | 编辑器构建/显隐/刷新/点击分支、持久化读写；约 150–250 行 | 中 | 旧档仍可读；没有 `nm` / `ab` 读写；删除后无残留 UI；降级不崩 |
 
@@ -417,9 +420,11 @@ sub  = 50        内置角色自身
 - [ ] 首夜 / 其他夜晚预览顺序与游戏内夜序面板一致（含同一位次的内置角色）。
 - [ ] 自定义角色插到最顶部、两个内置行之间、最底部，三种位置都正确。
 - [ ] 同一自定义角色首夜和其他夜晚放在不同位置，互不影响。
-- [ ] 一局 40 个角色时，两栏滚动、选中、上移/下移不误触、不越界。
-- [ ] 竖直滚动条：**两栏都能拖**（含「其他夜晚」），点滑块上 / 下空白区各翻一屏，滑块长度随总行数变短，滚到底部时最后一行贴底。
-- [ ] ▲ 上一页 / ▼ 下一页 文字完整显示，没有被省略号截断。
+- [ ] 一局 40 个角色时，两栏翻页、选中、上移/下移不误触、不越界。
+- [ ] 翻页：首页 / 末页点到头按钮不再变化且置灰，页码「第 X / Y 页」与实际页一致；
+  行数不足一页（≤14 行）只有第 1 页；两栏各自翻页互不影响；末页不足 14 行时下方留空，
+  所有行都能翻到（没有行只靠贴底露出）。
+- [ ] ▲ 上一页 / ▼ 下一页 170 宽，文字完整显示，没有被省略号截断，也不越出 730 栏宽。
 - [ ] 自定义角色上移一次跨过内置整组后，**还能再下移回来**（位次随整组一起换），到顶 / 到底时有提示。
 - [ ] 底排只有 恢复默认 / 关闭并保存；放入某一栏改成点该栏「＋ …（未加入，点击放入）」的行；没有「关闭」按钮也能正常退出面板。
 - [ ] 面板在任何分辨率（4:3 / 16:9 / 16:10）下底部那排按钮（含【关闭并保存】）都在屏内，点击不落到屏外。
@@ -450,6 +455,7 @@ sub  = 50        内置角色自身
 
 - 实现分支从 `origin/main` = `fdd6041` 切出；方案稿的行号基于 `103f805`，落地后以函数名定位为准。
 - A2（滚动条 / 尺寸 / 关闭并保存）在 `feature/custom-night-order-scrollbar` 分支上，基线 `f446d5a`（阶段一已合入 main）。
+- A4（删除滚动条、翻页独占、页码与按钮置灰）在 `feature/custom-night-order-preview-paging` 分支上，基线 `736b9de`（从 `origin/main` 切出，未合 main）。
 - 已运行：`python tools/botc.py check scripts/BOTC.galaxy`、`python -m unittest discover -s tools/tests`、
   `python tools/botc.py agents lint`、`tools/botc.cmd role index --check`、`tools/botc.cmd role audit --all`。
 - 未执行 `build` / `inspect`，未启动游戏，未做实机验证；实机项见 §9。

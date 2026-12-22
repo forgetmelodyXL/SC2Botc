@@ -125,7 +125,7 @@ def function_code(name: str) -> str:
 
 
 def const_int(name: str) -> int:
-    """脚本里的 const int（滚动条 / 面板尺寸常量），测试与解释器共用同一份取值。"""
+    """脚本里的 const int（分页 / 面板尺寸常量），测试与解释器共用同一份取值。"""
     if name not in _CONSTS:
         match = re.search(rf"const int\s+{name}\s*=\s*(-?\d+);", load_script())
         if match is None:
@@ -152,12 +152,10 @@ class Harness:
         "BOTC_OrdKeyOf",
         "BOTC_OrdSeqBuild",
         "BOTC_WakeKeyOfSeat",
-        # 【夜序预览面板 · 滚动窗口】（2026-12-20 / 2026-12-22）
-        "BOTC_CPvThumbH",
-        "BOTC_CPvThumbTop",
-        "BOTC_CPvShiftAt",
+        # 【夜序预览面板 · 分页】（2026-12-20 / 2026-12-22）
+        "BOTC_CPvPages",
+        "BOTC_CPvPageStart",
         "BOTC_CPvPage",
-        "BOTC_CPvScrollDrag",
     )
 
     def __init__(self, night: int = 2) -> None:
@@ -185,25 +183,16 @@ class Harness:
             "g_noAllFirst": Array(ROLE_ID_MAX + 1, "g_noAllFirst"),
             "g_noAllOther": Array(ROLE_ID_MAX + 1, "g_noAllOther"),
             "g_mark": Array(14 * 14, "g_mark"),
-            # 【夜序预览面板】（2026-12-20 / 2026-12-22）：滚动条与关闭保存用到的状态
+            # 【夜序预览面板】（2026-12-20 / 2026-12-22）：翻页与关闭保存用到的状态
             "g_cPvShift": Array(2, "g_cPvShift"),
             "g_cPvRows": Array(2, "g_cPvRows"),
             "g_cPvSel": Array(2, "g_cPvSel"),
-            "g_cPvThumbY": Array(2, "g_cPvThumbY"),
-            "g_cPvThumbH": Array(2, "g_cPvThumbH"),
-            "g_cPvThumbBtn": Array(2, "g_cPvThumbBtn"),
-            "g_cPvPageUp": Array(2, "g_cPvPageUp"),
-            "g_cPvPageDn": Array(2, "g_cPvPageDn"),
             "g_cPvOpen": False,
             "g_cPvDirty": False,
-            "g_cPvDrag": -1,
-            "g_cPvDragShift0": 0,
-            "g_cPvDragY0": -1,
             "g_customSlot": 0,
             # 面板常量：直接从脚本里取，改尺寸时测试自动跟上
             "c_pvVisRows": const_int("c_pvVisRows"),
             "c_pvRowsTop": const_int("c_pvRowsTop"),
-            "c_pvTrackH": const_int("c_pvTrackH"),
         }
         # 测试里的内置角色 = 当前剧本里已勾选的内置角色（真实脚本按 g_csel 过滤）
         for role in set(BUILTIN_FIRST) | set(BUILTIN_OTHER):
@@ -648,101 +637,85 @@ class SourceWiringTests(unittest.TestCase):
         self.assertNotIn("BOTC_CustomOrdBuild", body)
 
 
-class ScrollWindowTests(unittest.TestCase):
-    """竖直滚动条的可视窗口计算（用户 2026-12-20）。"""
+class PagingTests(unittest.TestCase):
+    """翻页按钮独占翻页（用户 2026-12-22：删除两侧竖直滚动条）。"""
 
-    def _h(self) -> Harness:
+    def _h(self, rows0: int = 40, rows1: int = 40) -> Harness:
         h = Harness()
         h.install_bank()
+        h.scope["g_cPvOpen"] = True
+        h.scope["g_cPvRows"].set(0, rows0)
+        h.scope["g_cPvRows"].set(1, rows1)
+        h.funcs["BOTC_CPvRender"] = lambda: None
         return h
 
-    def test_thumb_fills_track_when_no_scroll_needed(self) -> None:
+    def test_pages_cover_whole_list(self) -> None:
         h = self._h()
-        self.assertEqual(h.call("BOTC_CPvThumbH", 14), 700)
-        self.assertEqual(h.call("BOTC_CPvThumbH", 5), 700)
-        self.assertEqual(h.call("BOTC_CPvThumbTop", 5, 0), 96)
+        cases = {0: 1, 1: 1, 13: 1, 14: 1, 15: 2, 28: 2, 29: 3, 40: 3, 400: 29}
+        for total, pages in cases.items():
+            self.assertEqual(h.call("BOTC_CPvPages", total), pages, f"total={total}")
 
-    def test_thumb_height_is_visible_ratio(self) -> None:
+    def test_every_row_appears_on_some_page(self) -> None:
         h = self._h()
-        # 40 行、一屏 14 行：700 × 14 / 40 = 245
-        self.assertEqual(h.call("BOTC_CPvThumbH", 40), 245)
-        # 再长的列表滑块变矮，但有下限 36，方便按住拖动
-        self.assertEqual(h.call("BOTC_CPvThumbH", 400), 36)
+        for total in (1, 14, 15, 29, 40):
+            seen: set[int] = set()
+            for page in range(h.call("BOTC_CPvPages", total)):
+                start = h.call("BOTC_CPvPageStart", total, page)
+                self.assertEqual(start % 14, 0, f"total={total} 第 {page} 页不是整页对齐")
+                seen.update(range(start, min(total, start + 14)))
+            self.assertEqual(seen, set(range(total)), f"total={total} 有行没被翻到")
 
-    def test_thumb_top_tracks_shift(self) -> None:
+    def test_page_start_clamps_to_first_and_last(self) -> None:
         h = self._h()
-        # 40 行：span = 700 - 245 = 455，den = 40 - 14 = 26
-        self.assertEqual(h.call("BOTC_CPvThumbTop", 40, 0), 96)
-        self.assertEqual(h.call("BOTC_CPvThumbTop", 40, 26), 96 + 455)
-        self.assertEqual(h.call("BOTC_CPvThumbTop", 40, 13), 96 + 227)
-        # 越界夹住，不会把滑块画到轨道外
-        self.assertEqual(h.call("BOTC_CPvThumbTop", 40, 999), 96 + 455)
-        self.assertEqual(h.call("BOTC_CPvThumbTop", 40, -5), 96)
+        self.assertEqual(h.call("BOTC_CPvPageStart", 40, 0), 0)
+        self.assertEqual(h.call("BOTC_CPvPageStart", 40, 2), 28)
+        self.assertEqual(h.call("BOTC_CPvPageStart", 40, 99), 28)    # 末页之后夹住
+        self.assertEqual(h.call("BOTC_CPvPageStart", 40, -3), 0)     # 首页之前夹住
+        self.assertEqual(h.call("BOTC_CPvPageStart", 0, 5), 0)       # 空列表也只有第 1 页
 
-    def test_shift_round_trip(self) -> None:
+    def test_next_prev_move_one_page_and_stop_at_ends(self) -> None:
         h = self._h()
-        for shift in (0, 1, 7, 13, 20, 26):
-            top = h.call("BOTC_CPvThumbTop", 40, shift)
-            self.assertEqual(h.call("BOTC_CPvShiftAt", 40, top), shift, f"shift={shift}")
-
-    def test_shift_at_clamps_outside_track(self) -> None:
-        h = self._h()
-        self.assertEqual(h.call("BOTC_CPvShiftAt", 40, 0), 0)
-        self.assertEqual(h.call("BOTC_CPvShiftAt", 40, 9999), 26)
-        self.assertEqual(h.call("BOTC_CPvShiftAt", 5, 300), 0)   # 不需要滚动时恒为 0
-
-    def test_page_moves_one_screen_and_clamps(self) -> None:
-        h = Harness()
-        h.install_bank()
-        h.pick(301)
-        h.scope["g_cPvOpen"] = True
-        h.scope["g_cPvShift"].set(0, 0)
-        h.scope["g_cPvShift"].set(1, 0)
-        h.scope["g_cPvRows"].set(0, 40)
-        h.scope["g_cPvRows"].set(1, 40)
-        h.funcs["BOTC_CPvRender"] = lambda: None
         h.call("BOTC_CPvPage", 0, 1)
         self.assertEqual(h.scope["g_cPvShift"].get(0), 14)
         h.call("BOTC_CPvPage", 0, 1)
         self.assertEqual(h.scope["g_cPvShift"].get(0), 28)
-        h.scope["g_cPvShift"].set(0, 0)
+        h.call("BOTC_CPvPage", 0, 1)                                 # 末页再往后：不动
+        self.assertEqual(h.scope["g_cPvShift"].get(0), 28)
         h.call("BOTC_CPvPage", 0, -1)
-        self.assertEqual(h.scope["g_cPvShift"].get(0), -14)   # 夹住在渲染里做
-
-    def test_drag_moves_by_pixel_delta(self) -> None:
-        """拖滑块只认鼠标位移：第一次移动定锚点，之后按 span/den 换算（用户 2026-12-22）。"""
-        h = self._h()
-        h.scope["g_cPvOpen"] = True
-        h.scope["g_cPvRows"].set(0, 40)
-        h.scope["g_cPvRows"].set(1, 40)
-        h.funcs["BOTC_CPvRender"] = lambda: None
-        h.scope["g_cPvDrag"] = 1                 # 两栏走同一条路径
-        h.scope["g_cPvDragY0"] = -1
-        h.scope["g_cPvDragShift0"] = 0
-        h.call("BOTC_CPvScrollDrag", 2, 400)     # 第一次移动：只定锚点，不动
-        self.assertEqual(h.scope["g_cPvShift"].get(1), 0)
-        self.assertEqual(h.scope["g_cPvDragY0"], 400)
-        # span = 700 - 245 = 455，den = 26：移动 455 像素 = 滚到底
-        h.call("BOTC_CPvScrollDrag", 2, 400 + 455)
-        self.assertEqual(h.scope["g_cPvShift"].get(1), 26)
-        # 反向拖回一半：锚点在 shift=26 的滑块顶端，往上拖 227 像素 → 13
-        h.scope["g_cPvDragShift0"] = 26
-        h.scope["g_cPvDragY0"] = 400
-        h.call("BOTC_CPvScrollDrag", 2, 400 - 227)
-        self.assertEqual(h.scope["g_cPvShift"].get(1), 13)
-        # 拖出轨道两端都夹住
-        h.call("BOTC_CPvScrollDrag", 2, 400 - 9999)
-        self.assertEqual(h.scope["g_cPvShift"].get(1), 0)
-        h.call("BOTC_CPvScrollDrag", 2, 400 + 9999)
-        self.assertEqual(h.scope["g_cPvShift"].get(1), 26)
-
-    def test_drag_noop_for_untouched_column(self) -> None:
-        h = self._h()
-        h.scope["g_cPvOpen"] = True
-        h.scope["g_cPvRows"].set(0, 40)
-        h.scope["g_cPvDrag"] = -1
-        h.call("BOTC_CPvScrollDrag", 2, 500)
+        self.assertEqual(h.scope["g_cPvShift"].get(0), 14)
+        h.call("BOTC_CPvPage", 0, -1)
         self.assertEqual(h.scope["g_cPvShift"].get(0), 0)
+        h.call("BOTC_CPvPage", 0, -1)                                # 首页再往前：不动
+        self.assertEqual(h.scope["g_cPvShift"].get(0), 0)
+
+    def test_short_list_never_pages(self) -> None:
+        h = self._h(rows0=5)
+        h.call("BOTC_CPvPage", 0, 1)
+        self.assertEqual(h.scope["g_cPvShift"].get(0), 0)
+        h.call("BOTC_CPvPage", 0, -1)
+        self.assertEqual(h.scope["g_cPvShift"].get(0), 0)
+        self.assertEqual(h.call("BOTC_CPvPages", 5), 1)
+
+    def test_columns_page_independently(self) -> None:
+        h = self._h(rows0=40, rows1=40)
+        h.call("BOTC_CPvPage", 0, 1)
+        self.assertEqual(h.scope["g_cPvShift"].get(0), 14)
+        self.assertEqual(h.scope["g_cPvShift"].get(1), 0)            # 另一栏不动
+        h.scope["g_cPvRows"].set(1, 5)                               # 右栏行数不足一页
+        h.call("BOTC_CPvPage", 1, 1)
+        self.assertEqual(h.scope["g_cPvShift"].get(1), 0)
+        self.assertEqual(h.scope["g_cPvShift"].get(0), 14)
+        h.scope["g_cPvRows"].set(1, 40)
+        h.call("BOTC_CPvPage", 1, 1)
+        self.assertEqual(h.scope["g_cPvShift"].get(1), 14)
+        self.assertEqual(h.scope["g_cPvShift"].get(0), 14)
+
+    def test_invalid_side_is_ignored(self) -> None:
+        h = self._h()
+        h.call("BOTC_CPvPage", -1, 1)
+        h.call("BOTC_CPvPage", 2, 1)
+        self.assertEqual(h.scope["g_cPvShift"].get(0), 0)
+        self.assertEqual(h.scope["g_cPvShift"].get(1), 0)
 
 
 class SaveCloseTests(unittest.TestCase):
@@ -887,7 +860,7 @@ class SaveLoadRoundTripTests(unittest.TestCase):
 
 
 class PreviewLayoutTests(unittest.TestCase):
-    """面板压缩、滚动条接线与保存按钮的源码结构断言。"""
+    """面板压缩、分页接线与保存按钮的源码结构断言。"""
 
     def _const(self, source: str, name: str) -> int:
         match = re.search(rf"const int\s+{name}\s*=\s*(-?\d+);", source)
@@ -904,7 +877,11 @@ class PreviewLayoutTests(unittest.TestCase):
         self.assertIn("DialogCreate(c_pvW, c_pvH, c_anchorCenter, c_pvOffX, c_pvOffY, false);", source)
         self.assertFalse("c_anchorTopLeft, c_pvOffX" in source)
         self.assertIn("c_pvVisRows = 14", source)
-        self.assertIn("c_pvTrackH = 700", source)
+        # 行区必须整体落在翻页按钮（y=804）上方：96 + 14 × 50 = 796
+        row_bottom = self._const(source, "c_pvRowsTop") + (
+            self._const(source, "c_pvVisRows") * self._const(source, "c_pvRowH")
+        )
+        self.assertLess(row_bottom, 804, f"行区下边缘 {row_bottom} 压到翻页按钮")
 
     def test_controls_stay_inside_panel(self) -> None:
         """底排按钮与说明行必须在面板高度以内（防止再次出现按钮落到屏外）。"""
@@ -914,7 +891,7 @@ class PreviewLayoutTests(unittest.TestCase):
         self.assertTrue(tops)
         for top in tops:
             self.assertLess(top, h, f"控件 y={top} 超出面板高 {h}")
-        self.assertLessEqual(self._const(source, "c_pvRowsTop") + self._const(source, "c_pvTrackH"), 900)
+        self.assertLessEqual(self._const(source, "c_pvRowsTop") + self._const(source, "c_pvRowH") * self._const(source, "c_pvVisRows"), 900)
 
     def test_row_arrays_cover_both_columns(self) -> None:
         """行按钮数组容量必须够放两栏 × 一屏行数（改 c_pvVisRows 时最容易漏）。"""
@@ -925,37 +902,42 @@ class PreviewLayoutTests(unittest.TestCase):
             self.assertIsNotNone(match, name)
             self.assertGreaterEqual(int(match.group(1)), need, f"{name} 放不下两栏 {need} 行")
 
-    def test_scrollbar_uses_click_zones_not_screen_guess(self) -> None:
-        """两栏滚动条改成透明点击区 + 位移拖动，不再按屏幕坐标猜栏（用户 2026-12-22）。"""
+    def test_scrollbar_removed_without_dead_code(self) -> None:
+        """两侧竖直滚动条整体删除：控件、状态、拖动函数都不留（用户 2026-12-22）。"""
         source = load_script()
-        self.assertNotIn("BOTC_CPvScrollPress", source)
-        self.assertNotIn("BOTC_CPvPanelLeft", source)
-        self.assertNotIn("g_cPvTop", source)
-        for name in ("g_cPvThumbBtn", "g_cPvPageUp", "g_cPvPageDn"):
-            self.assertIn(f"int[2]       {name};", source)
-        click = function_body("BOTC_CPvClick")
-        self.assertIn("if (c == g_cPvThumbBtn[side]) {", click)
-        self.assertIn("g_cPvDrag = side;", click)
-        self.assertIn("if (c == g_cPvPageUp[side]) {", click)
-        self.assertIn("if (c == g_cPvPageDn[side]) {", click)
-        move = function_body("BOTC_DlgDragMove_Func")
-        self.assertIn("BOTC_CPvScrollDrag(p, EventMouseMovedPosYUI())", move)
-        up = function_body("BOTC_DlgDragUp_Func")
-        self.assertIn("g_cPvDrag = -1", up)
-        self.assertIn("g_cPvDragY0 = -1", up)
-        drag = function_body("BOTC_CPvScrollDrag")
-        self.assertIn("g_cPvDragY0 = my;", drag)          # 第一次移动定锚点
-        self.assertIn("my - g_cPvDragY0", drag)           # 只认位移
+        for name in (
+            "g_cPvTrack", "g_cPvThumb", "g_cPvThumbY", "g_cPvThumbH",
+            "g_cPvThumbBtn", "g_cPvPageUp", "g_cPvPageDn",
+            "g_cPvDrag", "g_cPvDragY0", "g_cPvDragShift0",
+            "c_pvTrackW", "c_pvTrackH",
+            "BOTC_NewClickZone", "BOTC_CPvTrackX",
+            "BOTC_CPvThumbH", "BOTC_CPvThumbTop", "BOTC_CPvShiftAt",
+            "BOTC_CPvScrollDrag",
+            "BOTC_CPvScrollPress", "BOTC_CPvPanelLeft", "BOTC_CPvPanelTop", "g_cPvTop",
+        ):
+            self.assertNotIn(name, source, name)
+        # 面板拖动回调里不再有滚动条的按下 / 移动 / 松手分支
+        for name in ("BOTC_DlgDragDown_Func", "BOTC_DlgDragMove_Func", "BOTC_DlgDragUp_Func"):
+            body = function_body(name)
+            self.assertNotIn("g_cPvDrag", body, name)
+            self.assertNotIn("BOTC_CPvScroll", body, name)
 
-    def test_page_buttons_wide_enough_for_label(self) -> None:
-        """▲ 上一页 / ▼ 下一页 96 宽会被省略号截断，必须 ≥120 且不越出栏宽。"""
+    def test_page_buttons_wider_after_scrollbar_removal(self) -> None:
+        """翻页按钮独占翻页：腾出的横向空间给按钮，右边缘仍不越出栏宽。"""
         source = load_script()
         match = re.search(r'BOTC_NewButton\(g_cPvDlg, (\d+), 40, x \+ 384, 804, "▲ 上一页"\)', source)
         self.assertIsNotNone(match)
         width = int(match.group(1))
-        self.assertGreaterEqual(width, 120, "▲ 上一页 按钮太窄，文字会被截断")
-        self.assertIn(f'BOTC_NewButton(g_cPvDlg, {width}, 40, x + 518, 804, "▼ 下一页")', source)
-        self.assertLessEqual(518 + width, self._const(source, "c_pvRowW"))
+        self.assertGreaterEqual(width, 160, "▲ 上一页 按钮没有用上滚动条腾出的宽度")
+        self.assertIn(f'BOTC_NewButton(g_cPvDlg, {width}, 40, x + 560, 804, "▼ 下一页")', source)
+        self.assertLessEqual(560 + width, self._const(source, "c_pvRowW"), "▼ 下一页 越出栏宽")
+
+    def test_page_label_sits_in_column_header(self) -> None:
+        """页码放在栏标题右侧（x+540，宽 180），不压到行区。"""
+        source = load_script()
+        self.assertIn("BOTC_NewLabel(g_cPvDlg, 180, 24, x + 540, 68, StringToText(", source)
+        self.assertIn('"第 1 / 1 页"', source)
+        self.assertIn("int[2]       g_cPvPageLbl;", source)
 
     def test_bottom_row_keeps_only_default_and_save(self) -> None:
         """删除放入首个夜晚 / 放入其他夜晚 / 关闭；保留唯一的保存出口【关闭并保存】。"""
@@ -982,11 +964,23 @@ class PreviewLayoutTests(unittest.TestCase):
         self.assertIn("BOTC_CInsMove(side, role, -1);", click)
         self.assertIn("BOTC_CInsMove(side, role, 1);", click)
 
-    def test_thumb_size_follows_ratio(self) -> None:
-        body = function_body("BOTC_CPvRenderSide")
-        self.assertIn("BOTC_CPvThumbH(total)", body)
-        self.assertIn("BOTC_CPvThumbTop(total, g_cPvShift[side])", body)
-        self.assertIn("DialogControlSetSize(g_cPvThumb[side]", body)
+    def test_page_label_and_button_state_follow_page(self) -> None:
+        """页码与按钮状态由渲染统一刷新：首页 / 末页对应按钮置灰。"""
+        body = function_body("BOTC_CPvPageRender")
+        raw = function_raw("BOTC_CPvPageRender")
+        self.assertIn("g_cPvPageLbl[side]", body)
+        self.assertIn('"第 "', raw)
+        self.assertIn("IntToString(pages)", body)
+        self.assertIn("page <= 0", body)
+        self.assertIn("page >= pages - 1", body)
+        self.assertIn("Color(120, 120, 130)", body)          # 到头置灰
+        self.assertIn("Color(255, 255, 255)", body)          # 可翻页恢复常态
+        render = function_body("BOTC_CPvRenderSide")
+        self.assertIn("BOTC_CPvPageStart(total, g_cPvShift[side] / c_pvVisRows)", render)
+        self.assertIn("BOTC_CPvPageRender(side);", render)
+        page = function_body("BOTC_CPvPage")
+        self.assertIn("BOTC_CPvPageStart(g_cPvRows[side], page + dir)", page)
+        self.assertIn("if (next == g_cPvShift[side]) {", page)
 
     def test_no_wheel_hookup(self) -> None:
         # 本版本没有原生滚轮事件，代码里不应出现半截滚轮绑定
@@ -1005,7 +999,7 @@ class PreviewLayoutTests(unittest.TestCase):
 
 
 class PreviewClickTests(unittest.TestCase):
-    """面板点击路由（用户 2026-12-22）：上移 / 下移双向、边界提示、滚动条点击区。"""
+    """面板点击路由（用户 2026-12-22）：上移 / 下移双向、边界提示、翻页按钮。"""
 
     def _h(self) -> Harness:
         h = Harness()
@@ -1022,9 +1016,6 @@ class PreviewClickTests(unittest.TestCase):
                 h.scope["g_cPvMoveBtn"].set((side * 3) + i, 100 + (side * 3) + i)
             for i in range(2):
                 h.scope["g_cPvScrollBtn"].set((side * 2) + i, 200 + (side * 2) + i)
-            h.scope["g_cPvPageUp"].set(side, 300 + side)
-            h.scope["g_cPvThumbBtn"].set(side, 310 + side)
-            h.scope["g_cPvPageDn"].set(side, 320 + side)
             h.scope["g_cPvRows"].set(side, 40)
         h.notices = []
         h.funcs["BOTC_CPvRender"] = lambda: None
@@ -1079,18 +1070,22 @@ class PreviewClickTests(unittest.TestCase):
         h.call("BOTC_CPvClick", TELLER, 100 + 3 + 1)       # 在其他夜晚按上下移
         self.assertTrue(any("还没放进这一栏" in s for s in h.notices), h.notices)
 
-    def test_scroll_zones_route_to_page_and_drag(self) -> None:
+    def test_page_buttons_route_per_column(self) -> None:
+        """只有 ▲ / ▼ 翻页：两栏各按自己的行数翻，互不影响，到头点不动。"""
         h = self._h()
-        h.scope["g_cPvShift"].set(1, 14)
-        # 两栏都用同一套点击区，右栏（side 1）不再靠坐标命中
-        h.call("BOTC_CPvClick", TELLER, 301)               # 其他夜晚：上空白
-        self.assertEqual(h.scope["g_cPvShift"].get(1), 0)
-        h.call("BOTC_CPvClick", TELLER, 321)               # 其他夜晚：下空白
+        h.call("BOTC_CPvClick", TELLER, 203)               # 其他夜晚：下一页
         self.assertEqual(h.scope["g_cPvShift"].get(1), 14)
-        h.call("BOTC_CPvClick", TELLER, 311)               # 其他夜晚：按滑块
-        self.assertEqual(h.scope["g_cPvDrag"], 1)
-        self.assertEqual(h.scope["g_cPvDragY0"], -1)       # 等第一次移动再定锚点
-        self.assertEqual(h.scope["g_cPvDragShift0"], 14)
+        self.assertEqual(h.scope["g_cPvShift"].get(0), 0)  # 首个夜晚不动
+        h.call("BOTC_CPvClick", TELLER, 202)               # 其他夜晚：上一页
+        self.assertEqual(h.scope["g_cPvShift"].get(1), 0)
+        h.call("BOTC_CPvClick", TELLER, 202)               # 首页再往前：不动
+        self.assertEqual(h.scope["g_cPvShift"].get(1), 0)
+        h.scope["g_cPvShift"].set(1, 28)                   # 末页（40 行 = 3 页）
+        h.call("BOTC_CPvClick", TELLER, 203)               # 末页再往后：不动
+        self.assertEqual(h.scope["g_cPvShift"].get(1), 28)
+        h.scope["g_cPvRows"].set(0, 5)                     # 左栏不足一页
+        h.call("BOTC_CPvClick", TELLER, 201)
+        self.assertEqual(h.scope["g_cPvShift"].get(0), 0)
 
     def test_save_button_is_the_only_exit(self) -> None:
         h = self._h()
