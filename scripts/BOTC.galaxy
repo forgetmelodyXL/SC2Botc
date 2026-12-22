@@ -4759,6 +4759,7 @@ bool   BOTC_LunaticMinionAsk (int seat);      // 【疯子·假爪牙】假疯�
 void   BOTC_LunaticFakeKillAsk ();            // 【疯子·假疯子】每晚询问是否告知「假疯子」杀了谁
 int    BOTC_LunFakeBelievedRole (int q);      // 疯子以为自己是什么恶魔
 int    BOTC_LunFakeNightOrder (int q);        // 【疯子·假能力】假能力的夜序
+bool   BOTC_LunFakeCanWakeAgain (int role);   // 【疯子·假能力】这份假能力之后还会不会再行动（与夜序同一口径）
 int    BOTC_LunFakeAskOrder (int q);          // 【疯子·假能力】独立夜序（首夜选角色 / 每夜继续提示）的位次
 void   BOTC_LunFakeAbilAsk (int seat);        // 【疯子·假能力】独立夜序：首夜问是否发给疯子
 void   BOTC_LunFakeAbilPick (int role);       // 【疯子·假能力】选定一个善良角色
@@ -71110,6 +71111,31 @@ void BOTC_LunFakeContinueAsk () {
     BOTC_JudgeAsk(36, "疯子以为自己有「" + g_roleName[role] + "」的能力（科学怪人·演戏）。今晚还继续骗他吗？", g_lunFakeAbilTo, 0, 0);
 }
 
+// 【这份假能力之后还会不会再行动】（2026-12-22 缺陷修复）
+//   BOTC_LunFakeNightOrder() 的「有没有下一次」口径拆出来给「是否继续欺骗」共用：
+//   · act == 5（祖母 22 / 灵言师 85 / 小精灵 91 等）只在发放当夜演一次 → 之后不会再有下一次；
+//   · 自定义角色只看其他夜晚插入键（只有首夜键的一次性角色同样不会跨夜）；
+//   · 每夜行动类 / 条件类要求夜序表里确实有其他夜晚位次。
+//   过去继续提示不看这份判定，act == 5 的假能力每夜仍问一次「是否继续欺骗」，
+//   点「是」时 BOTC_LunFakeNightOrder() 的 act == 5 闸门仍返回 0，等于白问一次。
+bool BOTC_LunFakeCanWakeAgain (int role) {
+    int act;
+    if (!BOTC_RoleIdValid(role)) {
+        return false;
+    }
+    if (BOTC_RoleIsCustom(role)) {
+        return BOTC_CustomOrdBase(role, 1) > 0;
+    }
+    act = g_roleAct[role];
+    if (act == 5) {
+        return false;
+    }
+    if (act != 1 && act != 2 && act != 6) {
+        return false;
+    }
+    return BOTC_NoOtherOf(role) > 0;
+}
+
 // 【独立夜序节点】返回 true = 这一拍已经弹过面板，调用方收工等下一次点击。
 bool BOTC_LunFakeStep (int stepOrd) {
     int lu;
@@ -71151,6 +71177,15 @@ bool BOTC_LunFakeStep (int stepOrd) {
         return false;
     }
     if (g_lunFakeKeepNight == g_nightNum) {
+        return false;
+    }
+    // 【一次性假能力不再追问】（2026-12-22 缺陷修复）：act == 5 的假能力只在发放当夜演一次，
+    //   再问「是否继续欺骗」也不会有下一次（BOTC_LunFakeNightOrder() 的 act == 5 闸门返回 0，
+    //   点「是」不唤醒）。这里连问都不问，直接按「能力已用完」收口并私聊说明，之后整局不再提示。
+    if (!BOTC_LunFakeCanWakeAgain(g_lunFakeAbil - 1)) {
+        g_lunFakeStop = true;
+        g_lunFakeAskNight = g_nightNum;
+        BOTC_PmStore(g_teller, "【疯子·假能力】「" + BOTC_RoleNameSafe(g_lunFakeAbil - 1) + "」是一次性能力（只在发放当夜演一次），已经演完：之后不再询问是否继续欺骗，也不会再按这份假能力唤醒疯子。");
         return false;
     }
     key = BOTC_LunFakeAskOrder(lu);

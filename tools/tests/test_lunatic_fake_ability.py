@@ -148,6 +148,8 @@ class LunFakeHarness:
         self.funcs: dict = {}
         for name in self.REAL_FUNCS:
             self.funcs[name] = self._real(name)
+        # 【一次性假能力收口】（2026-12-22）：继续提示复用这份「还会不会再行动」判定。
+        self.funcs["BOTC_LunFakeCanWakeAgain"] = self._real("BOTC_LunFakeCanWakeAgain")
         self.funcs["BOTC_NoFirstOf"] = lambda r: self.scope["g_noAllFirst"].get(r)
         self.funcs["BOTC_NoOtherOf"] = lambda r: self.scope["g_noAllOther"].get(r)
         self.funcs["BOTC_CustomOrdBase"] = lambda r, side: self._custom_base(r, side)
@@ -182,7 +184,8 @@ class LunFakeHarness:
 
     def _real(self, name: str):
         params = function_params(name)
-        body = function_body(name)
+        # 注释遮罩、字符串保留：函数体里有 BOTC_PmStore 的中文文案，纯遮罩版会解析失败。
+        body = raw_function_body(name)
 
         def wrapper(*args):
             for param, value in zip(params, args):
@@ -477,6 +480,81 @@ class LunFakeAmneOrderTests(unittest.TestCase):
         lun = body.index("BOTC_LunFakeStep(stepOrd)")
         self.assertLess(lun, body.index("BOTC_AmneFirstNightStep(stepOrd)"), "132 之后（4）要早于失忆者（5）")
         self.assertLess(lun, body.index("BOTC_CultChoiceStep(stepOrd)"), "也要早于异教领袖（78）")
+
+
+class LunFakeOneShotPromptTests(unittest.TestCase):
+    """D3（2026-12-22 QA）：一次性假能力（act == 5）不再每夜问「是否继续欺骗」。
+
+    现状：BOTC_LunFakeAskOrder() 只看 BOTC_NoOtherOf / BOTC_NoFirstOf，不看今晚是否真的会唤醒；
+    act == 5 的 BOTC_LunFakeNightOrder() 在发放当夜之外返回 0，于是每夜都白问一次，
+    点「是」也不会唤醒。修法：继续提示复用同一份「还会不会再行动」判定，连问都不问。
+    """
+
+    def harness(self) -> "LunFakeHarness":
+        h = LunFakeHarness()
+        h.funcs["BOTC_LunFakeCanWakeAgain"] = h._real("BOTC_LunFakeCanWakeAgain")
+        h.pms: list[str] = []
+        h.funcs["BOTC_PmStore"] = lambda p, s: h.pms.append(s)
+        h.funcs["BOTC_RoleNameSafe"] = lambda r: f"角色{r}"
+        return h
+
+    def test_one_shot_ability_never_asks_again(self) -> None:
+        for role in (GRANDMA, MEZE, SPRITE):
+            with self.subTest(role=role):
+                h = self.harness()
+                h.grant(role, 1)
+                key = max(int(h.funcs["BOTC_LunFakeAskOrder"](LUNATIC_SEAT)) * 100, 0)
+                for night in (2, 3, 4):
+                    self.assertFalse(h.step(night, key + 1), f"第 {night} 夜不该再弹继续提示")
+                self.assertEqual([c for c in h.calls if c[0] == "continue"], [], "一次都不该问")
+                self.assertEqual(h.scope["g_lunFakeStop"], True)
+                self.assertEqual(len(h.pms), 1, "只在收口那一次私聊说明")
+                self.assertIn("一次性能力", h.pms[0])
+                self.assertIn("不再询问是否继续欺骗", h.pms[0])
+
+    def test_one_shot_still_plays_on_the_grant_night(self) -> None:
+        h = self.harness()
+        h.grant(GRANDMA, 1)
+        self.assertEqual(h.wake_order(1), FIRST_ORDER[GRANDMA], "发放当夜照常演一次")
+        self.assertEqual(h.wake_order(2), 0)
+
+    def test_repeatable_ability_still_asks_every_night(self) -> None:
+        h = self.harness()
+        h.grant(EMPATH, 1)
+        for night in (2, 3, 4):
+            with self.subTest(night=night):
+                h.scope["g_lunFakeKeepNight"] = 0
+                h.scope["g_lunFakeAskNight"] = 0
+                self.assertTrue(h.step(night, (EMPATH_OTHER * 100) + 1))
+        self.assertEqual(
+            [c for c in h.calls if c[0] == "continue"],
+            [("continue", 2), ("continue", 3), ("continue", 4)],
+        )
+        self.assertEqual(h.pms, [])
+
+    def test_helper_matches_the_wake_gate(self) -> None:
+        # 「还会不会再行动」与 BOTC_LunFakeNightOrder() 必须同口径：判定为不会再行动的，
+        # 发放当夜之后任何一夜都返回 0（点「是」也不唤醒）。
+        h = self.harness()
+        for role in (GRANDMA, MEZE, SPRITE, EMPATH, POISONER, WITCH):
+            with self.subTest(role=role):
+                h.grant(role, 1)
+                again = bool(h.funcs["BOTC_LunFakeCanWakeAgain"](role))
+                for night in (2, 3):
+                    h.scope["g_lunFakeKeepNight"] = night
+                    ord_now = h.wake_order(night)
+                    if not again:
+                        self.assertEqual(ord_now, 0, "不会再有下一次时不得唤醒")
+                    else:
+                        self.assertGreater(ord_now, 0, "还会行动的假能力必须照常唤醒")
+
+    def test_custom_role_without_other_key_is_not_repeatable(self) -> None:
+        h = self.harness()
+        h.scope["g_cOrdFirstKey"].set(320, 5007)
+        h.scope["g_cOrdOtherKey"].set(320, 0)
+        self.assertFalse(bool(h.funcs["BOTC_LunFakeCanWakeAgain"](320)))
+        h.scope["g_cOrdOtherKey"].set(320, 6003)
+        self.assertTrue(bool(h.funcs["BOTC_LunFakeCanWakeAgain"](320)))
 
 
 class LunFakeSelectionTests(unittest.TestCase):
