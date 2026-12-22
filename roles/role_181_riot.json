@@ -6,7 +6,7 @@
   "team": "demon",
   "alignment": "evil",
   "text": "在第三个白天，所有爪牙会变成暴乱，当天被提名的玩家会立即死亡且必须再次提名一名存活的玩家。",
-  "lore": "暴乱在恐慌中逐一杀死所有人：从第三天起的每个白天【进入提名环节】那一刻先判暴乱能力是否有效：有效则所有存活爪牙变成暴乱（官方「Minions may change into Riot as the nomination phase begins on the 3rd day」，不再提前到第三夜结束 / 黎明）；暴乱当天中毒 / 醉酒 / 失去能力时整条暴乱日顺延，当天按普通白天进行（不变身、不开链、提名与投票照常）。链生效当天每次提名都跳过发言与投票，被提名者立即死亡，并必须在公开的 3 秒倒数内再次提名一名存活且今天未被提名过的玩家，超时由说书人点座位代提名；弄臣 / 茶艺师被提名时不会死亡，但仍然必须再次提名。链在所有暴乱死亡或没有可提名对象时结束；所有暴乱死亡 → 善良胜，仍有暴乱存活且无法继续 → 邪恶胜。2026-12-18 补齐相克：驱魔人 / 旅店老板 / 僧侣 / 士兵 / 和尚「提名并处决」→ 善良胜；祖母（孙子死于处决）→ 邪恶胜；镇长可在声称面板任意时刻停止提名链；国王在暴乱在场时按死亡数获取信息；无神论者提名说书人走真实票型；狸猫「太子」走独立夜序步骤交换；农夫 / 守鸦人 / 贤者 / 报丧女妖在角色列表里时才给 181 增加「每夜* 选一名存活善良玩家」的夜间环节（与之前每个夜晚不同），平时 181 仍不进夜序。原版戏子、巡察、打更人尚未在 g_roleName 中实现，不造机制。181 不进板池 / 随机配板 / token，只能由说书人改身份或【赋予能力】进入，作为验收路径。",
+  "lore": "暴乱在恐慌中逐一杀死所有人：从第三天起的每个白天【进入提名环节】那一刻先判暴乱能力是否有效：有效则所有存活爪牙变成暴乱（官方「Minions may change into Riot as the nomination phase begins on the 3rd day」，不再提前到第三夜结束 / 黎明）；暴乱当天中毒 / 醉酒 / 失去能力时整条暴乱日顺延，当天按普通白天进行（不变身、不开链、提名与投票照常）。链生效当天每次提名都跳过发言与投票，被提名者立即死亡，并必须在公开的 3 秒倒数内再次提名一名存活且今天未被提名过的玩家，超时由说书人点座位代提名；弄臣 / 茶艺师被提名时不会死亡，但仍然必须再次提名。链在所有暴乱死亡或没有可提名对象时结束；所有暴乱死亡 → 善良胜，仍有暴乱存活且无法继续 → 邪恶胜。2026-12-18 补齐相克：驱魔人 / 旅店老板 / 僧侣 / 士兵 / 和尚「提名并处决」→ 善良胜；祖母（孙子死于处决）→ 邪恶胜；镇长可在声称面板任意时刻停止提名链；国王在暴乱在场时按死亡数获取信息；无神论者提名说书人走真实票型；狸猫「太子」走独立夜序步骤交换；农夫 / 守鸦人 / 贤者 / 报丧女妖在角色列表里时才给 181 增加「每夜* 选一名存活善良玩家」的夜间环节（与之前每个夜晚不同），平时 181 仍不进夜序。原版戏子、巡察、打更人尚未在 g_roleName 中实现，不造机制。181 不进板池 / 随机配板 / token，只能由【赋予能力】进入作为验收路径（身份标记面板只列当前剧本角色，剧本没有暴乱时不再列出 181，2026-12-22）。",
   "timing": "day",
   "frequency": "once_per_game",
   "action": "passive",
@@ -91,7 +91,7 @@
     {
       "kind": "custom",
       "id": "riot_no_board_pool",
-      "notes": "181 不写 g_roleTag、不进 g_boardRole、Rs 随机配板、全员追忆与 token 表；正常配板仍不可选。手动验收路径：说书人点座位改身份（mode 0）或【赋予能力】（mode 34）的面板由 BOTC_GridAddRiotManual() 追加 181，BOTC_GrantApply() 放行 g_grantRoleSel == 182（角色 181）。判胜 / 能力查询的旧 <=172 / <=174 / >174 守卫已在 BOTC_CheckWin、BOTC_GoodWinNow、BOTC_IsDemonSeat、BOTC_AbilitySeat、BOTC_DemonGoneCheck、BOTC_SeatRoleStr 改成 181；BOTC_DemonGoneCheck 在第三天直接返回 false，避免红唇女郎 / 传位接管暴乱。"
+      "notes": "181 不写 g_roleTag、不进 g_boardRole、Rs 随机配板、全员追忆与 token 表；正常配板仍不可选。手动验收路径：【赋予能力】（mode 34）的面板由 BOTC_GridAddRiotManual() 追加 181（身份标记 mode 0 不再追加，候选改由 BOTC_PickModeRoleAllowed() 按当前剧本收口），BOTC_GrantApply() 放行 g_grantRoleSel == 182（角色 181）。判胜 / 能力查询的旧 <=172 / <=174 / >174 守卫已在 BOTC_CheckWin、BOTC_GoodWinNow、BOTC_IsDemonSeat、BOTC_AbilitySeat、BOTC_DemonGoneCheck、BOTC_SeatRoleStr 改成 181；BOTC_DemonGoneCheck 在第三天直接返回 false，避免红唇女郎 / 传位接管暴乱。"
     },
     {
       "kind": "custom",
@@ -294,7 +294,7 @@
     "integration_notes": [
       "角色详情继续使用 g_tipLine[21286..21334]，g_tipRoleAt[181] = 21286、g_tipRoleN[181] = 49；g_tipAbility / g_tip* 数组长度为 182，覆盖 0..181。",
       "181 仍不登记 g_roleTag，不写 g_boardRole、Rs 随机配板、全员追忆与 token 表，正常配板不可选；g_roleTargets[181] / g_roleAct[181] 只作默认 0 的登记，运行时由 BOTC_RiotSpecialSync() 按相克角色是否在角色列表动态改写，位次不写 g_noAllOther，由 BOTC_NoOtherOf 现算。",
-      "手动验收：在「改身份」或【赋予能力】里选暴乱；建议至少保留一名存活爪牙，并在第三天或之后某个能力有效的白天【进入提名环节】前完成赋值；顺延验收可用说书人给暴乱上中毒 / 醉酒，确认当天不变身、第二天恢复后整条链生效。相克验收需要额外保留 8 / 59 / 80 / 131 / 170 中的至少一位（否则 181 不会获得夜间选择环节）。",
+      "手动验收：在【赋予能力】里选暴乱（身份标记面板不再列 181）；建议至少保留一名存活爪牙，并在第三天或之后某个能力有效的白天【进入提名环节】前完成赋值；顺延验收可用说书人给暴乱上中毒 / 醉酒，确认当天不变身、第二天恢复后整条链生效。相克验收需要额外保留 8 / 59 / 80 / 131 / 170 中的至少一位（否则 181 不会获得夜间选择环节）。",
       "相克接入（2026-12-18）：驱魔人 25 / 旅店老板 26 / 僧侣 7 / 士兵 11 / 和尚 161 走 BOTC_RiotNominationJinx（提名并处决 → 善良胜）；祖母 22 走 BOTC_RiotGrandchildJinx（孙子 token 30 死于处决 → 邪恶胜）；镇长 12 走声称面板槽位 50 / BOTC_PickChoose(idx 181) / BOTC_RiotMayorStopByPlayer，另保留 BOTC_RiotMayorAsk 便捷入口；国王 104 走 BOTC_KingConditionOK；无神论者 83 走 BOTC_RiotAtheistAsk + 真实票型 BOTC_VoteDone / BOTC_RiotAtheistVoteDone；狸猫 170 走独立夜序步骤 + BOTC_LimaoSwap；戏子（改）169 走 BOTC_ActorJinxRole 互斥。打更人、巡察、原版戏子不在 g_roleName，标注「角色未实现，暂不适用」，没有机制。",
       "特定角色互动现状（2026-12-18 补充）：弄臣、茶艺师已接入；呆瓜 / 月之子被暴乱致死后走统一的死亡选择，窗口缩到 3 秒，选择结束（含超时说书人代选）后接回暴乱提名的 3 秒倒数；小精灵获得能力沿用通用死亡路径；解谜大师由说书人在【信息】面板手动告知一名存活暴乱；原版戏子 / 巡察 / 打更人未实现。",
       "身份图 botc_role181.dds 已入库（源图 assets/source/role_181_riot.png，128×128 未压缩 BGRA32）；夜序图 botc_night181.dds 仍由构建期按角色图兜底派生，不单独入库。",
@@ -311,7 +311,7 @@
     "链在所有暴乱死亡时判善良胜；没有可提名对象或仍有暴乱存活且无法继续时判邪恶胜；链生效当天入夜前仍存活暴乱判邪恶胜，不进入下一天。",
     "非暴乱日（g_riotDay 为假，含顺延日）的普通提名 / 投票路径完全不变；BOTC_NomPick 的暴乱分流只由 g_riotDay 触发。",
     "BOTC_CheckWin、BOTC_GoodWinNow、BOTC_IsDemonSeat、BOTC_AbilitySeat、BOTC_SeatRoleStr、BOTC_DemonGoneCheck 的旧 <=172 / <=174 / >174 守卫已放宽到 181，181 按恶魔计入胜负与能力查询、说书人面板显示暴乱而不是未定，普通 0..174 角色不受影响。",
-    "181 仍不在任何 g_boardRole 板子、Rs 随机配板、全员追忆、夜序表与 token 表中；改身份 / 赋予能力面板由 BOTC_GridAddRiotManual() 追加 181 作为手动验收入口。",
+    "181 仍不在任何 g_boardRole 板子、Rs 随机配板、全员追忆、夜序表与 token 表中；【赋予能力】面板由 BOTC_GridAddRiotManual() 追加 181 作为手动验收入口；身份标记面板（mode 0）由 BOTC_PickModeRoleAllowed() 按当前剧本 g_boardRole 收口，剧本不含暴乱时不列 181（2026-12-22）。",
     "BOTC_NomReset() 清空 g_riotDay / g_riotOn / g_riotWait / g_riotAsk / g_riotStPick / g_riotSec / g_riotTick；第二局不残留链状态。",
     "相克夜间环节：BOTC_RiotJinxTargetOn 只在农夫 80 / 守鸦人 8 / 贤者 59 / 报丧女妖 131 活着、有能力、未失去时返真；BOTC_RiotJinxNightOn 还要求有活着的真身 181；狸猫 170 另走 BOTC_RiotTanukiNightOn（第二夜起、活着的真身 181 + 活着的狸猫）。BOTC_RiotSpecialSync 据此把 g_roleTargets[181] / g_roleAct[181] 在 0/0 与 1/2 之间切换；BOTC_NoOtherOf(181) 只给四人步骤返回 14、否则 0；狸猫步骤由 BOTC_AutoWakeNext 用 BOTC_NightOrder(170) * 10 + 7 单独排在狸猫之后。普通板子 181 仍不进夜序。",
     "相克选人面板只接受存活善良且不与之前夜晚重复的玩家；重复时只有没有别的合法目标才放行。守鸦人 8 置 g_riotJinxWake 并在当晚醒来、确认后置 g_riotJinxLost；贤者 59 / 农夫 80 立即置 g_riotJinxLost 并打开各自面板；报丧女妖 131 走 BOTC_MarkDeathQuiet(q, 1, 1) 死亡；狸猫 170 的太子被选中时走 BOTC_LimaoSwap 且不死亡；中毒 / 醉酒只记录选择不触发能力。",
@@ -325,6 +325,7 @@
     "中毒 / 醉酒顺延：BOTC_RiotDayBegin() 先判 g_dayNum >= 3、BOTC_RiotInPlay()，再判 BOTC_RiotWorksSeat() > 0 才变身并置 g_riotDay；能力无效（中毒 / 醉酒 / 224）当天不变身、不开链，提名 / 投票 / 处决按普通白天进行（顺延当天仍可被提名、被处决），说书人只收到一次顺延提醒（g_riotDeferDay）；之后每个白天重新判定，第一个能力有效的白天整条暴乱日才生效；顺延期间 BOTC_RiotDuskCheck 不结算，暴乱在顺延期间死亡则不再触发。",
     "呆瓜 / 月之子相克：暴乱致死时 srcRole = 181 → BOTC_DeathChoiceStart 开 3 秒（6 拍）窗口；BOTC_RiotNom 见到 g_dcOn[q] || g_dcSt[q] 只记 g_dcRiotSeat 并 return，选择结束（本人确认 / 超时说书人代选）后 BOTC_DeathChoiceEnd → BOTC_RiotResumeAfterChoice → BOTC_RiotPrompt 重新开始 3 秒提名倒数；中毒 / 醉酒照常弹窗但结果无效；普通死亡仍是 60 秒窗口。",
     "戏子（改）169 互斥：BOTC_ActorJinxRole 含 181，Conflict / PickConflict / UsedConflict 扫描上限 181，169 与 181 不能同时在场。",
-    "夜序面板按「当晚是否有动作」显示：BOTC_RiotPanelRowAt(col, pos) 只认右栏（其他夜晚）且 g_nightNum >= 2；四人相克成立时在 BOTC_NoOtherOf(181)（第 14 位）补一行，狸猫步骤成立时在 BOTC_NoOtherOf(170)（与狸猫同位次、排在其后）补一行；首夜列、当晚没有动作的夜晚都不显示，181 仍不写 g_noAllFirst / g_noAllOther。"
+    "夜序面板按「当晚是否有动作」显示：BOTC_RiotPanelRowAt(col, pos) 只认右栏（其他夜晚）且 g_nightNum >= 2；四人相克成立时在 BOTC_NoOtherOf(181)（第 14 位）补一行，狸猫步骤成立时在 BOTC_NoOtherOf(170)（与狸猫同位次、排在其后）补一行；首夜列、当晚没有动作的夜晚都不显示，181 仍不写 g_noAllFirst / g_noAllOther。",
+    "身份标记面板（mode 0）只列当前剧本角色：剧本不含暴乱时 `BOTC_GridAddRiotManual()` 不再往目录追加 181、`BOTC_PickModeRoleAllowed()` 的 mode 0 守卫也挡住任何剧本外角色；剧本含 181 时照常出现；自定义剧本 301..500 与既有可见性规则不变（`tools/tests/test_identity_mark_script_scope.py`，2026-12-22）。"
   ]
 }

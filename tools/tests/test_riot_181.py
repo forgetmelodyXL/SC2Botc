@@ -335,7 +335,9 @@ class RiotStructureTests(unittest.TestCase):
 
     def test_manual_validation_entry_points(self) -> None:
         grid = self.body("BOTC_GridAddRiotManual")
-        self.assertIn("g_pickMode[p] != 0 && g_pickMode[p] != 34", grid)
+        # 2026-12-22：身份标记面板（mode 0）只列当前剧本角色，181 只留在【赋予能力】。
+        self.assertIn("g_pickMode[p] != 34", grid)
+        self.assertNotIn("g_pickMode[p] != 0", grid)
         self.assertIn("g_gridCatRole[(t * 128) + g_gridCatN[t]] = 181", grid)
         grant = self.body("BOTC_GrantApply")
         self.assertIn("g_grantRoleSel != 182", grant)

@@ -277,6 +277,13 @@
 - 身份标记面板（`BOTC_PickOpen()`，即 `g_pickMode[p] == 0` 的那张网格）底部按钮文案是【关闭】，
   只负责关掉面板；其余技能选角模式（`BOTC_PickFilter()` 的 else 分支）仍是【取消】。
   改文案不得改动按钮位置、点击处理或其它按钮。
+- 【身份标记面板 · 只列当前剧本角色】（用户 2026-12-22）：候选来自 `BOTC_GridBuildCat()` 读的
+  `g_boardRole`，并由 `BOTC_PickModeRoleAllowed()` 在 `mode == 0` 时追加
+  `BOTC_BoardHasRole(r)` 兜底 —— 剧本里没有的角色（例如不进板池的 181 暴乱）不能在面板里
+  贴成某个玩家的身份；玩家在别的模式手工塞进目录的角色也会在渲染时被同一条判定挡住。
+  剧本里选了、但本局没发出去的角色仍算「当前剧本可用」，照旧可以标记；自定义剧本
+  301..500 按 `g_boardRole[7]` 既有规则放行。181 的手动验收只在【赋予能力】（mode 34，
+  `BOTC_GridAddRiotManual()`），token 面板不受影响（token 表本来就没有 181）。
 - 【玩家管理：禁言 / 屏蔽 / 踢出玩家】（用户 2026-12-21）：底部那排 `g_blockBtnPick` / `g_kickBtnPick`
   对说书人与普通玩家分工不同 —— 说书人那一份的【屏蔽】改叫【禁言】（`BOTC_MuteOpen()`：
   身份标记面板里有目标才弹 1 / 2 / 3 / 4 / 5 分钟的原生下拉（`c_triggerControlTypePulldown`），

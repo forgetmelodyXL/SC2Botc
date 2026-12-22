@@ -208,7 +208,8 @@
 - 所有暴乱死亡 → 善良胜；没有可提名对象或仍有暴乱存活且无法继续 → 邪恶胜；链生效当天点【进入夜晚】时 `BOTC_RiotDuskCheck()` 仍存活暴乱 → 邪恶胜并 return，不进入下一天。
 - 非暴乱日（含顺延日）、暴乱不在场或 `g_riotDay` 为假的局：普通提名、投票、每日提名上限、自由提名倒计时、发言跳过锁的行为完全不变。
 - `BOTC_CheckWin`、`BOTC_GoodWinNow`、`BOTC_IsDemonSeat`、`BOTC_AbilitySeat`、`BOTC_DemonGoneCheck`、`BOTC_SeatRoleStr` 的旧 `<=172` / `<=174` / `>174` 守卫已放宽到 181；181 按恶魔计入胜负与能力查询、说书人面板显示「暴乱」而不是「未定」，普通 0..174 恶魔 / 爪牙判定不回归；`g_riotDay` 为真时红唇女郎接位 / 传位不得接管暴乱。
-- 181 仍不在任何 `g_boardRole` 板子、Rs 随机配板、全员追忆、夜序表与 token 表；`BOTC_GridAddRiotManual()` 只在说书人改身份（mode 0）/【赋予能力】（mode 34）面板追加 181，玩家声称与其他技能面板不受影响；【赋予能力】`g_grantRoleSel == 182` 放行，换身份收回提示正常。
+- 181 仍不在任何 `g_boardRole` 板子、Rs 随机配板、全员追忆、夜序表与 token 表；`BOTC_GridAddRiotManual()` 只在【赋予能力】（mode 34）面板追加 181，身份标记面板（mode 0）不再列 181 —— 剧本里没有暴乱时不能给玩家贴「暴乱」，剧本含 181（当前没有这种板子）时照常出现；玩家声称与其他技能面板不受影响；【赋予能力】`g_grantRoleSel == 182` 放行，换身份收回提示正常。
+- 身份标记面板（`BOTC_PickOpen()`，mode 0）候选边界（2026-12-22）：`BOTC_PickModeRoleAllowed()` 对 mode 0 追加 `BOTC_BoardHasRole(r)`，面板只列当前剧本 `g_boardRole` 的角色；剧本里选了但本局没发出去的角色仍可标记（沿用既有语义），自定义剧本 301..500 照旧放行，token 面板不受影响。
 - `BOTC_NomReset()` → `BOTC_RiotReset()` 清掉 `g_riotDay` / `g_riotOn` / `g_riotWait` / `g_riotAsk` / `g_riotStPick` / `g_riotSec` / `g_riotTick`；跨天、入夜、新局和第二局不残留。
 - 已接入：弄臣（首次免死消耗一次）、茶艺师（间谍 / 陌客能力者由说书人裁定）被提名时不会死亡，但仍然必须再次提名。
 - 相克（2026-12-18）：驱魔人 25 / 旅店老板 26 / 僧侣 7 / 士兵 11 / 和尚 161 在「暴乱本人提名并处决」时分别按上夜选择 / 保护记录、士兵本人、和尚死亡前邻座预判判善良胜；免死挡下不触发。祖母 22 的孙子 token 30 死于处决且暴乱在场 → 邪恶胜（暴乱链与普通处决都走 `BOTC_RiotGrandchildJinx()`）。镇长 12 在暴乱日任意时刻可通过【声称】面板槽位 50「停止暴乱提名链」（`BOTC_RiotMayorStopByPlayer`），存活暴乱 = 1 → 善良胜、否则邪恶胜；旧的 `BOTC_RiotMayorAsk`（`BOTC_JudgeAsk(33)`）仍作为被提名时的便捷入口。无神论者 83 局提名说书人走真实票型（`g_riotVoteOn` + phase 5 + `g_vote` + 10 秒 `g_tVote`），`BOTC_RiotAtheistVoteDone` 严格过半 → `BOTC_ExecToggleAt(1, -1)`，未过半 → 说书人重新发起提名；没有无神论者的剧本仍拒绝提名说书人。国王 104 在暴乱在场且至少死过一人时每晚得知一个存活角色。戏子（改）169 与 181 不能同时在场 / 同时被选 / 同时被交换。打更人 / 巡察 / 原版戏子未实现，不做机制。

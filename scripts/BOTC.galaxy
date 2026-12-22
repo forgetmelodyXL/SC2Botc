@@ -39390,16 +39390,18 @@ void BOTC_GridBuildOnlyRole (int role) {
     g_gridCatN[t] = 1;
 }
 
-// 【暴乱（181）】手动验收入口：181 不进任何板池，但说书人需要在「改身份」（mode 0）和
-//   【赋予能力】（mode 34）里能选到它，才能在没有正式板子的情况下验收第三天的提名链。
-//   只给说书人这两类面板追加，玩家声称 / 其他技能面板不受影响。
+// 【暴乱（181）】手动验收入口：181 不进任何板池，只在【赋予能力】（mode 34）里能选到，
+//   用于没有正式板子的情况下验收第三天的提名链。
+//   【身份标记面板不再列 181】（用户 2026-12-22）：身份标记（mode 0）只列当前剧本角色，
+//   剧本里没有暴乱时不能再给玩家贴「暴乱」；候选边界由 BOTC_PickModeRoleAllowed 统一收口，
+//   这里也不再往身份标记目录里塞 181。玩家声称 / 其他技能面板同样不受影响。
 void BOTC_GridAddRiotManual (int p) {
     int t;
     int i;
     if (p != g_teller) {
         return;
     }
-    if (g_pickMode[p] != 0 && g_pickMode[p] != 34) {
+    if (g_pickMode[p] != 34) {
         return;
     }
     if (g_roleName[181] == "") {
@@ -54840,6 +54842,13 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
         return false;
     }
     mode = g_pickMode[p];
+    // 【身份标记面板只列当前剧本角色】（用户 2026-12-22）：模式 0 是给座位贴 / 改身份标记，
+    //   候选必须来自当前剧本 g_boardRole（自定义剧本 301..500 照既有规则放行）。
+    //   不进板池的验收入口（如 181 暴乱）或其它手工塞进目录的角色一律不能混进这一面；
+    //   剧本里选了但本局没发出去的角色仍算「当前剧本可用」，照旧可以标记。
+    if (mode == 0 && !BOTC_BoardHasRole(r)) {
+        return false;
+    }
     if (mode == 29 && g_specBluffOn) {
         return BOTC_BluffRoleValid(r + 1);
     }
