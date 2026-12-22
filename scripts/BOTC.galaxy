@@ -71033,10 +71033,11 @@ void BOTC_LunFakeAbilPick (int role) {
     g_lunFakeStop = false;
     g_lunFakeKeepNight = g_nightNum;
     g_lunFakeAskNight = g_nightNum;
-    // 【演戏口径】：先按科学怪人的方式说他「额外拥有」，再给那条角色信息；不写任何能力层。
-    BOTC_InfoSend(lu, "【信息】因为科学怪人，你的恶魔能力额外拥有了「" + g_roleName[role] + "」的能力", "疯子·假能力");
-    BOTC_InfoSend(lu, "【信息】你得知" + g_roleName[role], "疯子·假能力");
-    BOTC_PmStore(g_teller, "【疯子·假能力】已告诉 " + BOTC_NameStr(lu) + " 他额外拥有「" + g_roleName[role] + "」能力（假的，不产生任何效果）。可把首夜展示给他的其中一名「爪牙」说成他的科学怪人。");
+    // 【与真恶魔逐字一致】（2026-12-22）：真实科学怪人给接收者发的是 BOTC_BoffinSyncKnowledge() 里
+    //   那一句 BOTC_InfoSeat(d, "【信息】你得知" + g_roleName[role])；疯子这边必须一字不差 ——
+    //   不点名科学怪人、不加「额外拥有」之类只有假能力才有的分句，否则他能反推自己不是恶魔。
+    BOTC_InfoSeat(lu, "【信息】你得知" + g_roleName[role]);
+    BOTC_PmStore(g_teller, "【疯子·假能力】已告诉 " + BOTC_NameStr(lu) + " 他额外拥有「" + g_roleName[role] + "」能力（假的，不产生任何效果）。");
 }
 
 // 【跳过 / 点否】收回假能力并上锁：之后不再弹继续提示，也不再按该假能力唤醒疯子。

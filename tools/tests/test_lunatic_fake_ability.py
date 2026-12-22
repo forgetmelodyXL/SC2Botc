@@ -450,6 +450,119 @@ class LunFakeSelectionTests(unittest.TestCase):
         self.assertFalse(self.h.fake_allowed(101))
 
 
+def strip_comments(text: str) -> str:
+    """只把 ``//`` 注释换成空格，保留字符串字面量（用于逐字比对文案）。"""
+    out: list[str] = []
+    in_str = False
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if in_str:
+            out.append(ch)
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            while i < n and text[i] not in "\r\n":
+                out.append(" ")
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def raw_function_body(name: str) -> str:
+    """取保留字符串原文的函数体（遮罩版与原文等长，偏移可直接复用）。"""
+    clean = clean_source()
+    raw = load_script()
+    for match in FUNCTION_DEF.finditer(clean):
+        if match.group(1) != name:
+            continue
+        opening = match.end() - 1
+        closing = matching_brace(clean, opening)
+        if closing < 0:
+            continue
+        return strip_comments(raw[opening + 1 : closing])
+    raise AssertionError(f"脚本里找不到函数 {name}()")
+
+
+class MessageParityHarness:
+    """抓「接收者实际收到的私聊原文」：真实科学怪人 vs 疯子假能力，必须逐字一致。"""
+
+    def __init__(self) -> None:
+        self.inbox: dict[int, list[str]] = {}
+        self.scope: dict = {
+            "g_teller": TELLER,
+            "g_nightNum": 1,
+            "g_roleName": Array(ROLE_ID_MAX + 1, "g_roleName"),
+            "g_boffinTargetBy": Array(14, "g_boffinTargetBy"),
+            "g_boffinRoleBy": Array(14, "g_boffinRoleBy"),
+            "g_boffinAnnouncedBy": Array(14, "g_boffinAnnouncedBy"),
+            "g_pickMode": Array(14, "g_pickMode"),
+            "g_pickTeam": -1,
+            "g_pickAlign": -1,
+            "g_pickDlg": 0,
+            "g_lunFakeEditSeat": LUNATIC_SEAT,
+            "g_lunFakeAbil": 0,
+            "g_lunFakeAbilTo": 0,
+            "g_lunFakeNight": 0,
+            "g_lunFakeActed": 0,
+            "g_lunFakeStop": False,
+            "g_lunFakeKeepNight": 0,
+            "g_lunFakeAskNight": 0,
+        }
+        self.scope["g_roleName"].set(EMPATH, "共情者")
+        self.boffin_seat = 3
+        self.demon_seat = 4
+        self.scope["g_boffinTargetBy"].set(self.boffin_seat, self.demon_seat)
+        self.scope["g_boffinRoleBy"].set(self.boffin_seat, EMPATH + 1)
+        self.funcs = {
+            "BOTC_RoleIdValid": lambda r: 0 <= r <= ROLE_ID_MAX,
+            "BOTC_RoleTeam": lambda r: ROLE_TEAM.get(r, 9),
+            "BOTC_RoleAlign": lambda r: ROLE_ALIGN.get(r, 0),
+            "BOTC_BoffinWorksAt": lambda b: b == self.boffin_seat,
+            "BOTC_SeatTrueRole": lambda q: BOFFIN if q == self.boffin_seat else LUNATIC,
+            "BOTC_NameStr": lambda q: "座位" + str(q),
+            "BOTC_Notice": lambda p, s: None,
+            "BOTC_PmStore": lambda p, s: None,
+            "BOTC_InfoSeat": self._info,
+            "DialogSetVisible": lambda dlg, group, visible: None,
+            "PlayerGroupSingle": lambda p: 0,
+        }
+        self.funcs["BOTC_BoffinRoleBanned"] = self._real("BOTC_BoffinRoleBanned")
+        self.funcs["BOTC_LunFakeRoleAllowed"] = self._real("BOTC_LunFakeRoleAllowed")
+
+    def _info(self, seat: int, text: str) -> None:
+        self.inbox.setdefault(seat, []).append(text)
+
+    def _real(self, name: str):
+        params = function_params(name)
+        body = function_body(name)
+
+        def wrapper(*args):
+            return run_function_body(body, self.scope, self.funcs, params, list(args))
+
+        return wrapper
+
+    def demon_inbox(self) -> list[str]:
+        run_function_body(raw_function_body("BOTC_BoffinSyncKnowledge"), self.scope, self.funcs)
+        return self.inbox.get(self.demon_seat, [])
+
+    def lunatic_inbox(self) -> list[str]:
+        run_function_body(
+            raw_function_body("BOTC_LunFakeAbilPick"), self.scope, self.funcs, ["role"], [EMPATH]
+        )
+        return self.inbox.get(LUNATIC_SEAT, [])
+
+
 class LunFakeWiringTests(unittest.TestCase):
     """静态接线：独立夜序入口、共享选择范围、重复弹窗收口。"""
 
@@ -485,6 +598,21 @@ class LunFakeWiringTests(unittest.TestCase):
         block = body[supersede:auto_cancel]
         self.assertIn("g_lunFakeAskNight = 0;", block)
         self.assertNotIn("BOTC_LunFakeCancel", block, "顶掉不能静默取消假能力")
+
+    def test_lunatic_message_is_identical_to_demon(self) -> None:
+        # 玩家侧文案必须与真恶魔逐字一致，否则疯子能从措辞反推自己不是恶魔。
+        h = MessageParityHarness()
+        demon = h.demon_inbox()
+        lunatic = h.lunatic_inbox()
+        self.assertEqual(demon, ["【信息】你得知共情者"])
+        self.assertEqual(lunatic, demon, "疯子收到的私聊必须与真恶魔完全相同")
+        self.assertEqual(len(lunatic), 1, "不能多发一条只有假能力才有的说明")
+
+    def test_no_fake_minion_hint(self) -> None:
+        body = function_body("BOTC_LunFakeAbilPick").replace("\r\n", "\n")
+        self.assertNotIn("说成他的科学怪人", body)
+        self.assertNotIn("因为科学怪人", body)
+        self.assertNotIn("额外拥有", body)
 
     def test_night_order_requires_confirmation(self) -> None:
         body = function_body("BOTC_LunFakeNightOrder").replace("\r\n", "\n")
