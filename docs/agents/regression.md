@@ -231,6 +231,14 @@
 
 ## 夜间、唤醒与状态清理
 
+- 手动唤醒与自动唤醒的私聊一致（2026-12-22）：`BOTC_WakeManualApply()` 在 `!was && g_awake[q]` 成立后
+  必须调用 `BOTC_TellerPmTo(q)`，不得再按 `BOTC_RoleIsCustom()` 跳过 —— 自定义角色（301..500）与
+  内置角色的手动唤醒都要建立说书人 ↔ 该玩家的 1:1 私聊并把说书人的聊天切到私聊。
+  `BOTC_TellerPmTo()` 对座位越界、`g_who` 无效（未入座）与 `g_leftDeadP` 已退出的座位不建会话；
+  收回唤醒、以及被 `BOTC_WakeApply()` 拒绝的死亡 / 离场 / 未入座唤醒不得误建私聊；
+  `BOTC_AutoWakeNext()` 的 `BOTC_TellerPmTo(chatTo)` 行为保持不变。覆盖见
+  `tools/tests/test_manual_wake_pm.py`。
+
 - 中毒 / 醉酒哲学家的假能力（2026-12-22）：`BOTC_NightOrderOf()` 的 `g_philoLostRole` 分支里，
   `g_roleAct == 5` 的「首个夜晚一次」类只在**选择当夜**唤醒一次（第 2 夜及以后选中的走信息位锚点 94、
   寡妇 75 / 提线木偶 93 走爪牙主动锚点 30），次夜与第三夜必须返回 0，不得每晚弹【小精灵】这类面板

@@ -69998,6 +69998,11 @@ void BOTC_TellerPmTo (int seat) {
     if (other < 1 || other > 13) {
         return;
     }
+    // 【已退出的玩家不建私聊】（用户 2026-12-22）：座位上的人已经离开游戏（蓝叉）时，
+    //   会话列表里已经没有他，手动唤醒等来源都不再新建一条只有说书人的空房。
+    if (g_leftDeadP[other]) {
+        return;
+    }
     s = g_mySess[g_teller];
     if (!(s >= 1 && s <= 13 && g_sessAlive[s] && g_member[(s * 14) + other])) {
         BOTC_CreateSess(g_teller, other);
@@ -70297,11 +70302,9 @@ void BOTC_WakeManualApply (int q) {
     bool was;
     int s;
     int other;
-    int own;
     if (q < 2 || q > 13) {
         return;
     }
-    own = g_mark[(g_teller * 14) + q] - 1;
     was = g_awake[q];
     BOTC_WakeApply(q, true);
     if (!was && g_awake[q]) {
@@ -70329,11 +70332,10 @@ void BOTC_WakeManualApply (int q) {
         }
         g_manualWakeDoneBefore = g_wakeDone;
         g_wakeDone = false;
-        // 自定义角色只记录唤醒，不自动打开说书人私聊等任何弹窗。
-        if (!BOTC_RoleIsCustom(own)) {
-            // 【手动唤醒也要自动跟他进私聊】（用户 2026-10-16）：统一走 BOTC_TellerPmTo
-            BOTC_TellerPmTo(q);
-        }
+        // 【手动唤醒也要自动跟他进私聊】（用户 2026-10-16）：统一走 BOTC_TellerPmTo。
+        //   自定义角色（301..500）没有内置行动，也不需要能力面板，但私聊要和自动唤醒一致：
+        //   不能因为「不弹任何面板」把建立私聊这一步一起跳过（用户 2026-12-22 修复）。
+        BOTC_TellerPmTo(q);
     }
     if (was && !g_awake[q]) {
         g_autoWoke[q] = false;
