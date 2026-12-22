@@ -68,16 +68,14 @@ class HermitTokenNameTests(unittest.TestCase):
     def test_token_179_is_listed_for_hermit(self) -> None:
         body = function_body(load_script(), "BOTC_TokHidden")
         self.assertIn("if (t == 179)", body)
-        self.assertIn("BOTC_RoleInPlay(174)", body)
-        self.assertIn("BOTC_RoleOnBoard(174)", body)
+        self.assertIn("!BOTC_RoleInScriptOrGrim(174)", body)
         # 名字不能再是空串：空名会在函数开头被当成空槽整枚藏掉
         self.assertNotIn('g_tokName[179] = "";', load_script())
 
     def test_round_table_uses_same_rule(self) -> None:
         body = function_body(load_script(), "BOTC_IsHiddenTok")
         self.assertIn("if (t == 179)", body)
-        self.assertIn("BOTC_RoleInPlay(174)", body)
-        self.assertIn("BOTC_RoleOnBoard(174)", body)
+        self.assertIn("!BOTC_RoleInScriptOrGrim(174)", body)
 
 
 class BarberSwapHermitTests(unittest.TestCase):
