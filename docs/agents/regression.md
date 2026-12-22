@@ -186,7 +186,7 @@
 
 ### 亡魂（180）
 
-- 夜序一次判定：夜序表里 180 只占**非唤醒节点**（`g_noAllFirst[180] = 3` 卡扎力之后 / 科学怪人之前；`g_noAllOther[180] = 1` 黄昏之后第一个），排序分 `BOTC_WraithStepScore()` = 位次 × 100 − 1，严格小于本位次的唤醒分（内置 +50 / 疯子 +0 / 自定义插入 10..90），实测首夜顺序为「堤丰之首 → 卡扎力 → 亡魂判定 → 科学怪人」、其他夜晚为「亡魂判定 → 失忆者 → 哲学家」；`BOTC_AutoWakeNext()` 在 `BOTC_NonWakeOrderStep(stepOrd)` 之前调 `BOTC_WraithStep(stepOrd)`：到点对每名持有 180 能力、本夜未判定过的座位用 `BOTC_WraithJudgeTonight()` 判一次（死亡 / 中毒 / 醉酒 / 座位无人 → 不能），写入 `g_wraithCanSee[]`、置 `g_wraithStepDone[]`，并私聊告知本人「今晚可以看到……」或「今晚中毒或醉酒，看不到……」。只在场上真有 180 能力（改身份 / 赋予能力）时占位；不唤醒本人、不弹技能面板、不写 `g_roleAct`。
+- 夜序一次判定：夜序表里 180 只占**非唤醒节点**（`g_noAllFirst[180] = 3` 卡扎力之后 / 科学怪人之前；`g_noAllOther[180] = 1` 黄昏之后第一个），排序分 `BOTC_WraithStepScore()` = 位次 × 100 − 1，严格小于本位次的唤醒分（内置 +50 / 疯子 +0 / 自定义插入 10..90），首夜顺序为「卡扎力（2）→ 亡魂判定（3）→ 科学怪人（4）」、其他夜晚为「亡魂判定（1）→ 失忆者（5）→ 哲学家（6）」（堤丰之首 111 有位次但永不自动唤醒，也不进预览）；`BOTC_AutoWakeNext()` 在 `BOTC_NonWakeOrderStep(stepOrd)` 之前、并且排在 `BOTC_CultChoiceStep()` / `BOTC_AmneFirstNightStep()` / `BOTC_LunFakeStep()` 之前调 `BOTC_WraithStep(stepOrd)`：到点对每名持有 180 能力、本夜未判定过的座位用 `BOTC_WraithJudgeTonight()` 判一次（死亡 / 中毒 / 醉酒 / 座位无人 → 不能），写入 `g_wraithCanSee[]`、置 `g_wraithStepDone[]`，并私聊告知本人「今晚可以看到……」或「今晚中毒或醉酒，看不到……」。只在场上真有 180 能力（改身份 / 赋予能力）时占位；不唤醒本人、不弹技能面板、不写 `g_roleAct`。
 - 结论固定：之后整晚不再实时查能力状态。夜序时正常 → 之后被下毒 / 醉酒（**含当夜投毒者下的毒**，因为判定在投毒者之前）仍要能入聊、能收到唤醒 / 目标 / 答案推送；夜序时已中毒 / 醉酒 → 之后即使恢复也仍然不能参与、收不到任何信息。
 - 不做玩家自主开关眼、也不需要任何指令：真实阵营邪恶的玩家被唤醒时，`BOTC_WakeApply()` 自动调 `BOTC_WraithJoinChat()` 把亡魂加进该玩家与说书人的私聊；`BOTC_ChatDo` 里不得出现 `-睁眼` / `-闭眼` 之类的亡魂指令。
 - 加入与推送共用同一个判定：`BOTC_WraithJoinChat()` / `BOTC_WraithGroupWake()` / `BOTC_WraithPush()` 只读 `BOTC_WraithSeesTonight()`（夜序固定标记 + 未死亡）；善良玩家被唤醒只推送、不入聊；军团「想要死亡」的集体唤醒由 `BOTC_DWLegionOpen()` → `BOTC_WraithGroupWake()` 同步入聊。
@@ -197,6 +197,8 @@
 - 同一座位同一夜重复唤醒由 `g_wraithAwakeNow` 去重；同一目标 `g_wraithLastTgt`、同一答案 `g_wraithLastAns`、重复取消 `g_wraithCancelTold` 去重；夜序判定由 `g_wraithStepDone` 每夜一次去重。
 - `BOTC_WraithReset()` 在入夜、`BOTC_ResetGameVars()` 与 `BOTC_GrimInitData()` 清空九个状态数组（含 `g_wraithCanSee` / `g_wraithStepDone`）；换局、取消开局、第二局不得残留上一夜的判定、去重与私聊记账。
 - 相克：瘟疫医生把 180 当「改为爪牙获得」；炼金术士不能借用 180 并获得「亡魂一定在场」提示；姑获鸟对 180 不获得（亡魂保留能力）；戏子（改）与亡魂互斥；魔术师 / 炼金术士的「处决后公开猜测、猜对则恶魔当晚必须选择亡魂」由 `BOTC_ExecToggleAt()` → `BOTC_WraithExecRemind()` 提示说书人手工结算（项目没有自动猜测 / 强制刀流程，与蛊雕同口径）。
+- 夜序让位（2026-12-22 QA）：`BOTC_WraithBeforeOrd(ord)` 为真时，首夜邪恶信息链（11/13/15/17/19）、`BOTC_PreGrantStep()`、首夜赏金提醒、`BOTC_BoffinFirstWakeStep()`（按 132 自己的第 4 位）、`BOTC_StormEvilStep()` 都必须先让位 —— 无论场上有没有哲学家（6）/ 炼金术士（7），顺序都是「亡魂判定 → 哲学家 / 炼金术士行动」；判定完成后（`g_wraithStepDone`）邪恶信息链立刻恢复；死亡的亡魂不占让位。测试见 `tools/tests/test_wraith_180.py::WraithBeforeEvilChainTests`。
+- 显示（2026-12-22 QA）：`BOTC_NightOrderShowSet()` 的显示集合覆盖内置 0..300，夜序面板 / 剧本页预览必须出现「亡魂·第 3 位（首夜）/ 第 1 位（其他夜晚）」；`BOTC_WakeHintNonWakeNodes()` 的入夜提示必须出现「【非唤醒节点·第 … 位】…（亡魂）：判定今晚能否发动，并私聊告知本人」；死亡的亡魂不列。测试见 `tools/tests/test_wraith_180.py::WraithDisplayTests`。
 
 ### 暴乱（181）
 
