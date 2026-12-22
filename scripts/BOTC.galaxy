@@ -3601,6 +3601,7 @@ void   BOTC_PmStore (int p, string s);
 void   BOTC_WraithReset ();               // 【亡魂（180）】跨夜 / 新局清空实时推送与入聊状态
 int    BOTC_WraithStepScore ();             // 【亡魂（180）】夜序排序分：第 1 位，且在投毒者之前
 bool   BOTC_WraithStep (int beforeOrd);     // 【亡魂（180）】自己的夜序位：判定今晚能不能发动并固定
+bool   BOTC_WraithBeforeOrd (int ord);      // 【亡魂（180）】这个位次之前是否还欠他一次判定（非唤醒节点让位）
 bool   BOTC_WraithJudgeTonight (int q);     // 【亡魂（180）】夜序那一刻的判定（死亡 / 中毒 / 醉酒都算不能）
 bool   BOTC_WraithSeesTonight (int w);      // 【亡魂（180）】今晚能不能参与（只看夜序时固定的标记）
 void   BOTC_WraithDeath (int q);            // 【亡魂（180）】死亡：退出所有私聊（死亡的亡魂不能参与）
@@ -53607,6 +53608,41 @@ int BOTC_WraithStepScore () {
     return (BOTC_NightOrder(180) * 100) - 1;
 }
 
+// 【亡魂 · 这个位次之前还欠他一次判定吗】（2026-12-22 缺陷修复）
+//   亡魂在夜序表里只有非唤醒节点、没有 g_roleAct（默认 0），BOTC_CanWakeAt() 会按「今晚不能唤醒」
+//   处理，于是所有按唤醒名单判断「要不要让位」的地方都看不到他：首夜第 3 位的判定会被整条
+//   邪恶信息链（11 / 13 / 15 / 17 / 19）和科学怪人（4）越过，说书人看到的顺序也不稳定
+//   （场上有哲学家 / 炼金术士时才碰巧正常）。这里把「非唤醒节点的位次」纳入更早步骤判定。
+//   ord <= 0 = 不限位次（黄昏之后、任何带位次角色之前的固定步骤）。
+bool BOTC_WraithBeforeOrd (int ord) {
+    int q;
+    int o;
+    if (!g_isNight) {
+        return false;
+    }
+    o = BOTC_NightOrder(180);
+    if (o <= 0) {
+        return false;
+    }
+    if (ord > 0 && o > ord) {
+        return false;
+    }
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q] || g_wraithStepDone[q]) {
+            continue;
+        }
+        if (!BOTC_HasAbility(q, 180)) {
+            continue;
+        }
+        // 死亡的亡魂这一步什么都不会发，不占「让位」：不能为了一个空节点把邪恶信息链拖后。
+        if (BOTC_SeatDead(q)) {
+            continue;
+        }
+        return true;
+    }
+    return false;
+}
+
 // 【亡魂 · 夜序非唤醒节点】到自己的夜序位算一次「今晚能不能发动」，把结论固定进 g_wraithCanSee
 //   并私聊告知本人（能 / 不能）。此后即使再中毒 / 醉酒也不影响当晚结论；死亡的亡魂直接判不能。
 //   位次：首夜第 3 位（卡扎力之后、科学怪人之前）/ 其他夜晚第 1 位（黄昏之后第一个）；
@@ -71250,6 +71286,12 @@ bool BOTC_FirstNightInfoHasEarlierWake (int ord) {
     int r;
     int o;
     int bo;
+    // 【非唤醒节点也要让位】（2026-12-22 缺陷修复）：亡魂（180）没有 g_roleAct，下面的
+    //   BOTC_WakeSkipNow() 会把他当成「今晚不能唤醒」，首夜第 3 位的判定被整条邪恶信息链越过。
+    //   这里按位次先把他算成更早的步骤，让他先结算，邪恶信息再按 11 / 13 / 15 / 17 / 19 走。
+    if (BOTC_WraithBeforeOrd(ord)) {
+        return true;
+    }
     BOTC_BuildSeatList();
     for (i = 0; i < g_seatN; i += 1) {
         q = g_seatList[i];
@@ -75643,7 +75685,10 @@ void BOTC_AutoWakeNext () {
     }
     // 【食人族 / 变脸师 / 小精灵】（用户 2026-11-03）：夜间唤醒之前先走一步
     //   「不唤醒、不私聊」的能力发放；失忆者已改到自己的首夜夜序单独处理。
-    if (BOTC_PreGrantStep()) {
+    //   【亡魂（180）让位】（2026-12-22 缺陷修复）：亡魂只有非唤醒节点、没有 g_roleAct，
+    //   不能被 BOTC_WakeSkipNow 推迟；位次比这些固定步骤早时（其他夜晚第 1 位 / 首夜第 3 位）
+    //   先让他的判定结算，否则他会漏看这次发放。
+    if ((!BOTC_WraithBeforeOrd(0)) && BOTC_PreGrantStep()) {
         BOTC_WakeRender();
         return;
     }
@@ -75651,7 +75696,7 @@ void BOTC_AutoWakeNext () {
     //   首夜最早这一步不再弹窗让说书人选人，只私聊提醒被转的玩家他现在属于邪恶阵营。
     //   夜序第 71 位仍正常唤醒赏金猎人并告知一名邪恶玩家的座位（BOTC_WakeApply 的 r == 90）。
     //   酒鬼 / 提线木偶的「假赏金」不占这一步（BOTC_SeatOfRole 读的是真实身份）。
-    if (g_nightNum == 1 && !g_bountySetupDone[0]) {
+    if ((!BOTC_WraithBeforeOrd(0)) && g_nightNum == 1 && !g_bountySetupDone[0]) {
         bs = BOTC_SeatOfRole(90);
         if (bs >= 2 && bs <= 13) {
             g_bountySetupDone[0] = true;
@@ -75669,12 +75714,14 @@ void BOTC_AutoWakeNext () {
         }
     }
     // 【科学怪人（132）】首夜先按正常唤醒流程唤醒他并选择赐予恶魔的能力
-    if (BOTC_BoffinFirstWakeStep()) {
+    //   【亡魂（180）让位】（2026-12-22 缺陷修复）：科学怪人首夜第 4 位，亡魂第 3 位先判定。
+    if ((!BOTC_WraithBeforeOrd(BOTC_NightOrder(132))) && BOTC_BoffinFirstWakeStep()) {
         return;
     }
 
     // 【暴风捕手】（用户 2026-10-11）：在「邪恶互认」之前先走他这一步（你得知 A 是 B）
-    if (BOTC_StormEvilStep()) {
+    //   跟上面几步一样：位次比亡魂晚，先让亡魂结算，他才能看到这次信息。
+    if ((!BOTC_WraithBeforeOrd(0)) && BOTC_StormEvilStep()) {
         return;
     }
     if (BOTC_AutoWakeEvilStep()) {
@@ -76123,6 +76170,14 @@ void BOTC_AutoWakeNext () {
     if (g_nightNum == 1 && g_legacyOn[173] && !g_evilPartyDone && (stepOrd <= 0 || stepOrd > partyOrd)) {
         stepOrd = partyOrd;
     }
+    // 【亡魂（180）】到自己的夜序位（首夜第 3 位 / 其他夜晚第 1 位）：只判定今晚能不能发动，
+    //   把结论固定并私聊告知本人。
+    //   【按位次先结算】（2026-12-22 缺陷修复）：这里的调用顺序过去是 异教领袖(78) → 失忆者(5) →
+    //   亡魂(3)，位次靠后的非唤醒节点会先命中；排在最前面，位次 3 / 1 的判定才不会漏。
+    if (BOTC_WraithStep(stepOrd)) {
+        BOTC_WakeRender();
+        return;
+    }
     // 【异教领袖（106）】到夜序时不唤醒、不私聊，弹窗让说书人选相邻存活玩家的阵营。
     if (BOTC_CultChoiceStep(stepOrd)) {
         BOTC_WakeRender();
@@ -76130,12 +76185,6 @@ void BOTC_AutoWakeNext () {
     }
     // 【失忆者（73）· 首夜选能力】在自己的夜序只弹说书人角色网格，不唤醒本人。
     if (BOTC_AmneFirstNightStep(stepOrd)) {
-        BOTC_WakeRender();
-        return;
-    }
-    // 【亡魂（180）】到自己的夜序位（首夜第 3 位 / 其他夜晚第 1 位）：只判定今晚能不能发动，
-    //   把结论固定并私聊告知本人。
-    if (BOTC_WraithStep(stepOrd)) {
         BOTC_WakeRender();
         return;
     }
