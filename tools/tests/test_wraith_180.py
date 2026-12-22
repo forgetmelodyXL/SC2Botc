@@ -33,6 +33,7 @@ from galaxy_lite import Array, run_function_body
 
 SCRIPT = PROJECT_ROOT / "scripts" / "BOTC.galaxy"
 WRAITH = 180
+ROLE_ID_MAX = 1000        # 角色索引上界（脚本里 c_roleIdMax；数组长度 1001）
 
 
 def load_script() -> str:
@@ -1020,6 +1021,163 @@ class WraithStepMessageTests(unittest.TestCase):
         body = self.raw("BOTC_WraithExecRemind")
         self.assertIn("BOTC_WraithAliveMagician()", body)
         self.assertIn("必须选择亡魂", body)
+
+
+class WraithDisplayTests(unittest.TestCase):
+    """D4（2026-12-22 QA）：亡魂要在夜序面板 / 剧本页预览和入夜提示里都看得见。
+
+    现状：BOTC_WakeListHint() 有 r < 0 || r > 174 的 continue，BOTC_NightOrderRender()
+    三处 r >= 0 && r <= 172；180 有位次也会真的执行，说书人却拿不到任何预告。
+    """
+
+    TELLER = 2
+    NIGHT_FIRST = {180: 3, 73: 5, 132: 4, 56: 6}
+    NIGHT_OTHER = {180: 1}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+
+    # ── 夜序面板 / 剧本页预览 ────────────────────────────────────
+    def show_set_harness(self, board_roles=(), seated=(), legacy=()):
+        scope = {
+            "g_teller": self.TELLER,
+            "g_board": 1,
+            "g_nightNum": 1,
+            "g_lmOn": False,
+            "g_ordShow": Array(ROLE_ID_MAX + 1, "g_ordShow"),
+            "g_ordSeqRole": Array(512, "g_ordSeqRole"),
+            "g_ordSeqKey": Array(512, "g_ordSeqKey"),
+            "g_ordSeqN": 0,
+            "g_noAllFirst": Array(ROLE_ID_MAX + 1, "g_noAllFirst"),
+            "g_noAllOther": Array(ROLE_ID_MAX + 1, "g_noAllOther"),
+            "g_legacyOn": Array(ROLE_ID_MAX + 1, "g_legacyOn"),
+            "g_boardRoleN": Array(256, "g_boardRoleN"),
+            "g_boardRole": Array(256 * 256, "g_boardRole"),
+            "g_mark": Array(14 * 14, "g_mark"),
+            "g_roleName": Array(ROLE_ID_MAX + 1, "g_roleName"),
+            "c_roleBuiltinMin": 0,
+            "c_roleBuiltinMax": 300,
+            "c_roleIdMax": ROLE_ID_MAX,
+        }
+        for role, pos in self.NIGHT_FIRST.items():
+            scope["g_noAllFirst"].set(role, pos)
+        for role, pos in self.NIGHT_OTHER.items():
+            scope["g_noAllOther"].set(role, pos)
+        scope["g_boardRoleN"].set(1, len(board_roles))
+        for i, role in enumerate(board_roles):
+            scope["g_boardRole"].set((1 * 256) + i, role)
+            scope["g_roleName"].set(role, f"角色{role}")
+        for seat, role in seated:
+            scope["g_mark"].set((self.TELLER * 14) + seat, role + 1)
+        for role in legacy:
+            scope["g_legacyOn"].set(role, True)
+        funcs = {
+            "BOTC_BoardValid": lambda b: True,
+            "BOTC_RoleIsCustom": lambda r: 301 <= r <= 500,
+            "BOTC_RoleIdValid": lambda r: 0 <= r <= ROLE_ID_MAX,
+            "BOTC_NoFirstOf": lambda r: int(scope["g_noAllFirst"].get(r)),
+            "BOTC_NoOtherOf": lambda r: int(scope["g_noAllOther"].get(r)),
+            "BOTC_NightOrderOf": lambda q: 0,
+        }
+        return scope, funcs
+
+    def test_panel_set_covers_beyond_172(self) -> None:
+        scope, funcs = self.show_set_harness(board_roles=(180,))
+        run_function_body(code_body("BOTC_NightOrderShowSet"), scope, funcs, ["b"], [1])
+        self.assertTrue(scope["g_ordShow"].get(180), "亡魂（180）必须在夜序面板的显示集合里")
+
+    def test_panel_set_covers_seated_and_legacy_wraith(self) -> None:
+        # 说书人改身份 / 赋予能力拿到的 180 也要显示（不在剧本角色列表里时靠座位与 legacy 兜住）。
+        scope, funcs = self.show_set_harness(seated=((7, 180),))
+        run_function_body(code_body("BOTC_NightOrderShowSet"), scope, funcs, ["b"], [1])
+        self.assertTrue(scope["g_ordShow"].get(180))
+        scope, funcs = self.show_set_harness(legacy=(180,))
+        run_function_body(code_body("BOTC_NightOrderShowSet"), scope, funcs, ["b"], [1])
+        self.assertTrue(scope["g_ordShow"].get(180))
+
+    def test_panel_sequence_contains_the_wraith_at_position_three(self) -> None:
+        # 面板顺序由 BOTC_OrdSeqBuild 生成：亡魂首夜第 3 位（排序键 350）必须排得出来。
+        scope, funcs = self.show_set_harness(board_roles=(180, 132, 73))
+        funcs["BOTC_OrdKeyOf"] = _real_with(scope, funcs, "BOTC_OrdKeyOf")
+        funcs["BOTC_OrdSeqBuild"] = _real_with(scope, funcs, "BOTC_OrdSeqBuild")
+        run_function_body(code_body("BOTC_NightOrderShowSet"), scope, funcs, ["b"], [1])
+        funcs["BOTC_OrdSeqBuild"](0)
+        seq = [
+            (scope["g_ordSeqRole"].get(i), scope["g_ordSeqKey"].get(i))
+            for i in range(scope["g_ordSeqN"])
+        ]
+        self.assertIn((180, 350), seq)
+        roles = [role for role, _ in seq]
+        self.assertLess(roles.index(180), roles.index(132), "亡魂（3）排在科学怪人（4）之前")
+        self.assertLess(roles.index(180), roles.index(73), "亡魂（3）排在失忆者（5）之前")
+
+    # ── 入夜提示 ──────────────────────────────────────────────────
+    def test_hint_lists_the_wraith(self) -> None:
+        scope = {
+            "g_nightNum": 1,
+            "g_seatFirstNight": Array(14, "g_seatFirstNight"),
+            "g_roleName": Array(ROLE_ID_MAX + 1, "g_roleName"),
+        }
+        scope["g_roleName"].set(180, "亡魂")
+        sent: list[str] = []
+        funcs = {
+            "BOTC_NonWakeNodeRole": _real_with(scope, {}, "BOTC_NonWakeNodeRole"),
+            "BOTC_NonWakeNodeSeat": lambda r: 7 if r == 180 else 0,
+            "BOTC_NonWakeNodeDesc": _real_with(scope, {}, "BOTC_NonWakeNodeDesc"),
+            "BOTC_SeatDead": lambda q: False,
+            "BOTC_NightOrder": lambda r: self.NIGHT_FIRST.get(r, 0),
+            "BOTC_WakeHintSend": lambda s, n: sent.append(s),
+            "IntToString": lambda v: str(v),
+        }
+        run_function_body(code_body("BOTC_WakeHintNonWakeNodes"), scope, funcs)
+        self.assertEqual(len(sent), 1, sent)
+        self.assertIn("第 3 位", sent[0])
+        self.assertIn("亡魂", sent[0])
+        self.assertIn("判定今晚能否发动", sent[0])
+
+    def test_hint_skips_dead_wraith(self) -> None:
+        scope = {
+            "g_nightNum": 2,
+            "g_seatFirstNight": Array(14, "g_seatFirstNight"),
+            "g_roleName": Array(ROLE_ID_MAX + 1, "g_roleName"),
+        }
+        sent: list[str] = []
+        funcs = {
+            "BOTC_NonWakeNodeRole": _real_with(scope, {}, "BOTC_NonWakeNodeRole"),
+            "BOTC_NonWakeNodeSeat": lambda r: 7 if r == 180 else 0,
+            "BOTC_NonWakeNodeDesc": _real_with(scope, {}, "BOTC_NonWakeNodeDesc"),
+            "BOTC_SeatDead": lambda q: True,
+            "BOTC_NightOrder": lambda r: self.NIGHT_OTHER.get(r, 0),
+            "BOTC_WakeHintSend": lambda s, n: sent.append(s),
+            "IntToString": lambda v: str(v),
+        }
+        run_function_body(code_body("BOTC_WakeHintNonWakeNodes"), scope, funcs)
+        self.assertEqual(sent, [], "死亡的亡魂不占一步，提示里不列")
+
+    def test_hint_wiring_and_old_bounds(self) -> None:
+        hint = function_body(self.text, "BOTC_WakeListHint")
+        self.assertIn("BOTC_WakeHintNonWakeNodes();", hint)
+        nodes = function_body(self.text, "BOTC_WakeHintNonWakeNodes")
+        self.assertIn("r == 180", nodes)
+        # 面板的显示集合改由独立函数装填，旧边界 172 不再截断 180。
+        show = function_body(self.text, "BOTC_NightOrderShowSet")
+        self.assertIn("c_roleBuiltinMax", show)
+        self.assertNotIn("r <= 172", show)
+        render = function_body(self.text, "BOTC_NightOrderRender")
+        self.assertIn("BOTC_NightOrderShowSet(b);", render)
+        self.assertNotIn("r <= 172", render)
+        self.assertNotIn("r > 174", nodes)
+
+
+def _real_with(scope: dict, funcs: dict, name: str):
+    params = function_params_raw(name)
+    body = code_body(name)
+
+    def wrapper(*args):
+        return run_function_body(body, scope, funcs, params, list(args))
+
+    return wrapper
 
 
 class WraithWiringTests(unittest.TestCase):

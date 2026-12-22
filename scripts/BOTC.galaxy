@@ -19469,6 +19469,52 @@ void BOTC_NightOrderRow (int p, int col, int row, int r) {
     DialogControlSetVisible(g_noName[idx], PlayerGroupSingle(p), true);
 }
 
+// 【夜序面板 / 剧本页预览的显示集合】（用户 2026-12-20；2026-12-22 缺陷修复）
+//   内置 0..300 + 自定义 301..500 统一装进 g_ordShow，排序交给 BOTC_OrdSeqBuild
+//   （内置位次×100+50 / 自定义插入键），这样「预览里的顺序」和「游戏内夜序面板」是同一份口径。
+//   ⚠ 旧边界是 172，把 173..181 整段截掉了，亡魂（180，首夜第 3 位 / 其他夜晚第 1 位）明明
+//     有位次也会真的执行，面板里却一行都不显示。改成按内置角色区间收，位次为 0 的角色由
+//     BOTC_OrdSeqBuild 自然跳过；仅手动唤醒的角色（堤丰之首 111）由 BOTC_OrdKeyOf 过滤。
+void BOTC_NightOrderShowSet (int b) {
+    int i;
+    int r;
+    for (r = 0; r <= c_roleIdMax; r += 1) {
+        g_ordShow[r] = false;
+    }
+    for (i = 0; i < g_boardRoleN[b]; i += 1) {
+        r = g_boardRole[(b * 256) + i];
+        if (r >= c_roleBuiltinMin && r <= c_roleBuiltinMax) {
+            g_ordShow[r] = true;
+        }
+        // 【自定义角色进板子也显示】（用户 2026-12-12）：g_boardRole 里有 301+ 索引时列入；
+        //   没有插入键（两侧都是 0）时两侧都不会出现行（BOTC_OrdSeqBuild 会跳过）。
+        if (BOTC_RoleIsCustom(r) && g_roleName[r] != "") {
+            g_ordShow[r] = true;
+        }
+    }
+    // 实际发到玩家身上的角色也显示，避免手工改身份 / 自定义板漏角色。
+    for (i = 2; i <= 13; i += 1) {
+        r = g_mark[(g_teller * 14) + i] - 1;
+        if (r >= c_roleBuiltinMin && r <= c_roleBuiltinMax) {
+            g_ordShow[r] = true;
+        }
+        if (BOTC_RoleIsCustom(r) && g_roleName[r] != "") {
+            g_ordShow[r] = true;
+        }
+    }
+    for (r = c_roleBuiltinMin; r <= c_roleBuiltinMax; r += 1) {
+        if (g_legacyOn[r]) {
+            g_ordShow[r] = true;
+        }
+    }
+    // 【全员追忆 / 小怪宝】（用户 2026-11-07）：照看者本身的魔典身份是爪牙，
+    // 角色 112 不会发到任何玩家手里；只要本局已识别为小怪宝局，就保证夜序表列出它。
+    if (g_lmOn || b == 13) {
+        g_ordShow[112] = true;
+        // 位次由 BOTC_GrimInitData() 唯一登记（26 / 59）；渲染不再写表（用户 2026-12-15）。
+    }
+}
+
 // 铺内容：左栏「首夜」（第 0 行固定写爪牙与恶魔互相得知）、右栏「第二夜起」
 void BOTC_NightOrderRender (int p) {
     int i;
@@ -19492,44 +19538,7 @@ void BOTC_NightOrderRender (int p) {
     if (!BOTC_BoardValid(b)) {
         b = 1;
     }
-    // 【显示集合】（用户 2026-12-20）：内置 0..172 + 自定义 301..500 统一装进 g_ordShow，
-    //   排序交给 BOTC_OrdSeqBuild（内置位次×100+50 / 自定义插入键），
-    //   这样「预览里的顺序」和「游戏内夜序面板」用的是同一份口径。
-    for (r = 0; r <= c_roleIdMax; r += 1) {
-        g_ordShow[r] = false;
-    }
-    for (i = 0; i < g_boardRoleN[b]; i += 1) {
-        r = g_boardRole[(b * 256) + i];
-        if (r >= 0 && r <= 172) {
-            g_ordShow[r] = true;
-        }
-        // 【自定义角色进板子也显示】（用户 2026-12-12）：g_boardRole 里有 301+ 索引时列入；
-        //   没有插入键（两侧都是 0）时两侧都不会出现行（BOTC_OrdSeqBuild 会跳过）。
-        if (BOTC_RoleIsCustom(r) && g_roleName[r] != "") {
-            g_ordShow[r] = true;
-        }
-    }
-    // 实际发到玩家身上的角色也显示，避免手工改身份 / 自定义板漏角色。
-    for (i = 2; i <= 13; i += 1) {
-        r = g_mark[(g_teller * 14) + i] - 1;
-        if (r >= 0 && r <= 172) {
-            g_ordShow[r] = true;
-        }
-        if (BOTC_RoleIsCustom(r) && g_roleName[r] != "") {
-            g_ordShow[r] = true;
-        }
-    }
-    for (r = 0; r <= 172; r += 1) {
-        if (g_legacyOn[r]) {
-            g_ordShow[r] = true;
-        }
-    }
-    // 【全员追忆 / 小怪宝】（用户 2026-11-07）：照看者本身的魔典身份是爪牙，
-    // 角色 112 不会发到任何玩家手里；只要本局已识别为小怪宝局，就保证夜序表列出它。
-    if (g_lmOn || b == 13) {
-        g_ordShow[112] = true;
-        // 位次由 BOTC_GrimInitData() 唯一登记（26 / 59）；渲染不再写表（用户 2026-12-15）。
-    }
+    BOTC_NightOrderShowSet(b);
     g_noMaxRows[p] = 0;
     // 左栏第 0 行：固定（跟着翻页平移，翻下去就藏起来）
     libNtve_gf_SetDialogItemText(g_noName[base], StringToText("爪牙与恶魔互相得知"), PlayerGroupSingle(p));
@@ -56335,13 +56344,14 @@ int BOTC_NonWakeNodeRole (int k) {
     if (k == 8)  { return 106; }    // 异教领袖
     if (k == 9)  { return 73; }     // 失忆者
     if (k == 10) { return 152; }    // 书生
+    if (k == 11) { return 180; }    // 亡魂（首夜第 3 位 / 其他夜晚第 1 位，判定后私聊告知本人）
     return 0;
 }
 
 // 这个角色是不是「非唤醒节点」（到点弹面板 / 结算，不唤醒本人）。
 bool BOTC_IsNonWakeNode (int r) {
     int k;
-    for (k = 0; k <= 10; k += 1) {
+    for (k = 0; k <= 11; k += 1) {
         if (BOTC_NonWakeNodeRole(k) == r) {
             return true;
         }
@@ -56384,7 +56394,44 @@ string BOTC_NonWakeNodeDesc (int r) {
     if (r == 106) { return "选相邻存活玩家阵营"; }
     if (r == 73) { return "首夜选能力"; }
     if (r == 152) { return "告知未得知的恶魔"; }
+    if (r == 180) { return "判定今晚能否发动，并私聊告知本人"; }
     return "";
+}
+
+// 【入夜提示 · 非唤醒节点】（用户 2026-12-15；2026-12-22 拆成独立函数）
+//   这些角色到自己的位次不唤醒本人，而是弹面板 / 结算。以前只有点【唤醒下一个】才看得到，
+//   入夜提示里完全没有 → 说书人以为漏了。亡魂（180）2026-12-22 也补进来：他有位次、会真的执行，
+//   但主列表被 BOTC_WakeSkipNow 过滤，旧扫描边界（r > 174）又把他整段截掉，提示里完全看不到。
+void BOTC_WakeHintNonWakeNodes () {
+    int i;
+    int q;
+    int r;
+    int o;
+    for (i = 0; i <= 11; i += 1) {
+        r = BOTC_NonWakeNodeRole(i);
+        q = BOTC_NonWakeNodeSeat(r);
+        if (q < 2 || q > 13) {
+            continue;
+        }
+        // 失忆者只在自己的首夜有这个节点，之后不再提示。
+        if (r == 73 && g_nightNum > g_seatFirstNight[q]) {
+            continue;
+        }
+        // 死亡的亡魂到这一步什么都不会发，不列。
+        if (r == 180 && BOTC_SeatDead(q)) {
+            continue;
+        }
+        o = BOTC_NightOrder(r);
+        if (o <= 0) {
+            continue;
+        }
+        if (g_nightNum == 1) {
+            BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + g_roleName[r] + "）：" + BOTC_NonWakeNodeDesc(r) + "。", 1);
+        }
+        else {
+            BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + g_roleName[r] + "）。", 1);
+        }
+    }
 }
 
 void BOTC_WakeListHint () {
@@ -56668,27 +56715,7 @@ void BOTC_WakeListHint () {
     }
     // 【非唤醒节点】（用户 2026-12-15）：这些角色到自己的位次不唤醒本人，而是弹面板 / 结算。
     //   以前只有点【唤醒下一个】才看得到，入夜提示里完全没有 → 说书人以为漏了。
-    for (i = 0; i <= 10; i += 1) {
-        r = BOTC_NonWakeNodeRole(i);
-        q = BOTC_NonWakeNodeSeat(r);
-        if (q < 2 || q > 13) {
-            continue;
-        }
-        // 失忆者只在自己的首夜有这个节点，之后不再提示。
-        if (r == 73 && g_nightNum > g_seatFirstNight[q]) {
-            continue;
-        }
-        o = BOTC_NightOrder(r);
-        if (o <= 0) {
-            continue;
-        }
-        if (g_nightNum == 1) {
-            BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + g_roleName[r] + "）：" + BOTC_NonWakeNodeDesc(r) + "。", 1);
-        }
-        else {
-            BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + g_roleName[r] + "）。", 1);
-        }
-    }
+    BOTC_WakeHintNonWakeNodes();
     // 【有位次但今夜不唤醒】（用户 2026-12-15）：主列表被 BOTC_WakeSkipNow 过滤、补充列表又按
     //   「位次 > 0」排除，这些角色以前在提示里彻底消失 → 说书人分不清「没他的事」还是脚本漏了。
     //   这里统一用 BOTC_WakeBlockStr 给出理由；已死亡的座位不列（魔典上本来就看得到）。
