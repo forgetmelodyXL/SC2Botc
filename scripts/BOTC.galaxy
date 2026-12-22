@@ -469,6 +469,9 @@ int         g_nomTo;
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_nomFromOf;      // 【恐惧之灵(102)】（用户 2026-10-04）：今天这个座位是谁提的名（0 = 没人）
 int         g_nomPickBy;
+// 【说书人发起提名】（用户 2026-12-22）：说书人本人没有座位，作为提名者时 g_nomFrom 恒为 0（没有提名者）。
+bool        g_nomByTeller;    // 本次提名由说书人发起：g_nomFrom 无意义、g_nomFromOf 恒 0，公告写「说书人 提名 X」
+bool        g_nomTellerPick;  // 说书人已点【发起提名】、正在点座位选被提名人（选人期间 g_nomPickBy 固定为 1 = 说书人格）
 bool        g_nomJustOpen;    // 提名环节「刚打开」（4 个大字还在演）→ 提示等动画收掉再挂
 bool        g_nomStartOn;     // 【发起提名】是否已开放（用户 2026-09-30）：跟「点【发起提名】选人」那行提示同拍置真（BOTC_NomBigTimer_Func）
 bool[14]    g_nomUsed;
@@ -5511,6 +5514,9 @@ string BOTC_CdImg (int sec);
 void   BOTC_CdRender ();
 string BOTC_NomHeadStr ();
 string BOTC_NomHintStr ();
+string BOTC_NomFromStr ();            // 【说书人发起提名】本次提名的提名者显示名（说书人发起时没有座位 → 「说书人」）
+void   BOTC_TellerNomWant ();         // 【说书人发起提名】说书人点【发起提名】：进入点座位选被提名人
+void   BOTC_TellerNomPick (int q);    // 【说书人发起提名】说书人点座位：落地一次「没有提名者」的提名
 bool   BOTC_SpeechTimer_Func (bool testConds, bool runActions);
 bool   BOTC_VoteTimer_Func (bool testConds, bool runActions);
 bool   BOTC_Tick_Func (bool testConds, bool runActions);
@@ -13818,7 +13824,13 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             return true;
         }
         if (c == g_nomStart) {
-            BOTC_NomWant(BOTC_PosOf(p));
+            // 【说书人发起提名】（用户 2026-12-22）：同一个按钮，说书人走「没有提名者」那条分支。
+            if (p == g_teller) {
+                BOTC_TellerNomWant();
+            }
+            else {
+                BOTC_NomWant(BOTC_PosOf(p));
+            }
             return true;
         }
         if (c == g_nomEnd) {
@@ -13878,6 +13890,12 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
                     BOTC_RiotStPick(q);
                     return true;
                 }
+                // 【说书人发起提名 · 选被提名人】（用户 2026-12-22）：说书人没有座位，选人期间 g_nomPickBy 固定是 1；
+                //   这一段必须排在下面的通用「提名者点座位」之前，否则会落成「说书人格提名自己」。
+                if (g_phase == 2 && g_nomTellerPick && p == g_teller) {
+                    BOTC_TellerNomPick(q);
+                    return true;
+                }
                 // 【邀请加入】（用户 2026-11-04）：当前私聊的房主在选人 → 点谁就向谁发出加入邀请
                 if (g_invitePick && p == g_inviteBy) {
                     BOTC_InviteAt(q);
@@ -13893,6 +13911,10 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         }
         // 【提名说书人】（用户 2026-09-26）：发起提名后点「说书人」那一格 = 提名他
         if (c == g_saySeatBtn || c == g_saySeatLbl) {
+            if (g_phase == 2 && g_nomTellerPick && p == g_teller) {
+                BOTC_Notice(g_teller, "【说书人发起提名】说书人没有自己的座位，不能提名自己，请点一名玩家。");
+                return true;
+            }
             if (g_phase == 2 && BOTC_PosOf(p) == g_nomPickBy) {
                 BOTC_NomPick(BOTC_PosOf(p), 1, false);
                 return true;
@@ -17554,7 +17576,8 @@ if (p == g_teller) {
             return true;
         }
     }
-    if (g_phase == 3) {
+    if (g_phase == 3 && g_nomFrom >= 2) {
+        // 【说书人发起提名】没有提名者时直接进入阶段 4，不会走到这里；加 >= 2 守卫避免把所有人禁言。
         if (p != g_teller && BOTC_PosOf(p) != g_nomFrom) {
             BOTC_NoticeSub(p, "现在是 " + BOTC_NameStr(g_nomFrom) + " 的发言时间，请等他结束。");
             return true;
@@ -120663,10 +120686,22 @@ string BOTC_CdImg (int sec) {
 }
 
 string BOTC_NomHeadStr () {
+    // 【说书人发起提名】（用户 2026-12-22）：没有提名者（g_nomFrom = 0），标题直接写「说书人 提名 X」。
+    if (g_nomByTeller && g_nomTo > 0) {
+        return "说书人 提名 " + BOTC_NameStr(g_nomTo);
+    }
     if (g_nomFrom > 0 && g_nomTo > 0) {
         return BOTC_NameStr(g_nomFrom) + " 提名 " + BOTC_NameStr(g_nomTo);
     }
     return "提名环节";
+}
+
+// 本次提名的「提名者」显示名：说书人发起时没有座位，不能走 BOTC_NameStr(0)（会渲染成空名字）。
+string BOTC_NomFromStr () {
+    if (g_nomByTeller) {
+        return "说书人";
+    }
+    return BOTC_NameStr(g_nomFrom);
 }
 
 string BOTC_NomHintStr () {
@@ -120826,7 +120861,7 @@ void BOTC_NomTally () {
         need = 1;
     }
     // 投票统计日志：一条完整记录（屏幕字幕和说书人私聊日志都不再弹统计）
-    s = BOTC_PeriodStr() + " · " + BOTC_NameStr(g_nomFrom) + " 提名 " + BOTC_NameStr(g_nomTo) + "：赞成 " + IntToString(yes) + "（";
+    s = BOTC_PeriodStr() + " · " + BOTC_NomFromStr() + " 提名 " + BOTC_NameStr(g_nomTo) + "：赞成 " + IntToString(yes) + "（";
     k = 0;
     for (t = 0; t < g_seatN; t += 1) {
         q = g_seatList[t];
@@ -120872,14 +120907,14 @@ void BOTC_NomTally () {
         BOTC_PmStore(g_teller, "【街头风琴手·秘密票数】" + s);
         BOTC_GrimRender(g_teller);
         // 官网口径：不公开票数、门槛和投票人名单；完整记录只给说书人。
-        s = BOTC_PeriodStr() + " · " + BOTC_NameStr(g_nomFrom) + " 提名 " + BOTC_NameStr(g_nomTo) + "：投票已秘密统计（票数与投票人保密）";
+        s = BOTC_PeriodStr() + " · " + BOTC_NomFromStr() + " 提名 " + BOTC_NameStr(g_nomTo) + "：投票已秘密统计（票数与投票人保密）";
         BOTC_PubVoteLine(s, 2);
         return;
     }
     for (q = 2; q <= 13; q += 1) {
         g_tokOn[((((g_teller * 14) + q) * 256) + 165)] = false;
     }
-    summary = BOTC_PeriodStr() + " · " + BOTC_NameStr(g_nomFrom) + " 提名 " + BOTC_NameStr(g_nomTo)
+    summary = BOTC_PeriodStr() + " · " + BOTC_NomFromStr() + " 提名 " + BOTC_NameStr(g_nomTo)
         + "：投票结束，赞成 " + IntToString(yes) + "／需 " + IntToString(need) + " 票，" + verdict;
     BOTC_PubVoteLine(summary, 0);
     BOTC_VoteLogAdd(s);
@@ -120995,10 +121030,16 @@ void BOTC_NomUI () {
                 DialogControlSetVisible(g_nomStart, PlayerGroupSingle(pb), true);
             }
         }
+        // 【说书人发起提名】（用户 2026-12-22）：同一个按钮、同一套资格校验（阶段 / 今日次数 / 自由倒计时 / 超时冷却）。
+        //   说书人没有自己的座位，资格校验里没有「今天是否已发起」「是否死亡」这两条；暴乱链当天不开放，
+        //   否则会打断「被提名即死 + 3 秒内再提名」的链。
+        if (!g_riotDay && g_nomPickCool[1] <= 0) {
+            DialogControlSetVisible(g_nomStart, PlayerGroupSingle(g_teller), true);
+        }
     }
     // 结束发言
     DialogControlSetVisible(g_nomEnd, PlayerGroupAll(), false);
-    if (g_phase == 3) {
+    if (g_phase == 3 && g_nomFrom >= 2) {
         DialogControlSetVisible(g_nomEnd, BOTC_SeatGroup(g_nomFrom), true);
     }
     if (g_phase == 4) {
@@ -121372,6 +121413,8 @@ void BOTC_NomOpen () {
     g_nomFrom = 0;
     g_nomTo = 0;
     g_nomPickBy = 0;
+    g_nomByTeller = false;             // 【说书人发起提名】新环节开始：上一轮的说书人提名标记清回
+    g_nomTellerPick = false;
     g_boomResult = false;
     for (ob = 2; ob <= 13; ob += 1) {
         g_vote[ob] = 0;
@@ -121469,6 +121512,8 @@ void BOTC_NomCloseEx (bool toNight) {
     g_nomFrom = 0;
     g_nomTo = 0;
     g_nomPickBy = 0;
+    g_nomByTeller = false;         // 【说书人发起提名】收环节时一起清，避免串到下一轮
+    g_nomTellerPick = false;
     BOTC_NomBigHide();             // 提名提前结束的话，那 4 个字也一起收掉
     libNtve_gf_SetDialogItemText(g_nomBtn, StringToText("进入提名环节"), PlayerGroupSingle(g_teller));
     // 倒计时已经到点，或达到提名上限后的投票结算已提醒过：这里不重复发。
@@ -121784,6 +121829,109 @@ void BOTC_NomPick (int p, int q, bool force) {
     BOTC_PhaseSet(3);
 }
 
+//--------------------------------------------------------------------------------------------------
+// 【说书人发起提名】（用户 2026-12-22）
+//   · 入口与玩家版完全同一个按钮（魔典右下角【发起提名】）、同一套资格校验（阶段 / 今日次数 / 自由倒计时 /
+//     超时冷却）、同一条投票与处决流程；提名一经公告不可撤销。
+//   · 说书人本人没有座位：作为提名者时 g_nomFrom = 0、g_nomFromOf[目标] = 0，公告写「说书人 提名 X」；
+//     选人期间借用说书人格 g_nomPickBy = 1（BOTC_PosOf(说书人) 恒为 1），落地点座位时转到这里。
+//   · 没有提名者 → 跳过「提名者陈述」（阶段 3），直接进入被提名者反驳（阶段 4）与投票（阶段 5）。
+//   · 贞洁者 / 女巫 / 公主 / 恐惧之灵 / 精神病患者 / 城镇公告员等按既有「提名者 p < 2 不成立」语义自然不触发，
+//     不为说书人提名新增任何特权。
+//--------------------------------------------------------------------------------------------------
+void BOTC_TellerNomWant () {
+    int i;
+    if (g_phase != 1) {
+        return;
+    }
+    // 【超时取消后的冷却】（与玩家版同一条）：10 秒没选人取消后，5 秒内不能再发起。
+    if (g_nomPickCool[1] > 0) {
+        BOTC_Notice(g_teller, "刚取消过一次发起提名，请等 5 秒后再试。");
+        return;
+    }
+    // 暴乱链当天：链的语义是「玩家提名即死 + 3 秒内再提名」，说书人插入一次普通提名会打断链。
+    if (g_riotDay) {
+        BOTC_Notice(g_teller, "【暴乱】第三天的提名链只能由玩家发起，说书人不能插入一次普通提名。");
+        return;
+    }
+    if (g_nomDayCount >= BOTC_NomDayMax()) {
+        BOTC_NomFullNotice();
+        BOTC_Notice(g_teller, "今日提名总次数已达上限，不能再发起提名。");
+        return;
+    }
+    if (!g_nomFreeOn) {
+        BOTC_Notice(g_teller, "提名倒计时已经结束，不能再发起提名。");
+        return;
+    }
+    // 新一轮提名：清掉上一轮的投票（与 BOTC_NomWant 同口径）
+    g_boomResult = false;
+    for (i = 2; i <= 13; i += 1) {
+        g_vote[i] = 0;
+        g_boomCount[i] = 0;
+    }
+    g_nomTellerPick = true;
+    g_nomPickBy = 1;               // 1 = 说书人格：选人倒计时 / 提示行 / 超时文案都按这一格走
+    g_nomPickSec[1] = 20;          // 10 秒（0.5 秒一拍），和玩家版一致
+    BOTC_PhaseSet(2);
+    BOTC_Notice(g_teller, "点你要提名的玩家座位（10 秒内不选会自动取消）。");
+}
+
+void BOTC_TellerNomPick (int q) {
+    int i;
+    if (g_phase != 2 || !g_nomTellerPick || g_nomPickBy != 1) {
+        return;
+    }
+    // 说书人不能提名自己（也没有自己的座位）：q = 1 只对「玩家提名说书人」开放。
+    if (q < 2 || q > 13) {
+        BOTC_Notice(g_teller, "【说书人发起提名】说书人没有自己的座位，不能提名自己，请点一名玩家。");
+        return;
+    }
+    // 兜底每日上限（与玩家版同一条）
+    if (g_nomDayCount >= BOTC_NomDayMax()) {
+        g_nomPickBy = 0;
+        g_nomPickSec[1] = 0;
+        g_nomTellerPick = false;
+        BOTC_PhaseSet(1);
+        BOTC_NomFullNotice();
+        BOTC_Notice(g_teller, "今日提名总次数已达上限，不能再发起提名。");
+        return;
+    }
+    if (g_nomTargeted[q]) {
+        // 留在选人状态：10 秒内可以换一个目标
+        BOTC_Notice(g_teller, BOTC_NameStr(q) + " 今天已经被提名过了，换一个。");
+        return;
+    }
+    g_nomFrom = 0;                 // 0 = 没有提名者（说书人没有座位）
+    g_nomByTeller = true;
+    g_nomTo = q;
+    g_vizierSeat = q;
+    g_vizierGood = 0;
+    for (i = 1; i <= 13; i += 1) {
+        g_vizierClaimed[i] = false;
+    }
+    g_nomFromOf[q] = 0;            // 没有提名者：恐惧之灵 / 利维坦 / 精神病患者等按「无人提名」处理
+    g_nomPickSec[1] = 0;
+    g_nomPickBy = 0;
+    g_nomTellerPick = false;
+    g_nomTargeted[q] = true;
+    g_nomDayCount = g_nomDayCount + 1;
+    if (g_nomDayCount >= BOTC_NomDayMax()) {
+        // 与玩家版同一条：最后一次提名本身仍要完成发言和投票，但自由提名倒计时立刻停掉。
+        g_nomFreeOn = false;
+        g_nomFreeSec = 0;
+        libNtve_gf_StopTimer(g_tNomFree);
+        BOTC_NomFullNotice();
+        BOTC_NoticeKeep(g_teller, "【玩家自行提名已达上限】公聊倒计时已停止，玩家不能再自行发起提名；说书人仍可强制发起。本次提名结束后，若不再强制提名，请立即处决待处决玩家；若没有待处决玩家，请进入黑夜。");
+    }
+    BOTC_PubLine("【提名】说书人 提名 " + BOTC_NameStr(q));
+    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("【提名】说书人 提名 " + BOTC_NameStr(q)));
+    // 没有提名者 → 跳过「提名者陈述」，直接让被提名者反驳（60 秒，前 5 秒不能跳过）。
+    libNtve_gf_StopTimer(g_tSpeech);
+    TimerStart(g_tSpeech, 60.0, false, c_timeGame);
+    g_speechLock = 10;
+    BOTC_PhaseSet(4);
+}
+
 void BOTC_SpeechAdvance (bool force) {
     // 玩家发言的前 5 秒（自提名为前 10 秒）不接受跳过；说书人的【跳过阶段】传 force=true，不受此限制。
     //   这里同时保留防连点锁，避免第二次点击或旧计时事件把下一位的发言直接跳掉。
@@ -121824,6 +121972,7 @@ void BOTC_SpeechAdvance (bool force) {
             g_nomPickSec[g_nomPickBy] = 0;
         }
         g_nomPickBy = 0;
+        g_nomTellerPick = false;           // 【说书人发起提名】说书人取消选人也要退出选人状态
         BOTC_PhaseSet(1);
         return;
     }
@@ -121831,6 +121980,7 @@ void BOTC_SpeechAdvance (bool force) {
         // 本轮提名结束（处决与否由说书人之后单独操作）
         g_nomFrom = 0;
         g_nomTo = 0;
+        g_nomByTeller = false;
         if (g_nomPickBy >= 1 && g_nomPickBy <= 13) {
             g_nomPickSec[g_nomPickBy] = 0;
         }
@@ -122061,6 +122211,7 @@ void BOTC_VoteDone () {
     g_nomFrom = 0;
     g_nomTo = 0;
     g_nomPickBy = 0;
+    g_nomByTeller = false;         // 【说书人发起提名】本轮结束，下一轮重新判定
     BOTC_PhaseSet(1);
     // 【提名阶段结束倒计时】（用户 2026-11-08）：本轮投票结束 → 恢复自由提名倒计时。
     //   达标（票数过门槛）→ 无论之前剩多少，都从 10 秒重新数；
@@ -122110,6 +122261,8 @@ void BOTC_NomReset () {
     g_nomFrom = 0;
     g_nomTo = 0;
     g_nomPickBy = 0;
+    g_nomByTeller = false;         // 【说书人发起提名】跨天 / 新局一起清，不留到下一轮
+    g_nomTellerPick = false;
     g_speechLock = 0;
     // 【提名阶段结束倒计时】跨天 / 新局先停掉（下一次进提名环节会重新从 30 秒开始）
     g_nomFreeOn = false;
@@ -124149,6 +124302,7 @@ bool BOTC_Tick_Func (bool testConds, bool runActions) {
                 by = g_nomPickBy;
                 g_nomPickSec[by] = 0;
                 g_nomPickBy = 0;
+                g_nomTellerPick = false;        // 【说书人发起提名】超时取消也要退出选人状态
                 g_nomPickCool[by] = 10;         // 5 秒
                 BOTC_PhaseSet(1);
                 BOTC_Notice(BOTC_SeatPid(by), "10 秒内没有选择提名对象，已取消发起提名；5 秒后才能再次发起。");
