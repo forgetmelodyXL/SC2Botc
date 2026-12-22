@@ -56031,6 +56031,15 @@ int BOTC_OrdKeyOf (int r, int side) {
     if (!BOTC_RoleIdValid(r)) {
         return 0;
     }
+    // 【堤丰之首（111）· 仅手动唤醒】（2026-12-22 缺陷修复）：夜序表保留官方位次
+    //   （首夜 1 / 其他夜晚 56，角色规格与 role audit 都按这张表核对），但 BOTC_NightOrderOf()
+    //   在入口处对他恒返回 0，实战永不自动唤醒。排序键必须同一口径：否则剧本页预览 / 夜序面板
+    //   把他排到首夜第 1 位，说书人按面板等一个永远不来的唤醒（面板与结算两套口径）。
+    //   选「预览侧过滤」而不是清位次：清成 0 会让角色规格、官方夜序表与文档三处对不上，
+    //   而这只影响显示集合，不影响任何实际结算。
+    if (r == 111) {
+        return 0;
+    }
     if (BOTC_RoleIsCustom(r)) {
         if (side == 0) {
             return g_cOrdFirstKey[r];
