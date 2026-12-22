@@ -553,8 +553,14 @@ class MessageParityHarness:
         return wrapper
 
     def demon_inbox(self) -> list[str]:
-        run_function_body(raw_function_body("BOTC_BoffinSyncKnowledge"), self.scope, self.funcs)
+        if not self.inbox:
+            run_function_body(raw_function_body("BOTC_BoffinSyncKnowledge"), self.scope, self.funcs)
         return self.inbox.get(self.demon_seat, [])
+
+    def boffin_inbox(self) -> list[str]:
+        if not self.inbox:
+            run_function_body(raw_function_body("BOTC_BoffinSyncKnowledge"), self.scope, self.funcs)
+        return self.inbox.get(self.boffin_seat, [])
 
     def lunatic_inbox(self) -> list[str]:
         run_function_body(
@@ -603,16 +609,26 @@ class LunFakeWiringTests(unittest.TestCase):
         # 玩家侧文案必须与真恶魔逐字一致，否则疯子能从措辞反推自己不是恶魔。
         h = MessageParityHarness()
         demon = h.demon_inbox()
+        boffin = h.boffin_inbox()
         lunatic = h.lunatic_inbox()
-        self.assertEqual(demon, ["【信息】你得知共情者"])
+        self.assertEqual(demon, ["【信息】因科学怪人，你的恶魔能力额外拥有了「共情者」的能力"])
+        self.assertEqual(boffin, ["【信息】你赋予了恶魔「共情者」的能力"])
         self.assertEqual(lunatic, demon, "疯子收到的私聊必须与真恶魔完全相同")
         self.assertEqual(len(lunatic), 1, "不能多发一条只有假能力才有的说明")
+
+    def test_demon_and_boffin_messages_are_distinct(self) -> None:
+        h = MessageParityHarness()
+        demon = h.demon_inbox()
+        boffin = h.boffin_inbox()
+        self.assertNotEqual(demon, boffin, "两份文案面向各自视角，措辞必须不同")
+        self.assertIn("共情者", demon[0], "恶魔文案要点名角色")
+        self.assertIn("共情者", boffin[0], "科学怪人文案要点名角色")
+        self.assertNotIn("你赋予了恶魔", demon[0], "恶魔文案不能说成是他赋予的")
+        self.assertNotIn("你的恶魔能力额外拥有", boffin[0], "科怪文案不能说成是他额外拥有")
 
     def test_no_fake_minion_hint(self) -> None:
         body = function_body("BOTC_LunFakeAbilPick").replace("\r\n", "\n")
         self.assertNotIn("说成他的科学怪人", body)
-        self.assertNotIn("因为科学怪人", body)
-        self.assertNotIn("额外拥有", body)
 
     def test_night_order_requires_confirmation(self) -> None:
         body = function_body("BOTC_LunFakeNightOrder").replace("\r\n", "\n")

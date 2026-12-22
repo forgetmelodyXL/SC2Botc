@@ -67776,12 +67776,14 @@ void BOTC_BoffinSyncKnowledge () {
         if (d == g_boffinAnnouncedBy[b]) {
             continue;
         }
-        BOTC_InfoSeat(d, "【信息】你得知" + g_roleName[role]);
+        // 【接收者（恶魔）】点名角色 + 说明来源（2026-12-22）：不再只说「你得知X」。
+        BOTC_InfoSeat(d, "【信息】因科学怪人，你的恶魔能力额外拥有了「" + g_roleName[role] + "」的能力");
         if (BOTC_SeatTrueRole(b) == 95) {
             BOTC_PmStore(g_teller, "【炼金科怪】只通知恶魔 " + BOTC_NameStr(d) + "：" + BOTC_NameStr(b) + " 给予「" + g_roleName[role] + "」能力。");
         }
         else {
-            BOTC_InfoSeat(b, "【信息】你得知" + g_roleName[role]);
+            // 【科学怪人本人】点名角色，让他知道自己给出去的是哪一个。
+            BOTC_InfoSeat(b, "【信息】你赋予了恶魔「" + g_roleName[role] + "」的能力");
             BOTC_PmStore(g_teller, "【科学怪人】" + BOTC_NameStr(b) + " 赋予恶魔 " + BOTC_NameStr(d) + "「" + g_roleName[role] + "」能力。");
         }
         g_boffinAnnouncedBy[b] = d;
@@ -71033,10 +71035,11 @@ void BOTC_LunFakeAbilPick (int role) {
     g_lunFakeStop = false;
     g_lunFakeKeepNight = g_nightNum;
     g_lunFakeAskNight = g_nightNum;
-    // 【与真恶魔逐字一致】（2026-12-22）：真实科学怪人给接收者发的是 BOTC_BoffinSyncKnowledge() 里
-    //   那一句 BOTC_InfoSeat(d, "【信息】你得知" + g_roleName[role])；疯子这边必须一字不差 ——
-    //   不点名科学怪人、不加「额外拥有」之类只有假能力才有的分句，否则他能反推自己不是恶魔。
-    BOTC_InfoSeat(lu, "【信息】你得知" + g_roleName[role]);
+    // 【与真恶魔逐字一致】（2026-12-22）：真实科学怪人给接收者（恶魔）发的是
+    //   BOTC_BoffinSyncKnowledge() 里那一句
+    //   BOTC_InfoSeat(d, "【信息】因科学怪人，你的恶魔能力额外拥有了「X」的能力")；
+    //   疯子这边必须一字不差（分句、标点、是否点名科学怪人全部相同），否则他能反推自己不是恶魔。
+    BOTC_InfoSeat(lu, "【信息】因科学怪人，你的恶魔能力额外拥有了「" + g_roleName[role] + "」的能力");
     BOTC_PmStore(g_teller, "【疯子·假能力】已告诉 " + BOTC_NameStr(lu) + " 他额外拥有「" + g_roleName[role] + "」能力（假的，不产生任何效果）。");
 }
 
