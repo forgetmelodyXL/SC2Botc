@@ -82887,7 +82887,14 @@ void BOTC_SkillConfirmCore (int p) {
         s = s + " " + BOTC_NameStr(g_skillT3[p]);
     }
     s = s + "。";
-    BOTC_PmStore(g_teller, s);
+    // 【占卜师 · 选完即播报】（用户 2026-12-23）：玩家选满两名目标的这一刻，就要在说书人私聊里
+    //   看到这两名目标。占卜师固定用系统行（who = -1）并加【占卜师】前缀，不再混在普通「X 选择了 …」里。
+    if (r == 5) {
+        BOTC_PmStorePlain(g_teller, "【占卜师】" + BOTC_NameStr(p) + " 选择了 " + BOTC_NameStr(g_skillT1[p]) + " / " + BOTC_NameStr(g_skillT2[p]) + "。");
+    }
+    else {
+        BOTC_PmStore(g_teller, s);
+    }
     // 莽夫（37）：这次选的目标里有没有他 ---- ⚠ 疯子也要算（他也确实「选择」了一名玩家，用户 2026-09-20）。
     //   已经在上面（BOTC_TellSkillChoice 之前）统一调用过 BOTC_GoonTouch，这里不再重复；
     //   BOTC_GoonTouch 自己也有「今夜只算第一个」的保护。

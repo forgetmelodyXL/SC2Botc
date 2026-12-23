@@ -59,11 +59,16 @@ class FortuneTellerReceiptTests(unittest.TestCase):
             answer,
         )
 
-    def test_skill_confirm_receipt_still_records_both_targets(self) -> None:
+    def test_skill_confirm_receipt_announces_both_targets_at_selection(self) -> None:
         core = _function_body(self.text, "BOTC_SkillConfirmCore")
-        self.assertIn('s = BOTC_NameStr(p) + " 选择了 " + BOTC_NameStr(g_skillT1[p]);', core)
-        self.assertIn('s = s + " " + BOTC_NameStr(g_skillT2[p]);', core)
+        # 选完两名目标的这一刻：占卜师走系统行（BOTC_PmStorePlain）并带【占卜师】前缀，
+        # 明确写出 A / B 两名目标，不能只写「X 选择了」再靠答题后的回执补。
+        self.assertIn("if (r == 5) {", core)
+        self.assertIn('BOTC_PmStorePlain(g_teller, "【占卜师】"', core)
+        self.assertIn('BOTC_NameStr(p) + " 选择了 " + BOTC_NameStr(g_skillT1[p]) + " / " + BOTC_NameStr(g_skillT2[p])', core)
+        # 其它角色仍保持原来的一条通用播报。
         self.assertIn("BOTC_PmStore(g_teller, s);", core)
+        self.assertIn('s = BOTC_NameStr(p) + " 选择了 " + BOTC_NameStr(g_skillT1[p]);', core)
 
     def test_grim_pick_receipt_unchanged(self) -> None:
         pick = _function_body(self.text, "BOTC_FtPick")
