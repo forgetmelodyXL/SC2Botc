@@ -4127,6 +4127,7 @@ void   BOTC_CourtierApplyNow (int p, int seat, int role);   // 侍臣最终落�
 void   BOTC_CourtierTick ();            // 侍臣：昼夜各减 1，共 6 次
 void   BOTC_JudgeAsk (int kind, string title, int a, int b, int c);  // 说书人【是 / 否】判定
 void   BOTC_JudgeAnswer (int yes);
+bool   BOTC_JudgeClick (int p, int c);  // 说书人【是 / 否】面板的点击分发（两处调用）
 // 【洗脑师 / 狐媚娘 × 疯子目标】（用户 2026-12-21）：目标真身是疯子 → 说书人二次确认
 bool   BOTC_LunaticAskNeeded (int role, int t);
 string BOTC_LunaticAskTitle (int role, int p, int t, int pick);
@@ -14615,9 +14616,8 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             if (c == g_sgX) { BOTC_SgClose(); return true; }
         }
         // 【说书人判定 · 是 / 否】（用户 2026-11-12）：侍臣 × 无神论者、吟游诗人 × 无神论者
-        if (g_judgeKind != 0) {
-            if (c == g_judgeYes) { BOTC_JudgeAnswer(1); return true; }
-            if (c == g_judgeNo || c == g_judgeX) { BOTC_JudgeAnswer(0); return true; }
+        if (BOTC_JudgeClick(p, c)) {
+            return true;
         }
         // 【赌徒 · 说书人判定】（用户 2026-11-01）：猜陌客 / 间谍时点「死亡 / 存活」
         if (g_gblSeat >= 2) {
@@ -15911,6 +15911,11 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         if (p == g_teller) {
             BOTC_LleechSelfAskAnswer(0);
         }
+        return true;
+    }
+    // 【说书人判定 · 是 / 否】（用户 2026-12-23 修「夜里点了没反应」）：这块面板绝大多数在夜里弹出，
+    //   那时 g_phase == 0、上面「提名阶段」那一段分发不执行，所以自由 / 夜晚段必须再分发一次。
+    if (BOTC_JudgeClick(p, c)) {
         return true;
     }
     // 【精神病患者 · 处决猜拳】（用户 2026-11-03）
@@ -67216,6 +67221,26 @@ void BOTC_JudgeAsk (int kind, string title, int a, int b, int c) {
     libNtve_gf_SetDialogItemText(g_judgeNo, StringToText(nl), PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemText(g_judgeTitle, StringToText(title), PlayerGroupSingle(g_teller));
     DialogSetVisible(g_judgeDlg, PlayerGroupSingle(g_teller), true);
+}
+
+// 【说书人判定 · 是 / 否 的点击分发】（用户 2026-12-23 修「点了是 / 否没反应」）：
+//   面板只在说书人那一侧可见，所以只认说书人；点中三个按钮之一才写回结论并继续流程。
+//   BOTC_ClickDo 的「提名阶段」与「自由 / 夜晚」两段分发都必须调用这里：
+//   夜里 g_phase == 0，提名阶段那一段整段不执行，漏掉后一份就会出现
+//   「炼金术士借到洗脑师能力」「洗脑师选中恶魔」这类夜间二次确认点了没有任何反应。
+bool BOTC_JudgeClick (int p, int c) {
+    if (g_judgeKind == 0 || p != g_teller) {
+        return false;
+    }
+    if (c == g_judgeYes) {
+        BOTC_JudgeAnswer(1);
+        return true;
+    }
+    if (c == g_judgeNo || c == g_judgeX) {
+        BOTC_JudgeAnswer(0);
+        return true;
+    }
+    return false;
 }
 
 void BOTC_JudgeAnswer (int yes) {
