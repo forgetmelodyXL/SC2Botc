@@ -1,7 +1,7 @@
-"""说书人【是 / 否】判定面板的「创建 + 回调注册」回归锁（2026-12-23）。
+"""说书人【是 / 否】判定面板的「创建 + 点击分发」回归锁（2026-12-23）。
 
 玩家反馈两处同源缺陷：
-    · 炼金术士借到洗脑师（66）能力后，说书人在二次确认弹窗点「是 / 否」没有反应；
+    · 炼金术士借到洗脑师（66）能力后，说书人在二次确认弹窗点「是 / 否」没有反应;
     · 洗脑师把恶魔选为目标时，说书人二次确认弹窗点「是 / 否」没有反应。
 
 根因：`BOTC_JudgeAsk()` 这块面板绝大多数在**夜里**弹出（夜里 `g_phase == 0`），
@@ -9,9 +9,10 @@
 自由 / 夜晚那一段分发表当时没有 `g_judgeYes / g_judgeNo / g_judgeX` 的分支，
 于是命中按钮的点击一路落到函数末尾的 `return true;`，既不写回结论也不继续流程。
 
-覆盖口径：
-    · `BOTC_JudgeClick()` 只为说书人、只在有待判定时接住三个按钮，并写回结论；
-    · `BOTC_ClickDo()` 的「提名阶段」与「自由 / 夜晚」两段都必须调用它；
+覆盖口径（与 `fix/click-panel-phase-dispatch` 合并后的形态）：
+    · 三颗按钮只在 `BOTC_ClickPanelShared()` 里接一份，`BOTC_ClickDo()` 在分段之前
+      调用它一次，「提名阶段」与「自由 / 夜晚」两段都不再各写一份；
+    · 只在有待判定（`g_judgeKind != 0`）且点击者是说书人时写回结论；
     · 面板创建时三个按钮的句柄确实登记到 `g_judgeYes / g_judgeNo / g_judgeX`；
     · 两个反馈入口（kind 22 / kind 32）确实走同一块面板，并在答复里继续原流程。
 """
@@ -28,12 +29,16 @@ sys.path.insert(0, str(TOOL_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from galaxy_check import FUNCTION_DEF, mask_galaxy_comments_and_strings, matching_brace  # noqa: E402
-from galaxy_lite import run_function_body  # noqa: E402
+from galaxy_lite import Array, param_names, run_function_body  # noqa: E402
 
 SCRIPT = PROJECT_ROOT / "scripts" / "BOTC.galaxy"
 
 TELLER = 2
 PLAYER = 5
+
+JUDGE_YES = 101
+JUDGE_NO = 102
+JUDGE_X = 103
 
 
 class Source:
@@ -57,23 +62,35 @@ class Source:
 
 
 class JudgeClickTests(unittest.TestCase):
-    """BOTC_JudgeClick：按钮 → 结论写回，且只认说书人。"""
+    """按钮 → 结论写回：直接执行 BOTC_ClickPanelShared() 的判定分支。"""
 
     def click(self, control: str, p: int = TELLER, kind: int = 22) -> tuple[bool, list[int]]:
         answers: list[int] = []
         scope = {
             "g_teller": TELLER,
             "g_judgeKind": kind,
-            "g_judgeYes": 101,
-            "g_judgeNo": 102,
-            "g_judgeX": 103,
+            "g_judgeYes": JUDGE_YES,
+            "g_judgeNo": JUDGE_NO,
+            "g_judgeX": JUDGE_X,
+            # 其余共享面板都处于「没有待处理」的状态，只留判定这一条通路
+            "g_gblSeat": 0,
+            "g_sgSeat": 0,
+            "g_alsaTypeBtn": Array(12, "g_alsaTypeBtn"),
+            "g_slayYes": 201,
+            "g_slayNo": 202,
+            "g_slayNo2": 203,
+            "g_slayX": 204,
+            "g_alsaOk": 211,
+            "g_alsaCancel": 212,
+            "g_specTestBtn": 221,
+            "g_specProxyBtn": 222,
         }
         handled = run_function_body(
-            Source.body("BOTC_JudgeClick"),
+            Source.body("BOTC_ClickPanelShared"),
             scope,
             {"BOTC_JudgeAnswer": lambda yes: answers.append(yes)},
-            params=["p", "c"],
-            args=(p, {"yes": 101, "no": 102, "x": 103, "other": 999}[control]),
+            params=param_names(Source.clean, "BOTC_ClickPanelShared"),
+            args=(p, {"yes": JUDGE_YES, "no": JUDGE_NO, "x": JUDGE_X, "other": 999}[control]),
         )
         return bool(handled), answers
 
@@ -109,7 +126,7 @@ class JudgeClickTests(unittest.TestCase):
 
 
 class DispatchWiringTests(unittest.TestCase):
-    """两段分发表都必须把这三个按钮接住（本缺陷的回归锁）。"""
+    """接线结构：只在统一收口里接一份，且排在分段之前（本缺陷的回归锁）。"""
 
     def dispatch_regions(self) -> tuple[str, str]:
         body = Source.body("BOTC_ClickDo")
@@ -118,16 +135,22 @@ class DispatchWiringTests(unittest.TestCase):
         self.assertGreater(closing, start)
         return body[: closing + 1], body[closing + 1 :]
 
-    def test_night_region_dispatches_judge_buttons(self) -> None:
-        night = self.dispatch_regions()[1]
-        self.assertIn("BOTC_JudgeClick(p, c)", night)
+    def test_shared_dispatch_is_called_before_phase_split(self) -> None:
+        body = Source.body("BOTC_ClickDo")
+        self.assertEqual(body.count("BOTC_ClickPanelShared(p, c)"), 1)
+        self.assertLess(
+            body.index("BOTC_ClickPanelShared(p, c)"),
+            body.index("if (g_phase != 0) {"),
+        )
 
-    def test_nomination_region_dispatches_judge_buttons(self) -> None:
-        nomination = self.dispatch_regions()[0]
-        self.assertIn("BOTC_JudgeClick(p, c)", nomination)
+    def test_judge_buttons_only_wired_in_shared_dispatch(self) -> None:
+        shared = Source.body("BOTC_ClickPanelShared")
+        for handle in ("g_judgeYes", "g_judgeNo", "g_judgeX"):
+            with self.subTest(handle=handle):
+                self.assertIn(f"c == {handle}", shared)
 
     def test_no_inline_button_compare_left_in_dispatch(self) -> None:
-        # 只保留一份实现：分发器里不再自己比 g_judgeYes / g_judgeNo / g_judgeX
+        # 只保留一份实现：两段分发表里不再自己比 g_judgeYes / g_judgeNo / g_judgeX / g_judgeKind
         body = Source.body("BOTC_ClickDo")
         for control in ("g_judgeYes", "g_judgeNo", "g_judgeX", "g_judgeKind"):
             with self.subTest(control=control):
