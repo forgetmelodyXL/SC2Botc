@@ -33130,7 +33130,7 @@ void BOTC_GrimInitData () {
     g_roleName[180] = "亡魂";         g_roleTeam[180] = 2; g_roleAlign[180] = 1;
     // 【暴乱（181）】官方实验性角色·恶魔：同样只接元数据与文字，不接功能。
     g_roleName[181] = "暴乱";         g_roleTeam[181] = 3; g_roleAlign[181] = 1;
-    // 【骗人精（182）】传奇角色（钟楼百科「Fibbin」）：每局限一次，一名善良玩家可能得知「有问题」的信息；
+    // 【骗人精（182）】传奇角色（钟楼百科「Fibbin」）：每局游戏限一次，一名善良玩家可能得知「有问题」的信息；
     //   只接元数据、详情与 token 229「失去能力」，不自动发放假信息，不进夜序 / 板池 / 随机配板。
     g_roleName[182] = "骗人精";       g_roleTeam[182] = 4; g_roleAlign[182] = 0;
     g_roleTag[182] = 0; g_roleTargets[182] = 0; g_roleAct[182] = 0; g_legacyOn[182] = false;
@@ -46846,14 +46846,13 @@ bool BOTC_RoleInScriptOrGrim (int r) {
 }
 
 // 【传奇/奇遇候选是否属于当前剧本】（用户 2026-12-23）：传奇角色不进 g_boardRole，
-//   剧本边界对它们以 g_boardLegacy 候选清单为准（预设板 / 自定义剧本 7 选中）。
+//   剧本边界对它们以 g_boardLegacy 候选清单为准（预设板 / 自定义剧本 7 选中）；
+//   还没选板或板号非法时按「剧本里没有」处理，避免 token 面板提前露出。
 bool BOTC_BoardLegacyHas (int r) {
     int i;
     int b;
     b = g_board;
-    if (!BOTC_BoardValid(b)) {
-        b = 1;
-    }
+    if (!BOTC_BoardValid(b)) { return false; }
     for (i = 0; i < g_boardLegacyN[b]; i += 1) {
         if (g_boardLegacy[(b * 8) + i] == r) {
             return true;

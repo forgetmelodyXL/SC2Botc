@@ -122,7 +122,7 @@ class FibbinRoleTests(unittest.TestCase):
     def test_wiki_index_row_updated(self) -> None:
         wiki = WIKI_INDEX_PATH.read_text(encoding="utf-8")
         self.assertIn(
-            "| 骗人精 | Fibbin | 传奇角色 | — | 182 | 有 | — |",
+            "| 骗人精 | Fibbin | 传奇角色 | 能力效果干扰、限次能力 | 182 | 有 | — |",
             wiki,
         )
 
@@ -153,11 +153,11 @@ class FibbinBoardCandidateTests(unittest.TestCase):
 
     def test_preset_boards_1_to_17_get_candidate(self) -> None:
         self.assertIn(
-            "    // 【骗人精（182）】只挂预设板 1..17（自定义剧本 7、空板 101 与未合并的 18/19 不动），默认关闭。\r\n"
-            "    for (b = 1; b <= 17; b += 1) {\r\n"
-            "        if (b == 7) { continue; }\r\n"
-            "        g_boardLegacy[(b * 8) + g_boardLegacyN[b]] = 182;\r\n"
-            "        g_boardLegacyN[b] += 1;\r\n"
+            "    // 【骗人精（182）】只挂预设板 1..17（自定义剧本 7、空板 101 与未合并的 18/19 不动），默认关闭。\n"
+            "    for (b = 1; b <= 17; b += 1) {\n"
+            "        if (b == 7) { continue; }\n"
+            "        g_boardLegacy[(b * 8) + g_boardLegacyN[b]] = 182;\n"
+            "        g_boardLegacyN[b] += 1;\n"
             "    }",
             self.script,
         )
@@ -181,8 +181,8 @@ class FibbinMidGameBlockTests(unittest.TestCase):
 
     def test_pick_gate_blocks_out_of_script_legend(self) -> None:
         self.assertIn(
-            "    if (BOTC_RoleTeam(r) == 4 && !BOTC_RoleInScript(r)) {\r\n"
-            "        return false;\r\n"
+            "    if (BOTC_RoleTeam(r) == 4 && !BOTC_RoleInScript(r)) {\n"
+            "        return false;\n"
             "    }",
             self.script,
         )
@@ -190,9 +190,9 @@ class FibbinMidGameBlockTests(unittest.TestCase):
 
     def test_legacy_panel_blocks_mid_game_add(self) -> None:
         self.assertIn(
-            "    if (r == 182 && g_started) {\r\n"
-            '        BOTC_Notice(g_teller, "【骗人精】是传奇角色，正式开局后不能中途加入。");\r\n'
-            "        return;\r\n"
+            "    if (r == 182 && g_started) {\n"
+            '        BOTC_Notice(g_teller, "【骗人精】是传奇角色，正式开局后不能中途加入。");\n'
+            "        return;\n"
             "    }",
             self.script,
         )
@@ -216,8 +216,8 @@ class FibbinTokenTests(unittest.TestCase):
 
     def test_token_visibility_uses_script_boundary(self) -> None:
         branch = (
-            "    if (t == 229) {\r\n"
-            "        return !(BOTC_BoardLegacyHas(182) || BOTC_RoleInPlay(182));\r\n"
+            "    if (t == 229) {\n"
+            "        return !(BOTC_BoardLegacyHas(182) || BOTC_RoleInPlay(182));\n"
             "    }"
         )
         self.assertGreaterEqual(self.script.count(branch), 2)

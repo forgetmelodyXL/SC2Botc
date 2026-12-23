@@ -259,6 +259,7 @@ class TokenHarness:
             self.scope["g_boardRole"].set((board * 256) + i, r)
         self.scope["g_boardRoleN"].set(board, len(roles))
         self.in_play = set(in_play)
+        self.board_legacy = set()
         self.funcs = {
             "BOTC_BoardValid": lambda b: 1 <= b <= 150 and b != 18,
             "BOTC_RoleIdValid": lambda r: 0 <= r <= ROLE_ID_MAX,
@@ -272,6 +273,7 @@ class TokenHarness:
             "BOTC_HolySoulOn": lambda: False,
             "BOTC_HasCustomRoleOnBoard": lambda: False,
             "BOTC_TokMarkedFor": lambda ob, t: False,
+            "BOTC_BoardLegacyHas": lambda r: r in self.board_legacy,
         }
         self.funcs["BOTC_BoardHasRole"] = self.board_has_role
         self.funcs["BOTC_RoleInScript"] = self.role_in_script
