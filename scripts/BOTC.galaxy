@@ -39482,37 +39482,6 @@ void BOTC_GridBuildOnlyRole (int role) {
     g_gridCatN[t] = 1;
 }
 
-// 【暴乱（181）】手动验收入口：181 不进任何板池，但说书人需要在「改身份」（mode 0）和
-//   【赋予能力】（mode 34）里能选到它，才能在没有正式板子的情况下验收第三天的提名链。
-//   只给说书人这两类面板追加，玩家声称 / 其他技能面板不受影响。
-void BOTC_GridAddRiotManual (int p) {
-    int t;
-    int i;
-    if (p != g_teller) {
-        return;
-    }
-    if (g_pickMode[p] != 0 && g_pickMode[p] != 34) {
-        return;
-    }
-    if (g_roleName[181] == "") {
-        return;
-    }
-    t = BOTC_RoleTeam(181);
-    if (t < 0 || t > 3) {
-        return;
-    }
-    for (i = 0; i < g_gridCatN[t]; i += 1) {
-        if (g_gridCatRole[(t * 128) + i] == 181) {
-            return;
-        }
-    }
-    if (g_gridCatN[t] >= 128) {
-        return;
-    }
-    g_gridCatRole[(t * 128) + g_gridCatN[t]] = 181;
-    g_gridCatN[t] = g_gridCatN[t] + 1;
-}
-
 void BOTC_GridBuildCat () {
     int b;
     int i;
@@ -39657,7 +39626,6 @@ void BOTC_PickLayoutStacked (int p) {
     }
     else {
         BOTC_GridBuildCat();
-        BOTC_GridAddRiotManual(p);
     }
     if (g_pickMode[p] == 41 && BOTC_ActRoleOf(g_pickWho[p]) == 150) {
         BOTC_SummonerGridCatalog(p);
@@ -39766,7 +39734,6 @@ void BOTC_PickLayoutFor (int p) {
     }
     else {
         BOTC_GridBuildCat();
-        BOTC_GridAddRiotManual(p);
     }
     if (g_pickMode[p] == 41 && BOTC_ActRoleOf(g_pickWho[p]) == 150) {
         BOTC_SummonerGridCatalog(p);
@@ -46836,6 +46803,23 @@ bool BOTC_RoleOnBoard (int r) {
     return false;
 }
 
+// 【角色 / token 选择入口共用的剧本边界】（用户 2026-12-22）
+//   角色面板（身份标记 / 赋予能力 / 科学怪人 / 疯子假能力等）只认当前剧本 g_boardRole，
+//   剧本外角色一律不列（自定义剧本 301..500 仍按 g_boardRole[7] 既有规则放行）。
+//   token 面板额外允许「魔典上确实已经存在的角色」：系统会给这类角色自动打 token，
+//   所以它必须能显示；但剧本外、又不在魔典上的角色（如 181 暴乱、其它板子的专属角色）同样不允许。
+//   r < 0 是通用 token（g_tokRole = -1），不属于任何角色，不受剧本边界限制。
+bool BOTC_RoleInScript (int r) {
+    return BOTC_BoardHasRole(r);
+}
+
+bool BOTC_RoleInScriptOrGrim (int r) {
+    if (r < 0) {
+        return true;
+    }
+    return BOTC_RoleInScript(r) || BOTC_RoleInPlay(r);
+}
+
 bool BOTC_TokHidden (int t, int ob) {
     int r;
     if (t < 0 || t > 255) {
@@ -46875,12 +46859,13 @@ bool BOTC_TokHidden (int t, int ob) {
     }
     // 【是隐士（174）179】（用户 2026-12-17）：隐士只经自定义剧本 / Rs 出现，不在固定板子里，
     //   照下面的板子过滤会把整枚 token 藏掉（同圣洁之魂 107）→ 本局有隐士（在场或板上）就放行。
+    //   【统一走剧本边界】（用户 2026-12-22）：与死亡 token 同一判定，剧本内或魔典上已存在才放行。
     if (t == 179) {
-        return !(BOTC_RoleInPlay(174) || BOTC_RoleOnBoard(174));
+        return !BOTC_RoleInScriptOrGrim(174);
     }
     // 【没有死亡（公主）228】（用户 2026-12-18）：公主不在固定板子里，按板子过滤会把整枚 token 藏掉。
     if (t == 228) {
-        return !(BOTC_RoleInPlay(179) || BOTC_RoleOnBoard(179));
+        return !BOTC_RoleInScriptOrGrim(179);
     }
     // 【失忆者（73）在本剧本 → token 全开】（用户 2026-11-06）：失忆者能获得任意角色能力，
     //   不管他是否已经拿到、是否在场，玩家标记面板都要能打上任意角色的 token；
@@ -46890,9 +46875,10 @@ bool BOTC_TokHidden (int t, int ob) {
     }
     // 【死亡类 token 按本局角色过滤】：只显示角色在板子里、实际在场或临时获得能力对应的死因。
     //   通用死亡（g_tokRole = -1）仍始终显示，避免暗流涌动列出全套剧本的死亡标记。
+    //   【统一走剧本边界】（用户 2026-12-22）：BOTC_RoleInScriptOrGrim 同时服务角色面板与 token 面板。
     if (BOTC_IsDeathTok(t) || (t >= 32 && t <= 41)) {
         r = g_tokRole[t];
-        return !(r < 0 || BOTC_RoleOnBoard(r) || BOTC_RoleInPlay(r));
+        return !BOTC_RoleInScriptOrGrim(r);
     }
     // 【是恶魔（小怪宝）134】（用户 2026-10-13 改）：小怪宝没发到玩家手里，所以不看「谁身上有他」----
     //   只要**板子里有小怪宝（112）**，这枚 token 就一直列在面板里（照看人被处决 / 死亡也不会消失）。
@@ -46915,12 +46901,10 @@ bool BOTC_TokHidden (int t, int ob) {
         return false;
     }
 
-    if (ob == g_teller) {
-        // 【说书人也按「板子上的角色」过滤】（用户 2026-09-26）：跟其他人同一口径 ----
-        //   只要本局板子里有这个角色（哪怕这局没发到他身上）就列出来
-        return !BOTC_RoleOnBoard(g_tokRole[t]);
-    }
-    return !BOTC_RoleOnBoard(g_tokRole[t]);
+    // 【说书人 / 其他人同一口径：只列当前剧本内的角色】（用户 2026-09-26 / 2026-12-22）：
+    //   只要当前剧本里有这个角色（哪怕这局没发到他身上）就列出来；剧本外、又不在魔典上的角色
+    //   （如 181 暴乱、其它板子的专属角色）一律不列。判定统一收在 BOTC_RoleInScriptOrGrim()。
+    return !BOTC_RoleInScriptOrGrim(g_tokRole[t]);
 }
 
 bool BOTC_IsHiddenTok (int t) {
@@ -46957,12 +46941,13 @@ bool BOTC_IsHiddenTok (int t) {
     }
     // 【是隐士（174）179】（用户 2026-12-17）：和 BOTC_TokHidden 同一口径 ----
     //   隐士不在固定板子里，按板子过滤会把圆桌小格整枚藏掉。
+    //   【统一判定】（用户 2026-12-22）：改走 BOTC_RoleInScriptOrGrim()。
     if (t == 179) {
-        return !(BOTC_RoleInPlay(174) || BOTC_RoleOnBoard(174));
+        return !BOTC_RoleInScriptOrGrim(174);
     }
     // 【没有死亡（公主）228】（用户 2026-12-18）：和 BOTC_TokHidden 同一口径。
     if (t == 228) {
-        return !(BOTC_RoleInPlay(179) || BOTC_RoleOnBoard(179));
+        return !BOTC_RoleInScriptOrGrim(179);
     }
     // 【是恶魔（小怪宝）134】（用户 2026-10-13 改）：同上 ---- 板子里有小怪宝就一直列出来
     if (t == 134) {
@@ -55135,6 +55120,22 @@ bool BOTC_AmneCanPickRole (int r) {
     return true;
 }
 
+// 【「赋予 / 获得某角色能力」类选角入口】（用户 2026-12-22）：这些模式同样只允许当前剧本内的角色，
+//   剧本外角色（如不进板池的 181 暴乱）一律不列；原有的阵营 / 相克 / 不在场 / 在场约束全部保持不变，
+//   只是把「剧本外角色」这一项收紧。46 失忆者首夜走独立的全角色池（BOTC_GridBuildAmne），不在这里收口。
+bool BOTC_PickModeGrantsAbility (int mode) {
+    if (mode == 8 || mode == 9 || mode == 21 || mode == 32 || mode == 33 || mode == 34) {
+        return true;
+    }
+    if (mode == 35 || mode == 36 || mode == 39 || mode == 40 || mode == 47 || mode == 48) {
+        return true;
+    }
+    if (mode == 52 || mode == 57 || mode == 60 || mode == 61 || mode == 63) {
+        return true;
+    }
+    return false;
+}
+
 // 技能专用角色网格的限制：翻页后也必须继续生效。
 bool BOTC_PickModeRoleAllowed (int p, int r) {
     int mode;
@@ -55149,6 +55150,17 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
         return false;
     }
     mode = g_pickMode[p];
+    // 【身份标记面板只列当前剧本角色】（用户 2026-12-22）：模式 0 是给座位贴 / 改身份标记，
+    //   候选必须来自当前剧本 g_boardRole（自定义剧本 301..500 照既有规则放行）。
+    //   不进板池的验收入口（如 181 暴乱）或其它手工塞进目录的角色一律不能混进这一面；
+    //   剧本里选了但本局没发出去的角色仍算「当前剧本可用」，照旧可以标记。
+    if (mode == 0 && !BOTC_RoleInScript(r)) {
+        return false;
+    }
+    // 【赋予 / 获得能力类入口同样只认剧本内角色】（用户 2026-12-22）：统一走同一个剧本边界判定。
+    if (BOTC_PickModeGrantsAbility(mode) && !BOTC_RoleInScript(r)) {
+        return false;
+    }
     if (mode == 29 && g_specBluffOn) {
         return BOTC_BluffRoleValid(r + 1);
     }

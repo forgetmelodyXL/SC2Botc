@@ -276,6 +276,38 @@
 - 身份标记面板（`BOTC_PickOpen()`，即 `g_pickMode[p] == 0` 的那张网格）底部按钮文案是【关闭】，
   只负责关掉面板；其余技能选角模式（`BOTC_PickFilter()` 的 else 分支）仍是【取消】。
   改文案不得改动按钮位置、点击处理或其它按钮。
+- 【角色 / token 选择入口 · 只列当前剧本角色】（用户 2026-12-22，两轮补充）：身份标记（mode 0）、
+  token 面板、改身份、【赋予能力】（mode 34）、科学怪人（32）、疯子假能力（33）以及所有
+  「赋予 / 获得某角色能力」的共用选角网格，统一由同一个剧本边界判定收口：
+  `BOTC_RoleInScript(r)` = `BOTC_BoardHasRole(r)`（当前剧本 `g_boardRole`，自定义剧本 301..500
+  照既有规则放行）；token 面板额外允许「魔典上确实已经存在的角色」：
+  `BOTC_RoleInScriptOrGrim(r)` = 剧本内或 `BOTC_RoleInPlay(r)`，因为系统要给这类角色自动打 token。
+  剧本里没有的角色及其 token（例如 181 暴乱）在任何默认入口都不显示；剧本里选了但本局
+  没发出去的角色仍算「当前剧本可用」，照旧可以标记 / 打 token；原有阵营、相克清单、
+  不在场约束不变。181 的原因是面板外挂注入（`BOTC_GridAddRiotManual`，2026-12-22 已删），
+  现在要在自定义剧本（板号 7）里勾选 181 才会随 `g_boardRole` 出现。
+  46 失忆者首夜走独立全角色池（`BOTC_GridBuildAmne()`），不在这条收紧线上。
+
+### 角色 / token 选择入口审计表（2026-12-22）
+
+| 入口 | 取数 / 判定 | 默认范围 | 符合预期 | 本轮改动 |
+| --- | --- | --- | --- | --- |
+| 身份标记 / 改身份（`BOTC_PickOpen()`，mode 0） | `BOTC_GridBuildCat()` → `g_boardRole`；`BOTC_PickModeRoleAllowed()` | 当前剧本角色 | 是 | mode 0 加 `BOTC_RoleInScript()` 兜底 |
+| token 面板 / 魔典 token（`BOTC_TokOpen()`，256 槽 `g_tokName` / `g_tokRole`） | `BOTC_TokOrderBuild()` → `BOTC_TokMatch()` / `BOTC_TokVisibleFor()` → `BOTC_TokHidden()` | 当前剧本角色 + 魔典上已存在的角色（通用 token 不限） | 是 | 两条板子过滤统一为 `BOTC_RoleInScriptOrGrim()`；补「手工补 181 token 槽也会被挡」用例 |
+| 【赋予能力】（mode 34） | 同一选角网格 | 当前剧本角色（原先额外注入 181） | 是 | 删除 `BOTC_GridAddRiotManual` 及两处调用 |
+| 科学怪人（mode 32） | 同一网格 + `BOTC_BoffinRoleAllowed()` | 当前剧本角色 | 是 | 纳入 `BOTC_PickModeGrantsAbility()` 守卫 |
+| 疯子假能力（mode 33） | 同一网格 + `BOTC_LunFakeRoleAllowed()` | 当前剧本角色 | 是 | 同上 |
+| 哲学家 8 / 侍臣 9 / 炼金术士 21·36 / 变脸师 35·48 / 瘟疫医生 39·40 / 食人族 47 / 说书人技能 52 / 姑获鸟 57 / 酿酒师 60·61·63 | 同一选角网格 | 当前剧本角色 | 是 | 同上（目录本来已是板子角色，这里补兜底） |
+| 麻脸巫婆创造（mode 18） | 同一选角网格 | 当前剧本角色 | 是 | 无需改 |
+| 召唤师（mode 41） | `BOTC_SummonerGridCatalog()` | 当前剧本角色（`BOTC_BoardHasRole()`） | 是 | 无需改 |
+| 小精灵（mode 49） | `BOTC_GridBuildOnlyRole()` | 技能给出的单一角色 | 是 | 无需改 |
+| 声称面板（`BOTC_DeclareOpen()`） | 固定槽 + `g_boardRole` | 当前剧本角色（失忆者在场时按角色规则全开） | 是 | 无需改 |
+| 全员追忆猜角色 51 / 帽匠 54 | 同一选角网格（板 13） | 当前剧本角色 | 是 | 无需改 |
+| 首夜不在场身份 / 恶魔伪装 29·50 | 同一网格 + `BOTC_BluffRoleValid()` + `!BOTC_RoleInPlay()` | 当前剧本内、不在场 | 是 | 无需改 |
+| 失忆者首夜（mode 46） | `BOTC_GridBuildAmne()`（0..172 全角色） | 全角色（角色规则：任意不在场善良角色的能力） | 例外，保持 | 不动，见下 |
+| 说书人自己拿身份测试（`g_testSelfOn`） | 全角色 | 测试开关，非正式对局入口 | 例外，保持 | 不动 |
+| 伪造魔典（`g_tokFake`） | 全 token | 伪造视图，只给说书人看 | 例外，保持 | 不动 |
+| 配板 / 自定义角色池（`BOTC_RsLayout()`、`BOTC_CIconCatalogBuild()`） | 全角色 | 配板编辑器，不是对局内选角 | 例外，保持 | 不动 |
 - 【玩家管理：禁言 / 屏蔽 / 踢出玩家】（用户 2026-12-21）：底部那排 `g_blockBtnPick` / `g_kickBtnPick`
   对说书人与普通玩家分工不同 —— 说书人那一份的【屏蔽】改叫【禁言】（`BOTC_MuteOpen()`：
   身份标记面板里有目标才弹 1 / 2 / 3 / 4 / 5 分钟的原生下拉（`c_triggerControlTypePulldown`），

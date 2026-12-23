@@ -334,9 +334,9 @@ class RiotStructureTests(unittest.TestCase):
         self.assertIn("return true;", body[gate:])
 
     def test_manual_validation_entry_points(self) -> None:
-        grid = self.body("BOTC_GridAddRiotManual")
-        self.assertIn("g_pickMode[p] != 0 && g_pickMode[p] != 34", grid)
-        self.assertIn("g_gridCatRole[(t * 128) + g_gridCatN[t]] = 181", grid)
+        # 2026-12-22：所有选角入口（身份标记 / 赋予能力 / token）都只列当前剧本角色，
+        # 181 不再有任何手工注入面板的入口；剧本真的含 181 时由 g_boardRole 正常带出。
+        self.assertNotIn("BOTC_GridAddRiotManual", self.text)
         grant = self.body("BOTC_GrantApply")
         self.assertIn("g_grantRoleSel != 182", grant)
 
