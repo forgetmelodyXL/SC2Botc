@@ -267,30 +267,31 @@ int[151]    g_boardRoleN;     // 按板号索引：1..50 官方 / 51..100 半原
 int[38656]  g_boardRole;      // 每条板子 256 个角色槽（151 板 × 256，直接按板号索引；< 65536）
 // 角色提示面板的文案：g_tipLine 里是**已经切好行的**文案，每个身份/每段用 (At, N) 指出范围
 string[24576] g_tipLine;
-// 【数组 183 = 0..182】（用户 2026-12-23）：179 公主 / 180 亡魂 / 181 暴乱 / 182 骗人精 只接元数据与文字，
-//   没有目标 / 行动 / 夜序 / 自动 token；g_tipAbility / g_tipAbilityC / g_tipAbilityCDone 与详情页的
-//   g_tipRoleAt / g_tipRoleN / g_tipP1At..g_tipAdvN 必须同长，否则详情页按 179..182 取值会越界。
-text[183]    g_tipAbility;        // 每个角色的「能力」整段（角色能力表用；由 g_tipLine 的能力段拼成）
+// 【数组 184 = 0..183】（用户 2026-12-24）：179 公主 / 180 亡魂 / 181 暴乱 / 182 骗人精 / 183 小提琴手
+//   只接元数据与文字（183 另有独立的说书人比赛结算，不走普通目标 / 夜序 / token）；
+//   g_tipAbility / g_tipAbilityC / g_tipAbilityCDone 与详情页的
+//   g_tipRoleAt / g_tipRoleN / g_tipP1At..g_tipAdvN 必须同长，否则详情页按 179..183 取值会越界。
+text[184]    g_tipAbility;        // 每个角色的「能力」整段（角色能力表用；由 g_tipLine 的能力段拼成）
 // 【详情页分段】（用户 2026-11-07）：说书人看全部章节，普通玩家只看下面两段
 //   P1 = 【角色能力】+【角色简介】连在一起的连续段；P2 = 【规则细节】段（0 表示没有）。
-int[183]     g_tipP1At;
-int[183]     g_tipP1N;
-int[183]     g_tipP2At;
-int[183]     g_tipP2N;
+int[184]     g_tipP1At;
+int[184]     g_tipP1N;
+int[184]     g_tipP2At;
+int[184]     g_tipP2N;
 // 【第九节权限】（用户 2026-11-07）：百科第九节按标题分流。
 //   【对抗X】给善良阵营玩家看，【伪装成X】给邪恶阵营玩家看；说书人两节都看。
-int[183]     g_tipVsAt;
-int[183]     g_tipVsN;
-int[183]     g_tipBluffAt;
-int[183]     g_tipBluffN;
+int[184]     g_tipVsAt;
+int[184]     g_tipVsN;
+int[184]     g_tipBluffAt;
+int[184]     g_tipBluffN;
 // 【第十节】（用户 2026-11-12）：【对说书人的建议】只有说书人看得到（无神论者 83 专用）
-int[183]     g_tipAdvAt;
-int[183]     g_tipAdvN;
+int[184]     g_tipAdvAt;
+int[184]     g_tipAdvN;
 // 【说书人提示】（用户 2026-09-19）：只有玩家1（说书人）看得到的那些条目，铺在「游戏帮助」面板里
 text[24]    g_tipStLine;
 int         g_tipStN;
-int[183]     g_tipRoleAt;
-int[183]     g_tipRoleN;
+int[184]     g_tipRoleAt;
+int[184]     g_tipRoleN;
 int         g_tipGoodAt;
 int         g_tipGoodN;
 int         g_tipMinionAt;
@@ -387,7 +388,7 @@ bool[14]    g_abAmneView;         // 剧本角色表窗口当前显示的是失�
 int[14]     g_amnePage;           // 失忆角色表当前页：1 = 镇民 / 2 = 外来者 + 爪牙
 int[56]     g_amneCatPage;        // 失忆角色表分类内页码（下标 = p * 4 + 类别）
 // 【角色能力表 · 第 3 页「名词解释」】（用户 2026-09-20）
-string[183]  g_roleKey;        // 每个角色身上带哪些关键词（多个用 | 隔开）---- 决定名词页显示哪些词条
+string[184]  g_roleKey;        // 每个角色身上带哪些关键词（多个用 | 隔开）---- 决定名词页显示哪些词条
 text[8]     g_glossTitle;     // 词条标题（富文本：关键词带颜色）
 string[8]   g_glossK1;        // 显示条件：本板子里有角色带这个关键词就显示
 string[8]   g_glossK2;
@@ -987,8 +988,8 @@ string[160] g_jinxText2;      // 相克规则：正文第 2 行（离线切好�
 string[160] g_jinxText3;      // 相克规则：正文第 3 行
 // 【静态文本上色缓存】（用户 2026-12-02）：角色能力表 / 名词页 / 相克页的文字是固定的，
 //   BOTC_KeyColor 每次要跑 196 次全文替换；缓存后同一条只上色一次，快速翻页不再堆积开销。
-text[183]   g_tipAbilityC;     // 角色能力表：上色后的能力文本
-bool[183]   g_tipAbilityCDone;
+text[184]   g_tipAbilityC;     // 角色能力表：上色后的能力文本
+bool[184]   g_tipAbilityCDone;
 text[8]     g_glossTitleC;     // 名词页：标题 / 三行正文
 text[8]     g_glossBody1C;
 text[8]     g_glossBody2C;
@@ -2863,7 +2864,7 @@ int[1001]    g_roleInfoClass;
 //   下标 = 角色索引 * 31 + 类别索引；类别名见 g_abilCatName，顺序与 wiki 总览页一致。
 int          g_abilCatN;
 string[31]   g_abilCatName;
-bool[5673]   g_roleAbilCat;
+bool[5704]   g_roleAbilCat;     // 184 × 31：覆盖 0..183
 // 每个座位的「登记」覆盖：-1 = 跟真实一致。
 // 间谍/陌客这种「会被人看成别的阵营」的角色，由技能层或说书人改写这两项。
 int[14]     g_regTeam;
@@ -20034,7 +20035,7 @@ void BOTC_AbNewEntry (int p, int slot, int r, int x, int y, int w) {
     DialogControlSetSize(g_abNewAb[idx], PlayerGroupSingle(p), w, 96);
     libNtve_gf_SetDialogItemText(g_abNewName[idx], TextWithColor(StringToText(g_roleName[r]), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
     // 【自定义角色（301..500）单独走分支】（用户 2026-12-05 反馈「自定义角色在剧本角色表里不显示」）：
-    //   g_tipAbilityC / g_tipAbilityCDone / g_tipAbility 是按内置角色 0..182 设计的数组（[183] 大小），
+    //   g_tipAbilityC / g_tipAbilityCDone / g_tipAbility 是按内置角色 0..183 设计的数组（[184] 大小），
     //   角色表已扩到 1001，自定义角色 301..500 可以直接当下标；旧版表只到 175 时会越界，整个条目渲染错乱。
     //   自定义角色的能力文本存在 g_cRoleTip[r]（string），直接 StringToText 上色，跳过越界的缓存数组。
     if (BOTC_RoleIsCustom(r)) {
@@ -20119,7 +20120,7 @@ void BOTC_AbCatCtrlRender (int p, int t) {
 //==================================================================================================
 void BOTC_InitGloss () {
     int i;
-    for (i = 0; i < 183; i += 1) {
+    for (i = 0; i < 184; i += 1) {
         g_roleKey[i] = "";
     }
     // ---- 每个角色身上带的关键词（多个用 | 隔开）----
@@ -20211,6 +20212,8 @@ void BOTC_InitGloss () {
     g_roleKey[174] = "获得能力|中毒|醉酒|角色变化";
     // 【骗人精（182）】每局限一次 / 可能 / 失去能力
     g_roleKey[182] = "每局限一次|可能|失去能力";
+    // 【小提琴手（183）】每局限一次 / 特殊胜利
+    g_roleKey[183] = "每局限一次|特殊胜利";
 
 
     // ---- 词条（按官方 Wiki Glossary / Vortox 词条整理为中文）----
@@ -20401,6 +20404,9 @@ void BOTC_LegacyApply (int b) {
     if (b != 18) {
         g_legacyOn[182] = false;
     }
+    // 【小提琴手（183）】（用户 2026-12-24）：板 18 不默认开启，其它内置板默认关闭；
+    //   自定义剧本（7）可勾选，选中后同样默认关闭，由说书人在传奇面板里手动开启。
+    g_legacyOn[183] = false;
 }
 
 // 【私货商人·邪恶茶会 · 跳过原因】：开局公告和首夜建群共用同一套互斥判定。
@@ -32917,7 +32923,7 @@ void BOTC_InitRoleTexts () {
 //   只供后续功能按标签查询，不参与任何既有阵营 / 信息分类判定。
 //--------------------------------------------------------------------------------------------------
 void BOTC_AbilCatMark (int r, int c) {
-    if ((r < 0 || r > 182)) { return; }
+    if ((r < 0 || r > 183)) { return; }
     if (c < 0 || c >= 31) { return; }
     g_roleAbilCat[(r * 31) + c] = true;
 }
@@ -33285,6 +33291,11 @@ void BOTC_GrimInitData () {
     //   只接元数据、详情与 token 229「失去能力」，不自动发放假信息，不进夜序 / 板池 / 随机配板。
     g_roleName[182] = "骗人精";       g_roleTeam[182] = 4; g_roleAlign[182] = 0;
     g_roleTag[182] = 0; g_roleTargets[182] = 0; g_roleAct[182] = 0; g_legacyOn[182] = false;
+    // 【小提琴手（183）】传奇角色（钟楼百科「Fiddler」）：每局游戏限一次，恶魔可以秘密选择一名
+    //   对立阵营的玩家，所有玩家表决这两人中谁的阵营获胜，平局邪恶阵营获胜。
+    //   只接元数据 / 详情页 / 板子候选；结算走说书人工具里的专用比赛流程，不进夜序与普通能力面板。
+    g_roleName[183] = "小提琴手";     g_roleTeam[183] = 4; g_roleAlign[183] = 0;
+    g_roleTag[183] = 0; g_roleTargets[183] = 0; g_roleAct[183] = 0; g_legacyOn[183] = false;
     // ---- 【全员追忆】玩家视角占位身份（只发给玩家自己看，不进入随机角色池 / 自定义剧本）----
     g_roleName[143] = "失忆的镇民";    g_roleTeam[143] = 0; g_roleAlign[143] = 0;
     g_roleName[144] = "失忆的外来者";  g_roleTeam[144] = 1; g_roleAlign[144] = 0;
@@ -33487,6 +33498,8 @@ void BOTC_GrimInitData () {
     BOTC_AbilCatMark(41, 26); BOTC_AbilCatMark(43, 26); BOTC_AbilCatMark(55, 26); BOTC_AbilCatMark(56, 26); BOTC_AbilCatMark(57, 26);
     BOTC_AbilCatMark(68, 26); BOTC_AbilCatMark(77, 26); BOTC_AbilCatMark(78, 26); BOTC_AbilCatMark(79, 26); BOTC_AbilCatMark(81, 26);
     BOTC_AbilCatMark(82, 26); BOTC_AbilCatMark(85, 26); BOTC_AbilCatMark(109, 26); BOTC_AbilCatMark(128, 26); BOTC_AbilCatMark(182, 26);
+    // 【小提琴手（183）】特殊胜利失败条件（23）/ 限次能力（26）
+    BOTC_AbilCatMark(183, 23); BOTC_AbilCatMark(183, 26);
     //   27=影响（3）：悟道者/引路人/和尚
     BOTC_AbilCatMark(118, 27); BOTC_AbilCatMark(156, 27); BOTC_AbilCatMark(161, 27);
     //   28=阵营转变（12）：莽夫/舞蛇人/方古/灵言师/赏金猎人/政客/异教领袖/逆臣/卡扎力/食人魔/召唤师/狐媚娘
@@ -33552,6 +33565,8 @@ void BOTC_GrimInitData () {
     g_tipAbility[181] = StringToText("在第三个白天，所有爪牙会变成暴乱，当天被提名的玩家会立即死亡且必须再次提名一名存活的玩家。");
     // 【骗人精（182）】传奇角色：能力原文取钟楼百科，只接文字，不自动投放假信息或 token
     g_tipAbility[182] = StringToText("每局游戏限一次，一名善良玩家可能会得知“有问题”的信息。");
+    // 【小提琴手（183）】传奇角色：能力原文取钟楼百科；比赛流程由说书人工具单独实现
+    g_tipAbility[183] = StringToText("每局游戏限一次，恶魔可以秘密选择一名对立阵营的玩家，所有玩家要表决：这两名玩家中谁的阵营获胜。（平局邪恶阵营获胜）");
     g_tipAbility[165] = StringToText("在你的首个夜晚，你会得知离你最近的邪恶玩家位于你的哪一侧（顺时针/逆时针/相同）。如果与你邻近的玩家中有邪恶阵营，你会得知错误信息作为替代。");
     g_tipAbility[143] = StringToText("你只知道自己是镇民。真实角色只有说书人知道；你的实际角色能力仍由说书人正常主持。");
     g_tipAbility[144] = StringToText("你只知道自己是外来者。真实角色只有说书人知道；你的实际角色能力仍由说书人正常主持。");
@@ -34193,6 +34208,9 @@ g_boardRole[(12 * 256) + 22] = 111;
     g_boardLegacy[(17 * 8) + g_boardLegacyN[17]] = 175; g_boardLegacyN[17] += 1;
     g_boardLegacy[(19 * 8) + g_boardLegacyN[19]] = 175; g_boardLegacyN[19] += 1;
     g_boardLegacy[(21 * 8) + g_boardLegacyN[21]] = 175; g_boardLegacyN[21] += 1;
+    // 【小提琴手（183）】（用户 2026-12-24）：所有内置剧本（含板 18）都列候选，但一律默认关闭；
+    //   自定义剧本（7）可勾选，同样默认关闭，需要说书人在传奇面板里手动开启。
+    BOTC_BoardLegacyAddAll(183);
     g_jinxCount = 157;
     // 【相克归属】（2026-12-23）：默认 -1 = 普通 A × B；176 = 灯神名下的剧本级词条（灯神不参与配对）。
     for (i = 0; i < 160; i += 1) {
@@ -107973,6 +107991,32 @@ void BOTC_ApplyRoleTipsAll () {
     g_tipLine[21382] = "· 角色类型：传奇角色 · 角色能力类型：能力效果干扰、限次能力";
     g_tipRoleAt[182] = 21363; g_tipRoleN[182] = 20;
     g_tipP1At[182] = 21364; g_tipP1N[182] = 1; g_tipP2At[182] = 21366; g_tipP2N[182] = 5;
+    // 【小提琴手（183）】角色详情：取钟楼百科「角色能力 / 角色简介 / 范例 / 运作方式 / 提示标记 / 角色信息」原文；
+    //   本轮只接文字与元数据，比赛自动化在说书人工具里单独实现。
+    g_tipLine[21383] = "【角色能力】";
+    g_tipLine[21384] = "每局游戏限一次，恶魔可以秘密选择一名对立阵营的玩家，所有玩家要表决：这两名玩家中谁的阵营获胜。（平局邪恶阵营获胜）";
+    g_tipLine[21385] = "【角色简介】";
+    g_tipLine[21386] = "小提琴手可以在游戏因时间限制或陷入僵局必须结束时，用来决定赢家。";
+    g_tipLine[21387] = "· 有时可能没有足够时间来结束游戏。也许游戏会场马上就要打烊了，也许一些玩家必须提前离开但会因此让游戏无法进行下去，也许镇民拒绝进行处决或恶魔拒绝杀戮。";
+    g_tipLine[21388] = "· 说书人可以在任何时候添加并触发小提琴手的能力：所有玩家闭眼，恶魔秘密选择一名对立阵营的玩家；随后全体表决，胜者所属阵营获胜。";
+    g_tipLine[21389] = "· 类似于流放，这次表决不会受到角色能力的影响：死亡的玩家也可以正常表决，窃贼不能偷取投票权，巫毒师的能力也不会对此生效。";
+    g_tipLine[21390] = "· 玩家不能在小提琴手的能力被激活后再使用其他角色能力；如果小提琴比赛平局，邪恶阵营获胜。";
+    g_tipLine[21391] = "【范例】";
+    g_tipLine[21392] = "因为恶劣的天气，游戏必须在 30 分钟内结束，所以说书人将小提琴手加入了游戏。大约 25 分钟后，小提琴手的能力被触发，小提琴对决中善良玩家胜出，因此善良阵营获胜。";
+    g_tipLine[21393] = "游戏只剩下四名存活玩家，每一个白天都没有人被提名，每一个夜晚恶魔都选择攻击一名已死亡的玩家，游戏可以无止境地进行下去。说书人将小提琴手加入游戏，所以现在游戏可以结束了。";
+    g_tipLine[21394] = "【运作方式】";
+    g_tipLine[21395] = "在游戏必须结束时，宣布使用小提琴手的能力。让所有玩家闭眼，唤醒恶魔，让他指向任意一名对立阵营的玩家（如果恶魔是善良的则必须选择一名邪恶玩家）。";
+    g_tipLine[21396] = "唤醒所有玩家，宣布恶魔玩家和被选中的玩家现在要进行一场小提琴比赛（不要说出他们的角色）。一至两分钟后发起一场针对小提琴比赛的“投票”（非处决投票）。";
+    g_tipLine[21397] = "所有玩家都可以表决，拥有最高票数的玩家所属阵营获胜，随后游戏结束；当票数打平时，邪恶阵营获胜。";
+    g_tipLine[21398] = "【提示标记】";
+    g_tipLine[21399] = "无。";
+    g_tipLine[21400] = "【角色信息】";
+    g_tipLine[21401] = "· 英文名：Fiddler";
+    g_tipLine[21402] = "· 角色类型：传奇角色 · 角色能力类型：特殊胜利失败条件、限次能力";
+    g_tipRoleAt[183] = 21383; g_tipRoleN[183] = 20;
+    g_tipP1At[183] = 21384; g_tipP1N[183] = 1; g_tipP2At[183] = 21386; g_tipP2N[183] = 5;
+    g_tipVsAt[183] = 0; g_tipVsN[183] = 0; g_tipBluffAt[183] = 0; g_tipBluffN[183] = 0;
+    g_tipAdvAt[183] = 0; g_tipAdvN[183] = 0;
     g_tipVsAt[178] = 0; g_tipVsN[178] = 0; g_tipBluffAt[178] = 0; g_tipBluffN[178] = 0;
     g_tipAdvAt[178] = 0; g_tipAdvN[178] = 0;
     g_tipRoleAt[165] = 20962; g_tipRoleN[165] = 33; g_tipP1At[165] = 20965; g_tipP1N[165] = 2; g_tipP2At[165] = 0; g_tipP2N[165] = 0;

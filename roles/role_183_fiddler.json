@@ -1,0 +1,123 @@
+{
+  "schema_version": 2,
+  "index": 183,
+  "name": "小提琴手",
+  "name_en": "Fiddler",
+  "team": "legend",
+  "alignment": "good",
+  "script": [],
+  "collection": null,
+  "ability_categories": [
+    "特殊胜利失败条件",
+    "限次能力"
+  ],
+  "role_keywords": "每局限一次|特殊胜利",
+  "text": "每局游戏限一次，恶魔可以秘密选择一名对立阵营的玩家，所有玩家要表决：这两名玩家中谁的阵营获胜。（平局邪恶阵营获胜）",
+  "lore": "小提琴手在游戏因时间限制或僵局必须结束时，用来决定赢家。所有玩家闭眼，恶魔秘密选择一名对立阵营的玩家；随后公聊宣布两人进行小提琴比赛，全体玩家表决，得票最高者所属阵营获胜；平票时邪恶阵营获胜。",
+  "timing": "day",
+  "frequency": "once_per_game",
+  "action": "passive",
+  "target": {
+    "kind": "players",
+    "count": 1,
+    "living": false,
+    "allow_self": false,
+    "allow_repeat": false
+  },
+  "artwork": {
+    "source": "assets/source/role_183_fiddler.png（用户上传原图，200×200 RGBA，2026-12-24 入库）；身份图 botc_role183.dds 为 256×256、未压缩 BGRA32、128 字节标准头、单 mip、262,272 字节，等比缩放并保留透明背景；该角色无夜序，不需要夜序图；不新增 token，不使用 token 图。钟楼百科「小提琴手」页面原文取于 2026-12-24。",
+    "source_url": "https://clocktower-wiki.gstonegames.com/index.php?title=%E5%B0%8F%E6%8F%90%E7%90%B4%E6%89%8B",
+    "role_icon": "botc_role183.dds",
+    "night_icon": null,
+    "token_icons": []
+  },
+  "night_order": {
+    "section": "rules",
+    "anchor_role": null,
+    "relation": null,
+    "first": null,
+    "other": null
+  },
+  "tokens": [],
+  "jinxes": [],
+  "effects": [
+    {
+      "kind": "custom",
+      "id": "fiddler_secret_opponent_pick",
+      "notes": "每局游戏限一次，且只在白天公聊阶段发动。说书人在说书人工具面板点【小提琴手】后，先确定参赛恶魔：场上只有一名存活恶魔时自动选定，多名存活恶魔时由说书人点座位选定；随后只给这名恶魔推送秘密选人面板，只能选一名对立阵营（善良恶魔选邪恶、邪恶恶魔选善良）且仍在座的其他玩家，可含死者。选择过程不公聊、不给其他玩家任何提示，超时或取消不消耗本局次数。"
+    },
+    {
+      "kind": "custom",
+      "id": "fiddler_public_contest_announcement",
+      "notes": "恶魔选定对手后，公聊只宣布「恶魔玩家 X 与被选中的玩家 Y 进行小提琴比赛」，不宣布两人的角色、阵营或谁选谁；同时说明全体玩家（含死者）表决、平票邪恶阵营获胜。"
+    },
+    {
+      "kind": "custom",
+      "id": "fiddler_two_side_vote",
+      "notes": "表决分两个 10 秒窗口（先恶魔方、再对立方），所有在座玩家（含死者）都可以点两名参赛者的座位表态，随时改选，每人最终只计一票；不消耗死人票、不写普通提名投票表 g_vote、不受管家 / 报丧女妖等投票权重能力影响，是独立投票状态。讨论时长与何时开始比赛由说书人掌握。"
+    },
+    {
+      "kind": "win_condition",
+      "id": "fiddler_contest_result",
+      "notes": "两个窗口结束后按最终票数统计：票数高者所属阵营获胜；票数相同（含双方 0 票）时邪恶阵营获胜。结算走现有唯一胜负出口 BOTC_ShowWin，因此可被异端分子（101）与戏子（改）（169）对调，不设置 g_manualWin。票数与逐人明细只私聊说书人并写入投票日志，不公聊公布。成功结算后本局次数用尽；选人超时、取消或投票被中断不消耗次数。"
+    }
+  ],
+  "randomness": {
+    "declared": false,
+    "notes": "不使用随机数；参赛恶魔、对手、表决结果都由玩家与说书人决定。"
+  },
+  "tests": [
+    "角色 183「小提琴手」为传奇角色，g_roleTeam[183] = 4、g_roleAlign[183] = 0、g_roleAct[183] = 0，不进入普通角色池、随机配板或发牌。",
+    "板 18「毕业考试」列出 183 候选但默认关闭；其它内置板同样列出且默认关闭；自定义剧本 7 可在「传奇/奇遇」里勾选，默认关闭，由说书人在传奇面板手动开启。",
+    "能力文本按钟楼百科原文显示，关键词走既有 BOTC_KeyColor 上色；能力类别登记特殊胜利失败条件（23）与限次能力（26）。",
+    "g_noAllFirst[183] / g_noAllOther[183] 均为 0，没有夜序位次、没有自动唤醒；不新增 token，不使用 token 229 或通用失能标记。",
+    "只有白天公聊阶段（g_isNight 为假且 g_chatMode == 2）才能发动；夜间、私聊阶段、提名投票或全体指认进行中、游戏已结束、本局已用过时都被拒绝。",
+    "恶魔秘密选人面板只推给参赛恶魔本人，只能选对立阵营且仍在座的其他玩家；取消或超时不消耗次数，也不公聊。",
+    "两个 10 秒表决窗口覆盖全体在座玩家（含死者），不消耗死人票；最终每人只计一票，改选以最后一次为准。",
+    "计票后得票高者阵营获胜，平票邪恶胜；结算走 BOTC_ShowWin，可被异端分子 101 / 戏子（改）169 对调，不设 g_manualWin。",
+    "成功结算后每局限一次生效；第二局 / 换局统一清理全部内部状态，不残留标记。",
+    "正式开局后不能通过身份标记、赋予能力、麻脸巫婆、哲学家、召唤师把 183 变成座位身份。"
+  ],
+  "detail_page": true,
+  "implementation": {
+    "required_functions": [
+      "BOTC_FiddlerStart",
+      "BOTC_FiddlerDemonPick",
+      "BOTC_FiddlerFoePick",
+      "BOTC_FiddlerVoteStart",
+      "BOTC_FiddlerPick",
+      "BOTC_FiddlerVoteEnd",
+      "BOTC_FiddlerReset",
+      "BOTC_ShowWin",
+      "BOTC_RoleInScript",
+      "BOTC_PickModeRoleAllowed",
+      "BOTC_BoardLegacyHas",
+      "BOTC_LegacyRowToggle",
+      "BOTC_AbilCatMark"
+    ],
+    "required_symbols": [
+      "g_roleName[183]",
+      "g_roleTeam[183]",
+      "g_roleAlign[183]",
+      "g_roleTag[183]",
+      "g_roleTargets[183]",
+      "g_roleAct[183]",
+      "g_legacyOn[183]",
+      "g_tipAbility[183]",
+      "g_tipRoleAt[183]",
+      "g_tipRoleN[183]",
+      "g_tipP1At[183]",
+      "g_tipP1N[183]",
+      "g_tipP2At[183]",
+      "g_tipP2N[183]",
+      "g_roleKey[183]"
+    ],
+    "integration_notes": [
+      "传奇角色不进 g_boardRole：身份标记 / 赋予能力 / 巫婆 / 哲学家 / 召唤师等选择器统一由 BOTC_RoleInScript() 的剧本边界挡住，BOTC_PickModeRoleAllowed() 另加 team 4 且剧本外的兜底。",
+      "板子：BOTC_BoardLegacyAddAll(183) 让所有内置板（含 18）列候选，BOTC_LegacyApply() 对全部板号强制 g_legacyOn[183] = false；自定义剧本 7 勾选后同样由说书人手动开启。",
+      "「添加传奇角色（可中途添加）」白名单为 177 天使 + 183 小提琴手；182 骗人精仍拒绝中途加入。",
+      "比赛内部状态独立于 token 与 g_vote：不消耗死人票、不受投票权重能力影响、第二局统一清零。",
+      "本轮不新增夜序、唤醒或普通能力面板分支。"
+    ]
+  }
+}
