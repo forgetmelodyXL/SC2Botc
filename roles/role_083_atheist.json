@@ -6,7 +6,8 @@
   "team": "townsfolk",
   "alignment": "good",
   "script": [
-    "夜半狂欢"
+    "夜半狂欢",
+    "翻云覆雨"
   ],
   "collection": null,
   "ability_categories": [

@@ -108,15 +108,19 @@
 | 15 | 移花接木 |
 | 16 | 各怀鬼胎 |
 | 17 | 牵丝戏 |
+| 21 | 翻云覆雨 |
 | 101 | 西西里街 |
 
 板号规则 `1–50 / 51–100 / 101–150`：1–50 为官方剧本，51–100 为半原创角色 DLC，101–150 为完全原创角色 DLC（101 = 「西西里街」，角色清单待接入）；18 为历史遗留号已废弃，旧 18 与旧 200 由 `BOTC_BoardRemapLegacy()` 映射到 101；最大板号 150。三个区间连续，判合法一律用 `BOTC_BoardValid()`（区间内且不等于 18），分类用 `BOTC_BoardIsOfficial()` / `BOTC_BoardIsHalfDlc()` / `BOTC_BoardIsFullDlc()`。涉及板子数量、投票、分类和容量时，必须同时核对 `BOTC_BoardAtSlot()`、`BOTC_BoardName()`、实际初始化、`g_boardVote` 等固定数组和 UI；不要把编号上限当成可选数量或投票者数组长度。新增板号前先扩容 `g_boardRole[38656]` 等容量（单个数组必须 < 65536）。
+
+- 【翻云覆雨（21）】（2026-12-23）：21 号板为固定民间剧本，`g_boardRoleN[21] = 25`（镇民 13 / 外来者 5 / 爪牙 4 / 恶魔 3），槽位顺序按剧本映射表；`g_boardLegacy[21]` 带灯神（176，默认开启）与私货商人·疯子助手（175，默认关闭）。灯神只作传奇归属 / 图标基底，隐士 4 条可选规则以「灯神 · 隐士 × …」相克词条显示，`g_jinxA` / `g_jinxB` 不写 176；开局后「添加传奇角色」按钮隐藏（`BOTC_BsBtnRender`），灯神不能中途加入。封面 `botc_board_fanyun.dds` 为 256×256、32bpp BGRA、未压缩、单 mip。
+- 【无神论随机配板】（2026-12-23）：`g_athDeal` 为真时 `BOTC_DealEvilRoleCount()` 返回 0，`BOTC_Deal` 走纯善良分支（不抽恶魔 / 爪牙，`demonPick = -1`、`mc = 0`，`maxOc = n`），并跳过赏金猎人转邪恶；其余剧本的邪恶名额仍是「1 恶魔 + 基础爪牙数」，行为不变。
 
 **DLC 剧本只使用自己的角色集合**（2026-12-16）：`g_boardRole` / `g_boardRoleN` 的第 200 槽是该剧本的独立角色池（当前占位为 `0`），不是原版角色池的延伸。所有按「当前板子」取角色的路径（夜序视图 `BOTC_NightOrderRender`、`BOTC_KeyInPlay`、`BOTC_FakeRandomMarks`、`BOTC_GridPlan` / `BOTC_GridBuildCat`、`BOTC_RsRandomSyncOutsiders`、`BOTC_ManInfoDreamer`、`BOTC_TestHag`、`BOTC_HasCustomRoleOnBoard` / `BOTC_BoardHasCustomRole`、`BOTC_BoardHasRole`、`BOTC_BluffRoll`）都必须按 `BOTC_BoardValid()` 判断，只有 `g_board < 1`（还没选板）才回退到 1 号板；不得为了让 DLC 板取到角色而把原版角色池写进 DLC 槽位。角色清单接入前，选板点击由 `BOTC_ClickDo` 按 `BOTC_BoardIsDlc()` 拦截并公聊提示，`BOTC_BoardSelect` / `BOTC_BoardStart` / `BOTC_BoardStartGo` / `BOTC_BoardPick` 与 `-board` 命令同样不放行 DLC。
 
 ### 2.2 选板 UI 与人数
 
-- 选板页有四个一级分类，从左到右依次为官方剧本、民间剧本、华灯初上、DLC 剧本。官方剧本含 1“暗流涌动”、2“黯月初升”、3“梦殒春宵”；民间剧本含 4“瓦釜雷鸣”、5“夜半狂欢”、6“罂粟花开”、8“横行霸道”、9“何方教众”、11“心理博弈 XI”、12“信口雌黄”、13“全员追忆”，自定义剧本入口位于该分类第一格，由说书人点击；华灯初上含 10“风雅集”、14“成双成对”、15“移花接木”、16“各怀鬼胎”、17“牵丝戏”；DLC 剧本页（`g_boardPage == 4`）当前只有 200“西西里街”，100..199 预留给半原创角色 DLC。
+- 选板页有四个一级分类，从左到右依次为官方剧本、民间剧本、华灯初上、DLC 剧本。官方剧本含 1“暗流涌动”、2“黯月初升”、3“梦殒春宵”；民间剧本含 4“瓦釜雷鸣”、5“夜半狂欢”、6“罂粟花开”、8“横行霸道”、9“何方教众”、11“心理博弈 XI”、12“信口雌黄”、13“全员追忆”、21“翻云覆雨”，自定义剧本入口位于该分类第一格，由说书人点击；华灯初上含 10“风雅集”、14“成双成对”、15“移花接木”、16“各怀鬼胎”、17“牵丝戏”；DLC 剧本页（`g_boardPage == 4`）当前只有 200“西西里街”，100..199 预留给半原创角色 DLC。
 - 各分类均使用最多 12 格（6 列 × 2 行）的单页布局，具体格子以 `BOTC_BoardAtSlot()` 的当前映射为准。
 - 只有说书人能切换分类，进入倒计时后禁止切换。
 - 选板页不再提供手动人数修正；参与人数按实际在场玩家自动统计并显示为只读文字。

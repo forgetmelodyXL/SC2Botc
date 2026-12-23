@@ -2,6 +2,19 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-23
+
+### 新功能
+- 【翻云覆雨 · 固定板 21】民间剧本页第 9 格新增 21 号板「翻云覆雨」（清清Jungle）：`g_boardRoleN[21] = 25`，镇民 13 / 外来者 5 / 爪牙 4 / 恶魔 3，槽位顺序按剧本映射表（占卜师、侍女、舞蛇人、筑梦师、女裁缝、哲学家、教授、旅店老板、赌徒、驱魔人、魔术师、食人族、无神论者、隐士、陌客、酒鬼、疯子、修补匠、红唇女郎、女巫、精神病患者、麻脸巫婆、亡骨魔、沙巴洛斯、方古）。`g_boardLegacy[21]` 带灯神（176，默认开启）与私货商人·疯子助手（175，默认关闭）。封面 `botc_board_fanyun.dds` 按仓库口径做成 256×256、32bpp BGRA、未压缩、单 mip，源图 `assets/source/board_21_fanyun_fuyu.png` 与产物均走 Git LFS。
+- 【灯神（176）× 隐士 · 4 条相克词条】隐士 4 条可选规则原文转成 4 条相克词条（索引 153–156，`g_jinxCount = 157`），标题显示为「灯神 · 隐士 × 酒鬼 / 疯子 / 通用规则」；新增 `g_jinxOwner` 归属字段（176 = 灯神名下），灯神只作归属 / 图标基底，不写进 `g_jinxA` / `g_jinxB` 当配对角色。相克列表按 `BOTC_JinxShown()` 过滤：普通词条仍要求 A / B 在场或上板，归属词条要求灯神已启用 + 隐士在场。开局后「添加传奇角色」入口隐藏（`BOTC_BsBtnRender`），灯神不能中途加入。
+- 【无神论局 · 随机配板纯善良】`g_athDeal` 为真时 `BOTC_DealEvilRoleCount()` 返回 0，`BOTC_Deal` 不再抽恶魔与爪牙（`demonPick = -1`、`mc = 0`、`maxOc = n`），全部座位发善良角色，并跳过赏金猎人配板转邪恶；其余剧本仍是「1 恶魔 + 基础爪牙数」，行为不变。新增 `tools/tests/test_fanyun_fuyu_board.py`（22 条：板号 / 板名 / 角色集合与分类 / 槽位 / 封面规格 / 灯神默认开启与开局后边界 / 4 条词条归属与显示 / 无神论多次采样 0 邪恶 / 其余剧本名额不变 / 方古 × 红唇回归）。
+
+### Bug 修复
+- 【方古 × 红唇女郎 · 传刀导致的方古死亡不继承】核对结论：已成立，无需改脚本。`BOTC_FangGuResolve()` 先把外来者改成新方古（写 68），再给老方古记 `BOTC_MarkDeathByTok(p, 64)`；`BOTC_DemonGoneCheck()` 在「场上还有活着的恶魔」时直接返回，新方古活着，红唇路径不会进入。`tools/tests/test_fanyun_fuyu_board.py::FangGuScarletRegressionTests` 新增 3 条顺序 / 守卫断言锁定，不改逻辑。
+
+### 工具与构建
+- 【单测口径同步】`test_hermit_stays_out_of_fixed_board_pools` 改为只允许 21 号板登记隐士（174）；`test_recent_custom_role_jinxes_are_listed` 的相克表容量从 `156` 同步到 `160`、条数从 `153` 同步到 `157`。同步 `docs/agents/game-flow.md`、`docs/agents/role-index.md`、`AGENTS.md` 统计行与 24 个角色规格的 `script` 登记。本轮未 build、未实机，未合 main。
+
 ## 2026-12-22
 
 ### 新功能

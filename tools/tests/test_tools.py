@@ -1859,8 +1859,8 @@ class MergeRegressionTests(unittest.TestCase):
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
-        self.assertIn("string[156] g_jinxText;", source)
-        self.assertIn("g_jinxCount = 153;", source)
+        self.assertIn("string[160] g_jinxText;", source)
+        self.assertIn("g_jinxCount = 157;", source)
         pairs = {
             (int(a), int(b))
             for a, b in re.findall(
