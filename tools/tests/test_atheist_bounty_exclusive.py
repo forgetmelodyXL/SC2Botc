@@ -5,7 +5,7 @@
     保证两名角色不会同时出现：本局掷到无神论者（83）时不再发放赏金猎人（90）。
   · 不在任何剧本上加「同时包含两者就拦截」的硬限制；说书人手动配板 / 改身份 /
     挂邪恶 token 后开始游戏照旧允许，BOTC_StartCompCheck 与 Rs 配板都不新增拦截。
-  · 说书人私聊提示要说清冲突的是哪两个角色。
+  · 不给说书人发冲突私聊：BOTC_Deal 只保留跳过逻辑，不写提示文案。
 
 行为用例直接执行 scripts/BOTC.galaxy 的真实函数体（galaxy_lite），
 调用点与「没有硬拦截」用原文断言锁定，避免另抄一份算法。
@@ -184,7 +184,7 @@ class PickBoardLastResortTests(unittest.TestCase):
 
 
 class WiringAndNoHardBlockTests(unittest.TestCase):
-    """调用点、提示文案与「不新增硬拦截」的边界。"""
+    """调用点与「不新增硬拦截、不发冲突私聊」的边界。"""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -196,17 +196,11 @@ class WiringAndNoHardBlockTests(unittest.TestCase):
         self.assertEqual(kind.count("if (g_athDeal && r == 90) {"), 3)      # 主抽取 + 两个兜底
         self.assertEqual(last.count("if (g_athDeal && t == 0 && r == 90) {"), 1)
 
-    def test_notice_names_both_roles_and_runs_after_deal_clear(self) -> None:
+    def test_deal_writes_no_conflict_notice(self) -> None:
+        # 随机配板只跳过赏金猎人，不给说书人发任何冲突提示
         body = function_body(self.text, "BOTC_Deal", clean=False)
-        notice = 'BOTC_PmStore(g_teller, "【配板】本局掷到无神论者（83），随机配板不再发放赏金猎人（90）'
-        self.assertEqual(body.count(notice), 1)
-        # 必须排在 BOTC_PmDealClear 之后，否则提示会被本次发牌的开头清掉
-        self.assertLess(body.find("BOTC_PmDealClear(g_teller);"), body.find(notice))
-        self.assertLess(body.find(notice), body.find("BOTC_BountySetupEvil();"))
-
-    def test_notice_is_gated_by_atheist_and_board_role(self) -> None:
-        body = function_body(self.text, "BOTC_Deal")
-        self.assertIn("if (g_athDeal && BOTC_BoardHasRole(90)) {", body)
+        self.assertNotIn("随机配板不再发放赏金猎人", body)
+        self.assertNotIn("if (g_athDeal && BOTC_BoardHasRole(90)) {", body)
 
     def test_start_check_has_no_new_mutual_exclusion(self) -> None:
         # 开局配板检测不因「无神论者 + 赏金猎人」新增拦截（手动配置照旧走原有规则）
