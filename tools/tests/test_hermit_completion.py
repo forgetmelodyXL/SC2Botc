@@ -44,8 +44,10 @@ class HermitDetailPageTests(unittest.TestCase):
         ]
         self.assertEqual(missing, [])
 
-    def test_detail_range_does_not_overlap_next_segment(self) -> None:
-        self.assertNotIn("g_tipLine[21363] =", self.script)
+    def test_detail_range_next_segment_starts_after(self) -> None:
+        # 隐士详情占 21335..21362；紧接的 21363 起是骗人精（182）的独立段，不能重叠。
+        self.assertIn('g_tipLine[21363] = "【角色能力】"', self.script)
+        self.assertIn("g_tipRoleAt[182] = 21363; g_tipRoleN[182] = 20;", self.script)
 
     def test_ability_section_headline(self) -> None:
         self.assertIn('g_tipLine[21336] = "你拥有所有外来者能力。[-0~1外来者]"', self.script)
@@ -96,7 +98,7 @@ class HermitKeywordAndCategoryTests(unittest.TestCase):
     def test_ability_category_capacity(self) -> None:
         match = re.search(r"bool\[(\d+)\]\s+g_roleAbilCat;", self.script)
         self.assertIsNotNone(match)
-        self.assertEqual(int(match.group(1)), 175 * 31)
+        self.assertEqual(int(match.group(1)), 183 * 31)
 
     def test_ability_category_marks(self) -> None:
         for category in (10, 19, 20):

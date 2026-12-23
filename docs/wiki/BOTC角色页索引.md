@@ -2,7 +2,7 @@
 
 口径：中文名、英文名、阵营与所属剧本/合集沿用 wiki「角色信息」栏原文；「角色能力类别」取 wiki「角色能力类型」；「脚本索引」「规格」两列是本仓库的实际状态（2026-12-17 核对）。
 
-本批 234 个 wiki 角色。其中 176 个已有脚本编号，58 个尚未接入。
+本批 234 个 wiki 角色。其中 177 个已有脚本编号，57 个尚未接入。
 
 ## 列说明
 
@@ -15,10 +15,10 @@
 
 ## 状态汇总
 
-- 脚本已定义索引：`182` 个（`0..181`，含 143–146 占位与 173/175 规则型奇遇）。
-- 已有角色规格：`178` 个。
-- wiki 已登记且已接入：`176` 个。
-- wiki 已登记但未接入：`58` 个；其中 Q宝（Qutler）与已接入的「管家」（Butler，13）能力相同，属重复条目，明确不制作、不纳入后续角色实现计划。
+- 脚本已定义索引：`183` 个（`0..182`，含 143–146 占位与 173/175 规则型奇遇与 182 骗人精）。
+- 已有角色规格：`179` 个。
+- wiki 已登记且已接入：`177` 个。
+- wiki 已登记但未接入：`57` 个；其中 Q宝（Qutler）与已接入的「管家」（Butler，13）能力相同，属重复条目，明确不制作、不纳入后续角色实现计划。
 
 ## 镇民（96）
 
@@ -263,7 +263,7 @@
 | 革命者 | Revolutionary | 传奇角色 | — | 178 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%9D%A9%E5%91%BD%E8%80%85 |
 | 地狱藏书员 | Hell's Librarian | 传奇角色 | — | — | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%9C%B0%E7%8B%B1%E8%97%8F%E4%B9%A6%E5%91%98 |
 | 小提琴手 | Fiddler | 传奇角色 | — | — | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%B0%8F%E6%8F%90%E7%90%B4%E6%89%8B |
-| 骗人精 | Fibbin | 传奇角色 | — | — | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%AA%97%E4%BA%BA%E7%B2%BE |
+| 骗人精 | Fibbin | 传奇角色 | 能力效果干扰、限次能力 | 182 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%AA%97%E4%BA%BA%E7%B2%BE |
 | 公爵夫人 | Duchess | 传奇角色 | — | — | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%85%AC%E7%88%B5%E5%A4%AB%E4%BA%BA |
 | 哨兵 | Sentinel | 传奇角色 | — | 88 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%93%A8%E5%85%B5 |
 | 圣洁之魂 | Spirit Of Ivory | 传奇角色 | — | 89 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%9C%A3%E6%B4%81%E4%B9%8B%E9%AD%82 |

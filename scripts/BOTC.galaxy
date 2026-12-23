@@ -267,30 +267,30 @@ int[151]    g_boardRoleN;     // 按板号索引：1..50 官方 / 51..100 半原
 int[38656]  g_boardRole;      // 每条板子 256 个角色槽（151 板 × 256，直接按板号索引；< 65536）
 // 角色提示面板的文案：g_tipLine 里是**已经切好行的**文案，每个身份/每段用 (At, N) 指出范围
 string[24576] g_tipLine;
-// 【数组 182 = 0..181】（用户 2026-12-17）：179 公主 / 180 亡魂 / 181 暴乱 只接元数据与文字，
-//   没有目标 / 行动 / 夜序 / token；g_tipAbility / g_tipAbilityC / g_tipAbilityCDone 与详情页的
-//   g_tipRoleAt / g_tipRoleN / g_tipP1At..g_tipAdvN 必须同长，否则详情页按 179..181 取值会越界。
-text[182]    g_tipAbility;        // 每个角色的「能力」整段（角色能力表用；由 g_tipLine 的能力段拼成）
+// 【数组 183 = 0..182】（用户 2026-12-23）：179 公主 / 180 亡魂 / 181 暴乱 / 182 骗人精 只接元数据与文字，
+//   没有目标 / 行动 / 夜序 / 自动 token；g_tipAbility / g_tipAbilityC / g_tipAbilityCDone 与详情页的
+//   g_tipRoleAt / g_tipRoleN / g_tipP1At..g_tipAdvN 必须同长，否则详情页按 179..182 取值会越界。
+text[183]    g_tipAbility;        // 每个角色的「能力」整段（角色能力表用；由 g_tipLine 的能力段拼成）
 // 【详情页分段】（用户 2026-11-07）：说书人看全部章节，普通玩家只看下面两段
 //   P1 = 【角色能力】+【角色简介】连在一起的连续段；P2 = 【规则细节】段（0 表示没有）。
-int[182]     g_tipP1At;
-int[182]     g_tipP1N;
-int[182]     g_tipP2At;
-int[182]     g_tipP2N;
+int[183]     g_tipP1At;
+int[183]     g_tipP1N;
+int[183]     g_tipP2At;
+int[183]     g_tipP2N;
 // 【第九节权限】（用户 2026-11-07）：百科第九节按标题分流。
 //   【对抗X】给善良阵营玩家看，【伪装成X】给邪恶阵营玩家看；说书人两节都看。
-int[182]     g_tipVsAt;
-int[182]     g_tipVsN;
-int[182]     g_tipBluffAt;
-int[182]     g_tipBluffN;
+int[183]     g_tipVsAt;
+int[183]     g_tipVsN;
+int[183]     g_tipBluffAt;
+int[183]     g_tipBluffN;
 // 【第十节】（用户 2026-11-12）：【对说书人的建议】只有说书人看得到（无神论者 83 专用）
-int[182]     g_tipAdvAt;
-int[182]     g_tipAdvN;
+int[183]     g_tipAdvAt;
+int[183]     g_tipAdvN;
 // 【说书人提示】（用户 2026-09-19）：只有玩家1（说书人）看得到的那些条目，铺在「游戏帮助」面板里
 text[24]    g_tipStLine;
 int         g_tipStN;
-int[182]     g_tipRoleAt;
-int[182]     g_tipRoleN;
+int[183]     g_tipRoleAt;
+int[183]     g_tipRoleN;
 int         g_tipGoodAt;
 int         g_tipGoodN;
 int         g_tipMinionAt;
@@ -387,7 +387,7 @@ bool[14]    g_abAmneView;         // 剧本角色表窗口当前显示的是失�
 int[14]     g_amnePage;           // 失忆角色表当前页：1 = 镇民 / 2 = 外来者 + 爪牙
 int[56]     g_amneCatPage;        // 失忆角色表分类内页码（下标 = p * 4 + 类别）
 // 【角色能力表 · 第 3 页「名词解释」】（用户 2026-09-20）
-string[176]  g_roleKey;        // 每个角色身上带哪些关键词（多个用 | 隔开）---- 决定名词页显示哪些词条
+string[183]  g_roleKey;        // 每个角色身上带哪些关键词（多个用 | 隔开）---- 决定名词页显示哪些词条
 text[8]     g_glossTitle;     // 词条标题（富文本：关键词带颜色）
 string[8]   g_glossK1;        // 显示条件：本板子里有角色带这个关键词就显示
 string[8]   g_glossK2;
@@ -986,8 +986,8 @@ string[156] g_jinxText2;      // 相克规则：正文第 2 行（离线切好�
 string[156] g_jinxText3;      // 相克规则：正文第 3 行
 // 【静态文本上色缓存】（用户 2026-12-02）：角色能力表 / 名词页 / 相克页的文字是固定的，
 //   BOTC_KeyColor 每次要跑 196 次全文替换；缓存后同一条只上色一次，快速翻页不再堆积开销。
-text[182]   g_tipAbilityC;     // 角色能力表：上色后的能力文本
-bool[182]   g_tipAbilityCDone;
+text[183]   g_tipAbilityC;     // 角色能力表：上色后的能力文本
+bool[183]   g_tipAbilityCDone;
 text[8]     g_glossTitleC;     // 名词页：标题 / 三行正文
 text[8]     g_glossBody1C;
 text[8]     g_glossBody2C;
@@ -2855,7 +2855,7 @@ int[1001]    g_roleInfoClass;
 //   下标 = 角色索引 * 31 + 类别索引；类别名见 g_abilCatName，顺序与 wiki 总览页一致。
 int          g_abilCatN;
 string[31]   g_abilCatName;
-bool[5425]   g_roleAbilCat;
+bool[5673]   g_roleAbilCat;
 // 每个座位的「登记」覆盖：-1 = 跟真实一致。
 // 间谍/陌客这种「会被人看成别的阵营」的角色，由技能层或说书人改写这两项。
 int[14]     g_regTeam;
@@ -19975,7 +19975,7 @@ void BOTC_AbNewEntry (int p, int slot, int r, int x, int y, int w) {
     DialogControlSetSize(g_abNewAb[idx], PlayerGroupSingle(p), w, 96);
     libNtve_gf_SetDialogItemText(g_abNewName[idx], TextWithColor(StringToText(g_roleName[r]), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
     // 【自定义角色（301..500）单独走分支】（用户 2026-12-05 反馈「自定义角色在剧本角色表里不显示」）：
-    //   g_tipAbilityC / g_tipAbilityCDone / g_tipAbility 都是按内置角色 0..174 设计的数组（[175] 大小），
+    //   g_tipAbilityC / g_tipAbilityCDone / g_tipAbility 是按内置角色 0..182 设计的数组（[183] 大小），
     //   角色表已扩到 1001，自定义角色 301..500 可以直接当下标；旧版表只到 175 时会越界，整个条目渲染错乱。
     //   自定义角色的能力文本存在 g_cRoleTip[r]（string），直接 StringToText 上色，跳过越界的缓存数组。
     if (BOTC_RoleIsCustom(r)) {
@@ -20060,7 +20060,7 @@ void BOTC_AbCatCtrlRender (int p, int t) {
 //==================================================================================================
 void BOTC_InitGloss () {
     int i;
-    for (i = 0; i < 173; i += 1) {
+    for (i = 0; i < 183; i += 1) {
         g_roleKey[i] = "";
     }
     // ---- 每个角色身上带的关键词（多个用 | 隔开）----
@@ -20150,6 +20150,8 @@ void BOTC_InitGloss () {
     g_roleKey[172] = "每个夜晚|能力效果干扰|持续检测";
     // 【隐士（174）】拥有全部外来者能力、可带认知偏差，并在配板时调整外来者数量
     g_roleKey[174] = "获得能力|中毒|醉酒|角色变化";
+    // 【骗人精（182）】每局限一次 / 可能 / 失去能力
+    g_roleKey[182] = "每局限一次|可能|失去能力";
 
 
     // ---- 词条（按官方 Wiki Glossary / Vortox 词条整理为中文）----
@@ -20334,6 +20336,7 @@ void BOTC_LegacyApply (int b) {
         g_legacyOn[175] = false;        // 【私货商人·疯子助手】内置剧本默认关闭
         g_legacyOn[177] = false;        // 【天使（177）】内置剧本默认关闭（用户 2026-12-07）
         g_legacyOn[178] = false;        // 【革命者（178）】内置剧本默认关闭
+        g_legacyOn[182] = false;        // 【骗人精（182）】内置剧本默认关闭
     }
 }
 
@@ -20694,6 +20697,11 @@ void BOTC_LegacyRowToggle (int i) {
     }
     if (r == 178) {
         BOTC_RevMidToggle();
+        return;
+    }
+    // 【骗人精（182）】传奇角色：正式开局后不能中途加入（与革命者同一口径）。
+    if (r == 182 && g_started) {
+        BOTC_Notice(g_teller, "【骗人精】是传奇角色，正式开局后不能中途加入。");
         return;
     }
     wasOn = g_legacyOn[r];
@@ -32757,7 +32765,7 @@ void BOTC_InitRoleTexts () {
 //   只供后续功能按标签查询，不参与任何既有阵营 / 信息分类判定。
 //--------------------------------------------------------------------------------------------------
 void BOTC_AbilCatMark (int r, int c) {
-    if ((r < 0 || r > 174)) { return; }
+    if ((r < 0 || r > 182)) { return; }
     if (c < 0 || c >= 31) { return; }
     g_roleAbilCat[(r * 31) + c] = true;
 }
@@ -32794,6 +32802,7 @@ void BOTC_TokOrderBuild () {
 void BOTC_GrimInitData () {
     int i;
     int j;
+    int b;
 
     // 圆桌坐标表：对话框 1170 x 1040，圆心 (572,520)，半径 422/403，
     // 第 0 席在正下方，之后逆时针均分----n 个玩家就正好围成一个圈，不留空位。
@@ -33121,6 +33130,10 @@ void BOTC_GrimInitData () {
     g_roleName[180] = "亡魂";         g_roleTeam[180] = 2; g_roleAlign[180] = 1;
     // 【暴乱（181）】官方实验性角色·恶魔：同样只接元数据与文字，不接功能。
     g_roleName[181] = "暴乱";         g_roleTeam[181] = 3; g_roleAlign[181] = 1;
+    // 【骗人精（182）】传奇角色（钟楼百科「Fibbin」）：每局限一次，一名善良玩家可能得知「有问题」的信息；
+    //   只接元数据、详情与 token 229「失去能力」，不自动发放假信息，不进夜序 / 板池 / 随机配板。
+    g_roleName[182] = "骗人精";       g_roleTeam[182] = 4; g_roleAlign[182] = 0;
+    g_roleTag[182] = 0; g_roleTargets[182] = 0; g_roleAct[182] = 0; g_legacyOn[182] = false;
     // ---- 【全员追忆】玩家视角占位身份（只发给玩家自己看，不进入随机角色池 / 自定义剧本）----
     g_roleName[143] = "失忆的镇民";    g_roleTeam[143] = 0; g_roleAlign[143] = 0;
     g_roleName[144] = "失忆的外来者";  g_roleTeam[144] = 1; g_roleAlign[144] = 0;
@@ -33283,9 +33296,9 @@ void BOTC_GrimInitData () {
     BOTC_AbilCatMark(12, 17); BOTC_AbilCatMark(23, 17); BOTC_AbilCatMark(26, 17); BOTC_AbilCatMark(32, 17); BOTC_AbilCatMark(33, 17);
     BOTC_AbilCatMark(34, 17); BOTC_AbilCatMark(40, 17); BOTC_AbilCatMark(43, 17); BOTC_AbilCatMark(67, 17); BOTC_AbilCatMark(84, 17);
     BOTC_AbilCatMark(100, 17); BOTC_AbilCatMark(107, 17); BOTC_AbilCatMark(113, 17); BOTC_AbilCatMark(141, 17); BOTC_AbilCatMark(155, 17);
-    //   18=能力效果干扰（7）：驱魔人/刺客/涡流/罂粟种植者/传教士/熊孩子/和尚
+    //   18=能力效果干扰（8）：驱魔人/刺客/涡流/罂粟种植者/传教士/熊孩子/和尚/骗人精
     BOTC_AbilCatMark(25, 18); BOTC_AbilCatMark(41, 18); BOTC_AbilCatMark(71, 18); BOTC_AbilCatMark(86, 18); BOTC_AbilCatMark(103, 18);
-    BOTC_AbilCatMark(151, 18); BOTC_AbilCatMark(161, 18);
+    BOTC_AbilCatMark(151, 18); BOTC_AbilCatMark(161, 18); BOTC_AbilCatMark(182, 18);
     //   19=认知覆盖（6）：酒鬼/疯子/提线木偶/悟道者/魔术师/食人魔
     BOTC_AbilCatMark(14, 19); BOTC_AbilCatMark(38, 19); BOTC_AbilCatMark(93, 19); BOTC_AbilCatMark(118, 19); BOTC_AbilCatMark(136, 19);
     BOTC_AbilCatMark(148, 19);
@@ -33318,11 +33331,11 @@ void BOTC_GrimInitData () {
     //   25=投票（7）：管家/卖花女孩/军团/狂热者/报丧女妖/街头风琴手/维齐尔
     BOTC_AbilCatMark(13, 25); BOTC_AbilCatMark(51, 25); BOTC_AbilCatMark(94, 25); BOTC_AbilCatMark(110, 25); BOTC_AbilCatMark(131, 25);
     BOTC_AbilCatMark(140, 25); BOTC_AbilCatMark(141, 25);
-    //   26=限次能力（19）：贞洁者/猎手/侍臣/教授/弄臣/刺客/僵怖/女裁缝/哲学家/艺术家/方古/巡山人/工程师/渔夫/魔像/落难少女/灵言师/解谜大师/守夜人
+    //   26=限次能力（20）：贞洁者/猎手/侍臣/教授/弄臣/刺客/僵怖/女裁缝/哲学家/艺术家/方古/巡山人/工程师/渔夫/魔像/落难少女/灵言师/解谜大师/守夜人/骗人精
     BOTC_AbilCatMark(9, 26);  BOTC_AbilCatMark(10, 26); BOTC_AbilCatMark(29, 26); BOTC_AbilCatMark(30, 26); BOTC_AbilCatMark(34, 26);
     BOTC_AbilCatMark(41, 26); BOTC_AbilCatMark(43, 26); BOTC_AbilCatMark(55, 26); BOTC_AbilCatMark(56, 26); BOTC_AbilCatMark(57, 26);
     BOTC_AbilCatMark(68, 26); BOTC_AbilCatMark(77, 26); BOTC_AbilCatMark(78, 26); BOTC_AbilCatMark(79, 26); BOTC_AbilCatMark(81, 26);
-    BOTC_AbilCatMark(82, 26); BOTC_AbilCatMark(85, 26); BOTC_AbilCatMark(109, 26); BOTC_AbilCatMark(128, 26);
+    BOTC_AbilCatMark(82, 26); BOTC_AbilCatMark(85, 26); BOTC_AbilCatMark(109, 26); BOTC_AbilCatMark(128, 26); BOTC_AbilCatMark(182, 26);
     //   27=影响（3）：悟道者/引路人/和尚
     BOTC_AbilCatMark(118, 27); BOTC_AbilCatMark(156, 27); BOTC_AbilCatMark(161, 27);
     //   28=阵营转变（12）：莽夫/舞蛇人/方古/灵言师/赏金猎人/政客/异教领袖/逆臣/卡扎力/食人魔/召唤师/狐媚娘
@@ -33386,6 +33399,8 @@ void BOTC_GrimInitData () {
     g_tipAbility[179] = StringToText("在你的首个白天，如果你提名并处决了一名玩家，当晚恶魔不会造成死亡。");
     g_tipAbility[180] = StringToText("你可以在夜晚睁眼。当其他邪恶玩家被唤醒时，你也会被唤醒。");
     g_tipAbility[181] = StringToText("在第三个白天，所有爪牙会变成暴乱，当天被提名的玩家会立即死亡且必须再次提名一名存活的玩家。");
+    // 【骗人精（182）】传奇角色：能力原文取钟楼百科，只接文字，不自动投放假信息或 token
+    g_tipAbility[182] = StringToText("每局游戏限一次，一名善良玩家可能会得知“有问题”的信息。");
     g_tipAbility[165] = StringToText("在你的首个夜晚，你会得知离你最近的邪恶玩家位于你的哪一侧（顺时针/逆时针/相同）。如果与你邻近的玩家中有邪恶阵营，你会得知错误信息作为替代。");
     g_tipAbility[143] = StringToText("你只知道自己是镇民。真实角色只有说书人知道；你的实际角色能力仍由说书人正常主持。");
     g_tipAbility[144] = StringToText("你只知道自己是外来者。真实角色只有说书人知道；你的实际角色能力仍由说书人正常主持。");
@@ -33890,6 +33905,12 @@ g_boardRole[(12 * 256) + 22] = 111;
     BOTC_BoardLegacyAddAll(177);
     // 【革命者（178）】：除自定义剧本（7）外，所有内置剧本都列出；与 177 一样默认关闭。
     BOTC_BoardLegacyAddAll(178);
+    // 【骗人精（182）】只挂预设板 1..17（自定义剧本 7、空板 101 与未合并的 18/19 不动），默认关闭。
+    for (b = 1; b <= 17; b += 1) {
+        if (b == 7) { continue; }
+        g_boardLegacy[(b * 8) + g_boardLegacyN[b]] = 182;
+        g_boardLegacyN[b] += 1;
+    }
     // 【私货商人·疯子助手（175）】（用户 2026-12-04）：只挂到含疯子（38）的内置剧本（4/6/8/14/15/16/17）；
     //   自定义剧本（7）由说书人在面板里手动选择。启用状态默认关闭。
     g_boardLegacy[(4 * 8) + g_boardLegacyN[4]] = 175;  g_boardLegacyN[4] += 1;
@@ -34877,6 +34898,10 @@ g_tokName[119] = "即将被处决（军团）"; g_tokShort[119] = "即将被处�
     //   「本人提名 + 被提名者被处决」条件已满足、且能力当时生效；黎明公开死亡后或公主死亡 / 离场时移除。
     //   与通用 224「失去能力」无关：不参与 BOTC_AbilityLost / 技能面板 / 限次判定。
     g_tokName[228] = "没有死亡（公主）"; g_tokShort[228] = "没有死亡"; g_tokIcon[228] = "botc_tk228.dds"; g_tokRole[228] = 179;
+
+    // 【骗人精（182）· 失去能力】（用户 2026-12-23）：说书人触发后放在骗人精角色标记旁，整局保留；
+    //   不使用图标（与通用 224 一样只显示文字），也不由系统自动放置。
+    g_tokName[229] = "失去能力（骗人精）"; g_tokShort[229] = "失去能力"; g_tokIcon[229] = ""; g_tokRole[229] = 182;
 
     // 【token 面板排序】名字全部登记完之后生成一次：按用户指定的置顶顺序，其余名称升序
     BOTC_TokOrderBuild();
@@ -46820,6 +46845,23 @@ bool BOTC_RoleInScriptOrGrim (int r) {
     return BOTC_RoleInScript(r) || BOTC_RoleInPlay(r);
 }
 
+// 【传奇/奇遇候选是否属于当前剧本】（用户 2026-12-23）：传奇角色不进 g_boardRole，
+//   剧本边界对它们以 g_boardLegacy 候选清单为准（预设板 / 自定义剧本 7 选中）。
+bool BOTC_BoardLegacyHas (int r) {
+    int i;
+    int b;
+    b = g_board;
+    if (!BOTC_BoardValid(b)) {
+        b = 1;
+    }
+    for (i = 0; i < g_boardLegacyN[b]; i += 1) {
+        if (g_boardLegacy[(b * 8) + i] == r) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool BOTC_TokHidden (int t, int ob) {
     int r;
     if (t < 0 || t > 255) {
@@ -46866,6 +46908,11 @@ bool BOTC_TokHidden (int t, int ob) {
     // 【没有死亡（公主）228】（用户 2026-12-18）：公主不在固定板子里，按板子过滤会把整枚 token 藏掉。
     if (t == 228) {
         return !BOTC_RoleInScriptOrGrim(179);
+    }
+    // 【失去能力（骗人精）229】（用户 2026-12-23）：剧本里带骗人精（182）才可见；
+    //   传奇角色不进 g_boardRole，剧本边界改看 g_boardLegacy 候选清单或魔典已存在的角色。
+    if (t == 229) {
+        return !(BOTC_BoardLegacyHas(182) || BOTC_RoleInPlay(182));
     }
     // 【失忆者（73）在本剧本 → token 全开】（用户 2026-11-06）：失忆者能获得任意角色能力，
     //   不管他是否已经拿到、是否在场，玩家标记面板都要能打上任意角色的 token；
@@ -46948,6 +46995,10 @@ bool BOTC_IsHiddenTok (int t) {
     // 【没有死亡（公主）228】（用户 2026-12-18）：和 BOTC_TokHidden 同一口径。
     if (t == 228) {
         return !BOTC_RoleInScriptOrGrim(179);
+    }
+    // 【失去能力（骗人精）229】和 BOTC_TokHidden 同一口径。
+    if (t == 229) {
+        return !(BOTC_BoardLegacyHas(182) || BOTC_RoleInPlay(182));
     }
     // 【是恶魔（小怪宝）134】（用户 2026-10-13 改）：同上 ---- 板子里有小怪宝就一直列出来
     if (t == 134) {
@@ -55159,6 +55210,12 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     }
     // 【赋予 / 获得能力类入口同样只认剧本内角色】（用户 2026-12-22）：统一走同一个剧本边界判定。
     if (BOTC_PickModeGrantsAbility(mode) && !BOTC_RoleInScript(r)) {
+        return false;
+    }
+    // 【剧本外传奇角色禁止中途变成座位身份 / 获得能力】（用户 2026-12-23）：
+    //   骗人精（182）这类传奇不进 g_boardRole，身份标记 / 赋予能力 / 巫婆 / 哲学家 / 召唤师
+    //   等选择器统一在这一层被挡住，不会成为任何座位的身份，也不会让其能力生效。
+    if (BOTC_RoleTeam(r) == 4 && !BOTC_RoleInScript(r)) {
         return false;
     }
     if (mode == 29 && g_specBluffOn) {
@@ -107407,6 +107464,30 @@ void BOTC_ApplyRoleTipsAll () {
     // 【隐士（174）】详情页：能力 / 简介 / 运作方式 / 提示标记 / 规则细节 / 角色信息（28 行）
     g_tipRoleAt[174] = 21335; g_tipRoleN[174] = 28;
     g_tipP1At[174] = 21336; g_tipP1N[174] = 1; g_tipP2At[174] = 21351; g_tipP2N[174] = 7;
+    // 【骗人精（182）】角色详情：取钟楼百科「角色能力 / 角色简介 / 范例 / 运作方式 / 提示标记 / 角色信息」原文；
+    //   本轮只接文字，不实现自动假信息、自动 token、夜序或能力面板。
+    g_tipLine[21363] = "【角色能力】";
+    g_tipLine[21364] = "每局游戏限一次，一名善良玩家可能会得知“有问题”的信息。";
+    g_tipLine[21365] = "【角色简介】";
+    g_tipLine[21366] = "骗人精可以在你的剧本有太多信息或者没有错误信息的可能性时，为错误信息提供可能。";
+    g_tipLine[21367] = "· 如果你创造了一个无法产生任何醉酒、中毒状态或无法产生错误信息的角色列表，你可能会想要将骗人精加入游戏。虽然这不是必须的，但哪怕给善良的玩家一个小小的错误信息，都会给邪恶玩家的伪装提供极其巨大的帮助。";
+    g_tipLine[21368] = "· 骗人精不会像醉酒和中毒状态一样使得一项能力失效。它只会影响那些夜晚由说书人展示信息，或从说书人处得知信息的能力。";
+    g_tipLine[21369] = "· 就算在游戏结束前，你从没有给一个善良玩家提供过“有问题”的信息，那也是没问题的。";
+    g_tipLine[21370] = "· 有一些角色会因为他的能力获得错误信息。骗人精可以使得这些信息变得正确。";
+    g_tipLine[21371] = "【范例】";
+    g_tipLine[21372] = "在第一个夜晚，所有的玩家获得了正确的信息。在第二个夜晚，由于骗人精的能力，虽然与共情者邻近的玩家实际上都是善良的，但是共情者得知与他邻近的玩家中有一名是邪恶的。接下来的游戏中，所有的玩家都会正常获得信息。";
+    g_tipLine[21373] = "贞洁者被一名镇民提名了。这名镇民立即被处决了——骗人精不能影响贞洁者的能力，因为这不是一种获得信息的能力。后来，僧侣保护了一名玩家。同样骗人精也不会使僧侣的保护失效。再后来，守鸦人在夜里死亡并获得了错误信息，因为这种获得信息的能力会受到骗人精的能力影响。";
+    g_tipLine[21374] = "说书人告诉博学者：“小兰，小八或者小美是疯子”，以及“昨天没有投票的玩家都是善良的”。这两个信息都是正确的，即使博学者本应该得知一真一假两条信息。骗人精的能力使得博学者的信息“有问题”了，因此获得了两条正确信息。";
+    g_tipLine[21375] = "【运作方式】";
+    g_tipLine[21376] = "在游戏开始时，宣布骗人精加入游戏。将骗人精角色标记放入魔典中。";
+    g_tipLine[21377] = "每局游戏限一次，当一名善良的玩家由于某一能力而获得信息时，你可以给他提供“有问题”的信息。骗人精会失去其角色能力——将“失去能力”提示标记放置在骗人精角色标记旁。";
+    g_tipLine[21378] = "【提示标记】";
+    g_tipLine[21379] = "失去能力：放置时机为当说书人选择触发了骗人精的能力时。放置条件为当说书人对一名善良玩家给出“有问题”的信息后，将此标记放置在骗人精角色标记旁。移除时机为持续至整局游戏结束。";
+    g_tipLine[21380] = "【角色信息】";
+    g_tipLine[21381] = "· 英文名：Fibbin";
+    g_tipLine[21382] = "· 角色类型：传奇角色 · 角色能力类型：能力效果干扰、限次能力";
+    g_tipRoleAt[182] = 21363; g_tipRoleN[182] = 20;
+    g_tipP1At[182] = 21364; g_tipP1N[182] = 1; g_tipP2At[182] = 21366; g_tipP2N[182] = 5;
     g_tipVsAt[178] = 0; g_tipVsN[178] = 0; g_tipBluffAt[178] = 0; g_tipBluffN[178] = 0;
     g_tipAdvAt[178] = 0; g_tipAdvN[178] = 0;
     g_tipRoleAt[165] = 20962; g_tipRoleN[165] = 33; g_tipP1At[165] = 20965; g_tipP1N[165] = 2; g_tipP2At[165] = 0; g_tipP2N[165] = 0;
