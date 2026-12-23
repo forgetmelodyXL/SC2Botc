@@ -1079,7 +1079,10 @@ class WraithDisplayTests(unittest.TestCase):
             "BOTC_NoFirstOf": lambda r: int(scope["g_noAllFirst"].get(r)),
             "BOTC_NoOtherOf": lambda r: int(scope["g_noAllOther"].get(r)),
             "BOTC_NightOrderOf": lambda q: 0,
+            # 传奇 / 奇遇过滤只看阵营（4 / 5），这里统一返回外来者，不影响 180 的显示集合断言。
+            "BOTC_RoleTeam": lambda r: 2,
         }
+        funcs["BOTC_NightOrderRoleShown"] = _real_with(scope, funcs, "BOTC_NightOrderRoleShown")
         return scope, funcs
 
     def test_panel_set_covers_beyond_172(self) -> None:
@@ -1095,6 +1098,18 @@ class WraithDisplayTests(unittest.TestCase):
         scope, funcs = self.show_set_harness(legacy=(180,))
         run_function_body(code_body("BOTC_NightOrderShowSet"), scope, funcs, ["b"], [1])
         self.assertTrue(scope["g_ordShow"].get(180))
+
+    def test_legendary_and_fated_roles_stay_out_of_the_panel(self) -> None:
+        # 传奇（team 4）/ 奇遇（team 5）角色，无论内置还是自定义，都不进夜序预览（2026-12-23）。
+        scope, funcs = self.show_set_harness(board_roles=(176, 177, 113, 301, 180))
+        funcs["BOTC_RoleTeam"] = lambda r: 4 if r in (176, 177) else (5 if r in (113, 301) else 2)
+        run_function_body(code_body("BOTC_NightOrderShowSet"), scope, funcs, ["b"], [1])
+        for role in (176, 177, 113, 301):
+            self.assertFalse(
+                scope["g_ordShow"].get(role),
+                f"{role} 是传奇 / 奇遇，不能进夜序预览",
+            )
+        self.assertTrue(scope["g_ordShow"].get(180), "外来者亡魂仍要显示")
 
     def test_panel_sequence_contains_the_wraith_at_position_three(self) -> None:
         # 面板顺序由 BOTC_OrdSeqBuild 生成：亡魂首夜第 3 位（排序键 350）必须排得出来。

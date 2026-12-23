@@ -184,10 +184,16 @@ class HermitRulesAlignmentTests(unittest.TestCase):
             self.assertIn(f"BOTC_AbilCatMark({role}, 21);", self.script)
         self.assertIn("BOTC_AbilCatMark(137, 22);", self.script)
 
-    def test_deal_skips_hermit_when_minus(self) -> None:
-        self.assertIn("if (t == 1 && r == 174 && g_hermitMinus) {", self.script)
-        self.assertIn("if (r == 174 && g_hermitMinus) {", self.script)
-        self.assertEqual(self.script.count("if (r == 174 && g_hermitMinus) {"), 2)
+    def test_hermit_not_excluded_from_deal(self) -> None:
+        # 2026-12-23 改口：隐士照常参与配板，掷到 -1 也不把他从池子里排除。
+        self.assertNotIn("r == 174 && g_hermitMinus", self.script)
+
+    def test_minus_only_reduces_other_outsiders(self) -> None:
+        # 掷到 -1 只减少其他外来者；没有其他外来者可减时按 -0（2026-12-23）。
+        self.assertIn("减少其他外来者", self.script)
+        self.assertIn("没有其他外来者可减", self.script)
+        self.assertNotIn("本局不带隐士", self.script)
+        self.assertNotIn("隐士本场在场 → 外来者 -1 取消", self.script)
 
     def test_no_cap_on_outsider_count(self) -> None:
         # 「超过 4 名外来者仍全部拥有」：hermit 分支不得出现数量上限判断

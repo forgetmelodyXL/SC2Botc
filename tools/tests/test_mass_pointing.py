@@ -144,6 +144,7 @@ class _Env:
             "g_gameOver": False,
             "g_isNight": False,
             "g_phase": 0,
+            "g_chatMode": 2,
             "g_cultOn": False,
             "g_boomVoteOn": False,
             "g_pointOn": False,
@@ -248,6 +249,13 @@ class MassPointingStartTests(unittest.TestCase):
         env.start()
         self.assertFalse(env.scope["g_pointOn"])
         self.assertIn("只在白天", env.notices[-1])
+
+    def test_rejected_in_private_chat_stage(self) -> None:
+        env = _Env()
+        env.scope["g_chatMode"] = 1
+        env.start()
+        self.assertFalse(env.scope["g_pointOn"])
+        self.assertIn("公聊阶段", env.notices[-1])
 
     def test_rejected_during_vote_stage(self) -> None:
         env = _Env()

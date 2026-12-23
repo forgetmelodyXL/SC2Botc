@@ -789,6 +789,43 @@ class BoardCategoryTests(unittest.TestCase):
         self.assertIn("if (i >= 151)", source)
         self.assertIn("for (i = 0; i <= 172; i += 1)", source)
 
+    def test_lamplighter_176_announces_jinxes_at_game_start(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+
+        def body(signature: str) -> str:
+            start = source.index(signature)
+            opening = source.index("{", start)
+            closing = matching_brace(source, opening)
+            return source[start : closing + 1]
+
+        announce = body("void BOTC_LegacyAnnounce ()")
+        self.assertIn("if (g_legacyOn[176])", announce)
+        self.assertIn("g_jinxOwner[i] != 176", announce)
+        self.assertIn("BOTC_JinxShown(i)", announce)
+        self.assertIn(
+            'BOTC_PubAnnounceWrap("【" + BOTC_JinxTitle(i) + "】", body);',
+            announce,
+        )
+
+    def test_test_mode_available_in_single_player(self) -> None:
+        # 单人局（电脑 / 假座位）也要能打开测试模式（2026-12-23）。
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+
+        def body(signature: str) -> str:
+            start = source.index(signature)
+            opening = source.index("{", start)
+            closing = matching_brace(source, opening)
+            return source[start : closing + 1]
+
+        avail = body("bool BOTC_TestSoloAvailable ()")
+        self.assertIn("if (g_fakeSeatsOn)", avail)
+        self.assertIn("BOTC_SeatHasHuman(q)", avail)
+        self.assertIn("humans <= 0", avail)
+
     def test_wudao_bias_fallback_excludes_roles_in_play(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
@@ -2078,7 +2115,17 @@ class SetupCompositionTests(unittest.TestCase):
         self.assertIn("BOTC_MarionetteFakeIs(77)", check)
         self.assertIn("g_legacyOn[88]", check)
         self.assertIn("maxOc = n - mn - demonN;", check)
-        self.assertIn("if (!outOk && g_ocTab[n] == 0)", check)
+        self.assertIn("g_ocTab[n] == 0 && BOTC_OutsiderSetupMatch(oc + 1", check)
+        # 隐士 -0/-1 也进入开局校验；提示只给允许值与当前值（2026-12-23）。
+        hermit_start = check.index("if (g_hermitMinus && BOTC_BoardHasRole(174))")
+        hermit_end = check.index("maxOc = n - mn - demonN;", hermit_start)
+        hermit = check[hermit_start:hermit_end]
+        self.assertIn("for (i = 0; i < g_boardRoleN[g_board]; i += 1)", hermit)
+        self.assertIn("BOTC_RoleTeam(r) == 1 && r != 174 && r != 38", hermit)
+        self.assertIn("if (k > 0) { oc = oc - 1; }", hermit)
+        self.assertNotIn("k = real;", hermit)
+        self.assertIn("允许开始游戏的外来者数量为", check)
+        self.assertNotIn("外来者数量不符合在场角色的设置调整", check)
 
     def test_cognitive_token_placement_checked_only_at_game_start(self) -> None:
         """四类认知偏差 token 的放置检测只在【游戏正式开始】触发，配板阶段不拦截。"""

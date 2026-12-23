@@ -3715,6 +3715,8 @@ int    BOTC_Lerp (int a, int b, int num, int den);
 int    BOTC_PickBoardLastResort (int t, int exclude);
 // 【隐士（174）· 认知偏差自动发放】（用户 2026-12-20）：固定板 / 自定义剧本 / 随机配板共用同一入口
 bool   BOTC_HermitCogSync (int seat);
+// 【隐士（174）·「是隐士」自带酒鬼 / 疯子功能】（用户 2026-12-23）
+bool   BOTC_HermitCogImpaired (int q);
 bool   BOTC_WudaoCogHermitOk ();   // 【悟道者（118）】剧本含酒鬼 / 疯子时，隐士不能再当认知外来者
 // 【随机发牌 · 认知偏差】（用户 2026-11-03）
 bool   BOTC_RoleRecurringInfo (int r);
@@ -5189,6 +5191,8 @@ void   BOTC_GlossRender (int p);            // 画第 3 页
 void   BOTC_LegacyApply (int b);
 bool   BOTC_RoleOnBoard (int r);
 int    BOTC_JinxPageCount (int p);
+bool   BOTC_JinxShown (int i);
+string BOTC_JinxTitle (int i);
 void   BOTC_LegacyRender (int p);
 void   BOTC_LegacyPanelHide ();
 void   BOTC_LegacyPanelRender ();
@@ -19578,6 +19582,19 @@ void BOTC_NightOrderRow (int p, int col, int row, int r) {
     DialogControlSetVisible(g_noName[idx], PlayerGroupSingle(p), true);
 }
 
+// 【传奇 / 奇遇不进夜序预览】（用户 2026-12-23）：传奇（team 4）与奇遇（team 5）角色，
+//   不管内置还是自定义（301..500），都不进剧本页夜序预览、游戏内夜序面板与夜序调整列表。
+//   只过滤显示集合，不改 g_noAllFirst / g_noAllOther / 自定义插入键，实际结算照旧。
+bool BOTC_NightOrderRoleShown (int r) {
+    if (!BOTC_RoleIdValid(r)) {
+        return false;
+    }
+    if (BOTC_RoleTeam(r) == 4 || BOTC_RoleTeam(r) == 5) {
+        return false;
+    }
+    return true;
+}
+
 // 【夜序面板 / 剧本页预览的显示集合】（用户 2026-12-20；2026-12-22 缺陷修复）
 //   内置 0..300 + 自定义 301..500 统一装进 g_ordShow，排序交给 BOTC_OrdSeqBuild
 //   （内置位次×100+50 / 自定义插入键），这样「预览里的顺序」和「游戏内夜序面板」是同一份口径。
@@ -19592,6 +19609,9 @@ void BOTC_NightOrderShowSet (int b) {
     }
     for (i = 0; i < g_boardRoleN[b]; i += 1) {
         r = g_boardRole[(b * 256) + i];
+        if (!BOTC_NightOrderRoleShown(r)) {
+            continue;
+        }
         if (r >= c_roleBuiltinMin && r <= c_roleBuiltinMax) {
             g_ordShow[r] = true;
         }
@@ -19604,6 +19624,9 @@ void BOTC_NightOrderShowSet (int b) {
     // 实际发到玩家身上的角色也显示，避免手工改身份 / 自定义板漏角色。
     for (i = 2; i <= 13; i += 1) {
         r = g_mark[(g_teller * 14) + i] - 1;
+        if (!BOTC_NightOrderRoleShown(r)) {
+            continue;
+        }
         if (r >= c_roleBuiltinMin && r <= c_roleBuiltinMax) {
             g_ordShow[r] = true;
         }
@@ -19612,7 +19635,7 @@ void BOTC_NightOrderShowSet (int b) {
         }
     }
     for (r = c_roleBuiltinMin; r <= c_roleBuiltinMax; r += 1) {
-        if (g_legacyOn[r]) {
+        if (g_legacyOn[r] && BOTC_NightOrderRoleShown(r)) {
             g_ordShow[r] = true;
         }
     }
@@ -20432,7 +20455,9 @@ string BOTC_LegacyDisplayName (int r) {
 void BOTC_LegacyAnnounce () {
     int r;
     int n;
+    int i;
     string s;
+    string body;
     // 【合并播报 · 最先显示】（用户 2026-12-13）：「本局的传奇/奇遇角色有」清单
     //   必须在所有具体规则播报（邪恶茶会 / 疯子助手等）之前最先显示。
     s = "";
@@ -20476,6 +20501,21 @@ void BOTC_LegacyAnnounce () {
     //   含任意数量自定义角色时，只要添加就正常发送开局公告，不再做阻挡检测。
     if (g_legacyOn[175]) {
         BOTC_PubAnnounceWrap("【私货商人·疯子助手】", "疯子获得的爪牙 / 提线木偶信息，所有真恶魔和真爪牙也会同时得知。");
+    }
+    // 【灯神（176）· 开局公开相克规则】（用户 2026-12-23）：板子上带灯神时，把归属灯神
+    //   （g_jinxOwner == 176）、且按当前剧本 / 在场角色过滤后可见的相克词条逐条播到公聊，
+    //   对应「使用灯神的相克规则。所有玩家都会知道其内容。」。
+    if (g_legacyOn[176]) {
+        for (i = 0; i < g_jinxCount; i += 1) {
+            if (g_jinxOwner[i] != 176 || !BOTC_JinxShown(i)) {
+                continue;
+            }
+            body = g_jinxText[i] + g_jinxText2[i] + g_jinxText3[i];
+            if (body == "") {
+                continue;
+            }
+            BOTC_PubAnnounceWrap("【" + BOTC_JinxTitle(i) + "】", body);
+        }
     }
 }
 
@@ -22120,23 +22160,43 @@ bool BOTC_StartCompCheck () {
         if (BOTC_SeatOfRole(69) >= 2) { oc = oc - 1; }
         if (BOTC_SeatOfRole(154) >= 2) { oc = oc + 1; }
         if (BOTC_SeatOfRole(126) >= 2) { oc = oc - 1; }
+        // 【隐士（174）· -0/-1 纳入开局校验】（用户 2026-12-23）：
+        //   与 BOTC_Deal 同口径：掷到 -1 只减少剧本内其他外来者；没有可减对象时按 -0。
+        if (g_hermitMinus && BOTC_BoardHasRole(174)) {
+            k = 0;
+            for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
+                r = g_boardRole[(g_board * 256) + i];
+                if (BOTC_RoleTeam(r) == 1 && r != 174 && r != 38) {
+                    k = 1;
+                    break;
+                }
+            }
+            if (k > 0) { oc = oc - 1; }
+        }
         maxOc = n - mn - demonN;
-        outOk = BOTC_OutsiderSetupMatch(oc, real, maxOc,
-                BOTC_SeatOfRole(39) >= 2,
-                BOTC_SeatOfRole(72) >= 2 || BOTC_MarionetteFakeIs(72),
-                g_legacyOn[88],
-                BOTC_SeatOfRole(77) >= 2 || BOTC_MarionetteFakeIs(77));
-        // 基础表为 0 时，随机发牌可能先掷到 +1，再叠加角色修正；两种结果都合法。
-        if (!outOk && g_ocTab[n] == 0) {
-            oc = oc + 1;
-            outOk = BOTC_OutsiderSetupMatch(oc, real, maxOc,
+        // 【外来者校验 · 只报允许值与当前值】（用户 2026-12-23）：
+        //   不再逐条列出教父 ±1 / 气球 0/+1 等角色修正，直接给出可开局的外来者数量集合。
+        outOk = false;
+        names = "";
+        for (k = 0; k <= maxOc; k += 1) {
+            if (BOTC_OutsiderSetupMatch(oc, k, maxOc,
                     BOTC_SeatOfRole(39) >= 2,
                     BOTC_SeatOfRole(72) >= 2 || BOTC_MarionetteFakeIs(72),
                     g_legacyOn[88],
-                    BOTC_SeatOfRole(77) >= 2 || BOTC_MarionetteFakeIs(77));
+                    BOTC_SeatOfRole(77) >= 2 || BOTC_MarionetteFakeIs(77))
+                || (g_ocTab[n] == 0 && BOTC_OutsiderSetupMatch(oc + 1, k, maxOc,
+                    BOTC_SeatOfRole(39) >= 2,
+                    BOTC_SeatOfRole(72) >= 2 || BOTC_MarionetteFakeIs(72),
+                    g_legacyOn[88],
+                    BOTC_SeatOfRole(77) >= 2 || BOTC_MarionetteFakeIs(77)))) {
+                if (names != "") { names = names + " / "; }
+                names = names + IntToString(k);
+                if (k == real) { outOk = true; }
+            }
         }
+        if (names == "") { names = "0"; }
         if (!outOk) {
-            err = err + "外来者数量不符合在场角色的设置调整（教父 ±1、气球驾驶员 0/+1、哨兵 -1/0/+1、巡山人 0/+1），当前 " + IntToString(real) + " 名；";
+            err = err + "外来者数量不符合配比：允许开始游戏的外来者数量为 " + names + " 名，当前为 " + IntToString(real) + " 名；";
         }
     }
 
@@ -51573,6 +51633,12 @@ bool BOTC_SeatImpairedCore (int q) {
     if (g_liveCorpse[q]) {
         return true;
     }
+    // 【隐士（174）·「是隐士」自带酒鬼 / 疯子功能】（用户 2026-12-23）：剧本里存在酒鬼（14）
+    //   或疯子（38）时，带「是隐士」179 的真隐士按对应认知偏差处理 —— 拿到的信息可以出错、
+    //   能力不生效；不再额外打「是酒鬼」8 /「是疯子」49。
+    if (BOTC_HermitCogImpaired(q)) {
+        return true;
+    }
     // 【传教士（103）封锁】（用户 2026-11-22）：被他选中的爪牙在传教士存活清醒期间**失去能力**，
     //   口径等同中毒 / 醉酒 —— 不只是不能被唤醒，被动能力也一并失效。
     //   token 125 由离场清理收回；传教士死了 / 失去能力后这里自动不再算。
@@ -52663,8 +52729,9 @@ void BOTC_PointStart () {
         BOTC_Notice(g_teller, "【全体指认】游戏正式开始后才能使用。");
         return;
     }
-    if (g_isNight) {
-        BOTC_Notice(g_teller, "【全体指认】只在白天使用。");
+    // 【只在白天公聊阶段】（用户 2026-12-23）：夜间与白天的私聊阶段都不能发起全体指认。
+    if (g_isNight || g_chatMode != 2) {
+        BOTC_Notice(g_teller, "【全体指认】只在白天的公聊阶段使用。");
         return;
     }
     // 重复点击不叠加：正在进行中再点一次只提示，不重置倒计时、不清已经点好的票。
@@ -53625,7 +53692,23 @@ string BOTC_InfoNumLine (int n) {
 //   入口只对测试局可见（BOTC_TestSoloAvailable），正常多人局没有假座位，行为与原来完全一致。
 //==================================================================================================
 bool BOTC_TestSoloAvailable () {
-    return g_fakeSeatsOn;
+    int q;
+    int humans;
+    if (g_fakeSeatsOn) {
+        return true;
+    }
+    // 【单人测试 · 电脑占座】（用户 2026-12-23）：没有假座位、但除说书人外没有第二个真人
+    //   （单人加电脑）时同样开放测试模式，否则假人机占座的局根本打不开这组按钮。
+    humans = 0;
+    for (q = 2; q <= 13; q += 1) {
+        if (q == g_teller || !g_seatOn[q]) {
+            continue;
+        }
+        if (BOTC_SeatHasHuman(q)) {
+            humans = humans + 1;
+        }
+    }
+    return (humans <= 0);
 }
 
 bool BOTC_TestSoloOn () {
@@ -53769,6 +53852,11 @@ void BOTC_InfoSend (int seat, string body, string srcTag) {
     // 【测试·单人局】假座位没有客户端：镜像进说书人私聊，不再被守卫静默吞掉。
     if (!BOTC_SeatHasHuman(seat)) {
         BOTC_TestSeatSink(seat, body);
+        // 【单人测试 · 审计兜底】（用户 2026-12-23）：没开测试模式时 TestSeatSink 不写任何东西，
+        //   说书人看不到「互认到底发没发」。这里补一条审计回执，单人局照样能核对内容。
+        if (!BOTC_TestSoloOn() && StringLength(srcTag) > 0) {
+            BOTC_PmStore(g_teller, "【" + srcTag + "】" + BOTC_NameStr(seat) + " 没有真人客户端（电脑 / 假座位），内容：" + body);
+        }
         return;
     }
     // 【P2-5】带 srcTag 的情报已经有一条审计回执：本次不再叠加 -pmirror 镜像。
@@ -57050,6 +57138,23 @@ void BOTC_WakeListHint () {
             s = s + item;
             n = 1;
         }
+    }
+    // 【首夜互认】（用户 2026-12-23）：本局还没发过首夜固定信息时，把「爪牙与恶魔互相得知」
+    //   也列进当晚清单，说书人点【开始唤醒】时能看到它确实是第一夜固定的一步。
+    if (g_nightNum <= 1 && !g_evilInfoDone) {
+        item = "爪牙与恶魔互相得知";
+        if (n > 0) {
+            item = "、" + item;
+        }
+        if (n > 0 && StringLength(s) + StringLength(item) > 32) {
+            BOTC_WakeHintSend(s, sent);
+            sent = sent + 1;
+            s = "  ";
+            n = 0;
+            item = "爪牙与恶魔互相得知";
+        }
+        s = s + item;
+        n = n + 1;
     }
     // 扫描上限按两张表的实际最大位次（用户 2026-12-15：原来是写死的 127）。
     noMax = BOTC_NightOrderPosMax();
@@ -71912,13 +72017,10 @@ void BOTC_AutoWakeReset () {
     g_wakeCd = 0;
     g_wakeCurrentOrd = 0;
     g_nightCursorOrd = 0;
-    // 【首夜固定信息 · 进度保留】（用户 2026-12-22）：准备阶段入夜和「游戏正式开始」都会调
-    //   本函数。正走到一半的首夜互认不能被重置回「爪牙信息」，否则正式开局后会把爪牙互认
-    //   重发一遍；已经发完（g_evilInfoDone）或本来就没开始时照常归零。
-    //   新开一局的清零由 BOTC_ResetGameVars() / BOTC_GrimInitData() 显式做。
-    if (g_evilInfoDone || g_evilStep <= 0) {
-        g_evilStep = 0;
-    }
+    // 【首夜固定信息 · 进度归零】（用户 2026-12-23）：整段只在游戏正式开始后（g_started 为真）
+    //   才会执行，正式开始前的入夜 / 换夜都不会再动到它，所以这里直接归零，
+    //   避免上一段没走完的进度把首夜互认整段吞掉。
+    g_evilStep = 0;
     g_lgPend = false;
     // 【首夜不在场身份弹窗】（用户 2026-11-04）：换夜 / 重新开始时一并收掉
     g_bluffAskOn = false;
@@ -73101,7 +73203,14 @@ void BOTC_PoppyRecognize () {
 bool BOTC_AutoWakeEvilStep () {
     int ord;
     int q;
-    if (g_evilInfoDone || g_nightNum > 1) {
+    // 【首夜固定信息 · 一局一次】（用户 2026-12-23）：只在游戏正式开始后走，且整局只走一次；
+    //   不再用夜号判首夜 —— 夜号 0 / 1 / 编号异常都不会再让整段互认被静默跳过。
+    if (g_evilInfoDone || !g_started) {
+        return false;
+    }
+    // 已经过了第一个白天（夜号 > 1 且天号 > 0）= 真的不是首夜了：记成已发，不再补发。
+    if (g_nightNum > 1 && g_dayNum > 0) {
+        g_evilInfoDone = true;
         return false;
     }
     while (g_evilStep < 5) {
@@ -90174,6 +90283,7 @@ void BOTC_FtPick (int p, int q) {
         BOTC_Notice(p, "两个人不能是同一个，换一个。");
         return;
     }
+    BOTC_PmStore(g_teller, BOTC_NameStr(p) + " 选择了 " + BOTC_NameStr(g_ftFirst[p]) + ", " + BOTC_NameStr(q));
     BOTC_FtAnswer(p, g_ftFirst[p], q);
     g_ftPick[p] = false;
     g_ftFirst[p] = 0;
@@ -90414,7 +90524,8 @@ void BOTC_FtAnswer (int ob, int a, int b) {
     // 【真人说书 · 信息位答题框】（用户 2026-09-20）：弹一个填数字的小窗给说书人，填完自动发给占卜师本人。
     //   要不要骗他（酒鬼 / 中毒）由你在框里填什么数字决定。
     BOTC_ManInfoOpen(BOTC_PosOf(ob), 5, BOTC_NameStr(a) + " / " + BOTC_NameStr(b));
-    BOTC_PmStore(g_teller, BOTC_NameStr(BOTC_PosOf(ob)) + " 选择了 " + BOTC_NameStr(a) + "、" + BOTC_NameStr(b));
+    // 【不再重复播报选择】（用户 2026-12-23）：技能确认入口已经播过一条「X 选择了 A B」，
+    //   这里再播一条「X 选择了 A、B」会让说书人看到两次，选择明细只保留确认入口那一条。
     if (BOTC_SeatImpaired(BOTC_PosOf(ob))) {
         // 中毒 / 酒鬼：单独一行写清楚（报的什么 / 真值 / 两个座位各自是不是干扰项）
         BOTC_DiagFtLine(BOTC_PosOf(ob), a, b, demon, realDemon);
@@ -107810,7 +107921,7 @@ void BOTC_ApplyRoleTipsAll () {
     g_tipLine[21338] = "隐士是实验性外来者：他拥有本剧本中所有其他外来者的能力，但不包括自己与全员追忆占位身份。";
     g_tipLine[21339] = "他还会像酒鬼与疯子一样带上认知偏差；配板时按 50/50 决定外来者是否 -1，换局重掷。";
     g_tipLine[21340] = "【运作方式】";
-    g_tipLine[21341] = "配板时，只要隐士在本剧本内，就掷一次 50/50：掷到「-1」时被移除的就是隐士本人 ---- 他本局不在场（不会发给任何玩家），外来者 -1、镇民 +1；掷到「0」时隐士照常在场，外来者数量不变。换局重新掷。";
+    g_tipLine[21341] = "配板时，只要隐士在本剧本内，就掷一次 50/50：掷到「-1」时外来者 -1、镇民 +1，但减少的一定是其他外来者，不会减到隐士本人；如果剧本里只有隐士一个外来者、没有其他外来者可减，则按「-0」处理，外来者数量不变。掷到「0」时外来者数量不变。换局重新掷。";
     g_tipLine[21342] = "卡扎力、堤丰之首或「限」在场导致外来者数量固定时，隐士的 -1 不额外叠加（此时隐士照常在场）。";
     g_tipLine[21343] = "隐士不在场时，可以像其他不在场角色一样作为恶魔的伪装（不在场身份）发给恶魔。";
     g_tipLine[21344] = "隐士拥有当前剧本内所有其他外来者的能力：真身为 174 时，只要目标能力属于外来者、不是 174、不是 143..146 占位身份，且该外来者在本剧本中，就视为拥有。";
@@ -109727,6 +109838,9 @@ void BOTC_CPvRenderSide (int side) {
         if (!g_csel[r] || !BOTC_CustomRoleVisible(r)) {
             continue;
         }
+        if (!BOTC_NightOrderRoleShown(r)) {
+            continue;                  // 传奇 / 奇遇不进夜序预览（用户 2026-12-23）
+        }
         if (BOTC_RoleIsCustom(r)) {
             if (BOTC_CInsGet(r, side) > 0) {
                 g_ordShow[r] = true;
@@ -109743,6 +109857,9 @@ void BOTC_CPvRenderSide (int side) {
     for (r = c_roleCustomMin; r <= c_roleCustomMax; r += 1) {
         if (!g_csel[r] || !BOTC_CustomRoleVisible(r)) {
             continue;
+        }
+        if (!BOTC_NightOrderRoleShown(r)) {
+            continue;                  // 自定义传奇 / 奇遇也不进「未定夜序」列表（用户 2026-12-23）
         }
         if (BOTC_CInsGet(r, side) <= 0) {
             extraN = extraN + 1;
@@ -109790,6 +109907,9 @@ void BOTC_CPvRenderSide (int side) {
         for (cand = c_roleCustomMin; cand <= c_roleCustomMax; cand += 1) {
             if (!g_csel[cand] || !BOTC_CustomRoleVisible(cand)) {
                 continue;
+            }
+            if (!BOTC_NightOrderRoleShown(cand)) {
+                continue;              // 自定义传奇 / 奇遇不出现在「未加入」行（用户 2026-12-23）
             }
             if (BOTC_CInsGet(cand, side) > 0) {
                 continue;
@@ -110471,6 +110591,9 @@ void BOTC_CInsMove (int side, int r, int dir) {
         if (!g_csel[i]) {
             continue;                   // 只用当前剧本里真的会出场的角色，与预览显示保持一致
         }
+        if (!BOTC_NightOrderRoleShown(i)) {
+            continue;                   // 传奇 / 奇遇不进夜序调整列表（用户 2026-12-23）
+        }
         if (BOTC_OrdKeyOf(i, side) > 0) {
             g_ordShow[i] = true;
         }
@@ -110478,6 +110601,9 @@ void BOTC_CInsMove (int side, int r, int dir) {
     for (i = c_roleCustomMin; i <= c_roleCustomMax; i += 1) {
         if (!g_csel[i] || !BOTC_CustomRoleVisible(i)) {
             continue;
+        }
+        if (!BOTC_NightOrderRoleShown(i)) {
+            continue;                   // 自定义传奇 / 奇遇同样不进（用户 2026-12-23）
         }
         if (BOTC_CInsGet(i, side) > 0) {
             g_ordShow[i] = true;
@@ -116251,12 +116377,8 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
         if (g_scrUsed[r] && !(g_athDeal && !BOTC_DealRoleSingleton(r))) {
             continue;
         }
-        // 【隐士（174）· 设置调整掷到「-1」= 隐士本局不在场】（钟楼百科《隐士》）：
-        //   外来者 -1 时被移除的就是隐士本人，所以随机配板不再抽他；
-        //   他不进场就可以作为恶魔的伪装（不在场身份）发给恶魔。
-        if (t == 1 && r == 174 && g_hermitMinus) {
-            continue;
-        }
+        // 【隐士（174）】（用户 2026-12-23 改口）：正常参与配板，抽到就在场；
+        //   「-1」只减少其他外来者，不再把他从池子里排除。
         // 【克星互斥 · 异端分子 × 痢蛭】（用户 2026-11-13）：同一局只能有其中一个在场
         if (r == 101 && g_scrUsed[100]) {
             continue;
@@ -116743,6 +116865,13 @@ void BOTC_OpeningMarkSync () {
     BOTC_StormSync();
     // 涡流（71）：镇民的「信息错误」标记
     BOTC_VortoxSync();
+    // 【隐士（174）·「是隐士」自动放置】（用户 2026-12-23）：固定板 / 说书人手动改身份不经过
+    //   随机配板与随机发牌，这里在正式开局统一补一次认知偏差同步（幂等）。真身是隐士、
+    //   且剧本里有酒鬼（14）/ 疯子（38）时补「是隐士」179 与「以为的角色」，
+    //   不额外打「是酒鬼」8 /「是疯子」49。
+    for (i = 2; i <= 13; i += 1) {
+        BOTC_HermitCogSync(i);
+    }
 }
 
 // 【随机发牌的座位权重】（用户 2026-11-06 / 2026-11-07）：以前按分数取最大值，
@@ -117128,6 +117257,20 @@ bool BOTC_HermitCogSync (int seat) {
         BOTC_PmStore(g_teller, "【隐士】当前剧本没有可用的认知角色，保留真实身份；已放「是隐士」标记。");
     }
     return true;
+}
+
+// 【隐士（174）·「是隐士」自带酒鬼 / 疯子功能】（用户 2026-12-23）：
+//   剧本里存在酒鬼（14）或疯子（38）时，带「是隐士」179 的真隐士按对应认知偏差处理 ——
+//   他拿到的信息可以出错、自身能力不生效；不再额外打「是酒鬼」8 /「是疯子」49。
+//   只影响中毒 / 醉酒 / 疯子这一层，身份读取（BOTC_SeatTrueRole）与「以为的角色」显示不变。
+bool BOTC_HermitCogImpaired (int q) {
+    if (q < 2 || q > 13) {
+        return false;
+    }
+    if (!g_tokOn[(((g_teller * 14) + q) * 256) + 179]) {
+        return false;
+    }
+    return (BOTC_BoardHasRole(14) || BOTC_BoardHasRole(38));
 }
 
 // 随机发牌（说书人用）：按人数配比抽身份；抽到酒鬼时多抽一个镇民当他看到的身份，并打上"是酒鬼"
@@ -117872,17 +118015,28 @@ void BOTC_Deal () {
             }
         }
     }
-    // 【隐士（174）】（用户 2026-12-04）：[-0~1外来者] —— 掷到「-1」就外来者 -1、镇民 +1。
-    //   隐士本身是外来者，所以「-1」意味着移除一名外来者（可能是隐士本人），换成镇民。
-    //   与气球驾驶员同理，配比必须在抽牌前改好。
-    if (g_hermitMinus && BOTC_BoardHasRole(174)) {
+    // 【隐士（174）】（用户 2026-12-23 改口）：隐士照常参与随机配板，抽到就在场。
+    //   掷到「-1」时只减少**其他**外来者，不能减隐士本人；剧本里没有其他外来者可减时按 -0 处理。
+    if (BOTC_BoardHasRole(174) && g_hermitMinus) {
         if (demonPick == 135 || demonPick == 111 || BOTC_SeatOfRole(147) >= 2) {
             BOTC_PmStore(g_teller, "【配比】卡扎力 / 堤丰之首 / 限在场 → 外来者数量保持随机 0..4，隐士的 -1 不额外叠加。");
         }
         else {
-            ocAdj = ocAdj - 1;
-            tcAdj = tcAdj + 1;
-            BOTC_PmStore(g_teller, "【配比】隐士在场 → 外来者 -1、镇民 +1。");
+            outPoolN = 0;
+            for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
+                r = g_boardRole[(g_board * 256) + i];
+                if (BOTC_RoleTeam(r) == 1 && r != 174 && r != 38) {
+                    outPoolN = outPoolN + 1;
+                }
+            }
+            if (outPoolN > 0) {
+                ocAdj = ocAdj - 1;
+                tcAdj = tcAdj + 1;
+                BOTC_PmStore(g_teller, "【配比】隐士在场 → 外来者 -1（减少其他外来者）、镇民 +1。");
+            }
+            else {
+                BOTC_PmStore(g_teller, "【配比】隐士在场，没有其他外来者可减 → 外来者 -0、数量不变。");
+            }
         }
     }
     // 【哨兵（88）】严格保留本局掷到的 -1 / 0 / +1，不再被人为的 1..4 上限改成 0。
@@ -117993,10 +118147,7 @@ void BOTC_Deal () {
         if (BOTC_RoleTeam(r) != 1 || r == 38) {
             continue;
         }
-        // 【隐士（174）· 外来者 -1 时不在场】（钟楼百科《隐士》）：可分配名额里不再算他。
-        if (r == 174 && g_hermitMinus) {
-            continue;
-        }
+        // 【隐士（174）】（用户 2026-12-23 改口）：正常参与抽取；-1 只减少其他外来者，不排除他。
         if (g_scrUsed[r] && !(g_athDeal && !BOTC_DealRoleSingleton(r))) {
             continue;
         }
@@ -118031,9 +118182,6 @@ void BOTC_Deal () {
                     }
                     if (r == 38) {
                         continue;                // 疯子只由上面的 10% 判定放入，兜底不得绕过
-                    }
-                    if (r == 174 && g_hermitMinus) {
-                        continue;                // 隐士「-1」时不在场，兜底也不许把他发进场
                     }
                     if (BOTC_RoleTeam(r) == 1) {
                         pick = r;
@@ -125218,6 +125366,9 @@ bool BOTC_PlayerAdminClick (int p, int c) {
 //   引擎原生同步帧 API 逐个设置。0..39 只保留 31 ConsolePanel（指令卡，巡逻 P 的热键）和
 //   36 ArmyButton（F2 选择全部军队）可见，其余帧（含 32 IdleWorkerButton）继续隐藏；
 //   31 / 36 用显式 true：旧版全关已经下发过，重开一局时也要把这两帧放回来。
+//   【界面不露出来】（用户 2026-12-23）：31 / 36 只负责让 A / P / F2 等原生热键生效，
+//   ConsoleUIContainer 与 ArmyButton 在 BotcChatHide.SC2Layout 里用 Alpha=0 + 挪屏藏掉；
+//   不能改回 Visible=false，那会连热键一起关掉。
 //   在初始化时一次性调用即可，已验证原生同步帧 API 一次设置即持久生效，无需每拍重扫。
 void BOTC_LeaderPanelSuppress () {
     int p;

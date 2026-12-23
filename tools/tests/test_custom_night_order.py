@@ -207,6 +207,9 @@ class Harness:
         self.funcs["BOTC_RoleIsCustom"] = lambda r: CUSTOM_MIN <= r <= CUSTOM_MAX
         self.funcs["BOTC_RoleIdValid"] = lambda r: 0 <= r <= ROLE_ID_MAX
         self.funcs["BOTC_CustomRoleVisible"] = lambda r: r not in self.hidden
+        # 传奇 / 奇遇不进夜序预览（2026-12-23）；自定义角色默认按镇民处理。
+        self.funcs["BOTC_RoleTeam"] = lambda r: 1
+        self.funcs["BOTC_NightOrderRoleShown"] = self._real("BOTC_NightOrderRoleShown")
         self.funcs["BOTC_NoFirstOf"] = self._no_first
         self.funcs["BOTC_NoOtherOf"] = self._no_other
         self.funcs["BOTC_NightOrderOf"] = self._night_order_of
@@ -325,6 +328,19 @@ class EncodingTests(unittest.TestCase):
         h.call("BOTC_CustomOrdBuild")
         self.assertEqual(h.call("BOTC_OrdKeyOf", 301, 0), 0)
         self.assertEqual(h.call("BOTC_OrdKeyOf", 301, 1), 0)
+
+
+class LegendaryMiraclePreviewTests(unittest.TestCase):
+    """传奇（team 4）/ 奇遇（team 5）不进夜序预览，内置与自定义同口径（2026-12-23）。"""
+
+    def test_panel_filters_every_custom_source(self) -> None:
+        block = function_body("BOTC_CPvRenderSide")
+        # 已插入那一栏 / 未加入（extraN）计数 / 「＋ 未加入」行三处都要过滤。
+        self.assertGreaterEqual(block.count("BOTC_NightOrderRoleShown("), 3)
+
+    def test_story_panel_filters_every_role_source(self) -> None:
+        block = function_body("BOTC_NightOrderShowSet")
+        self.assertGreaterEqual(block.count("BOTC_NightOrderRoleShown("), 3)
 
 
 class DefaultBottomTests(unittest.TestCase):

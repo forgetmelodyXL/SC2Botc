@@ -521,5 +521,47 @@ class WudaoHermitCandidateTests(unittest.TestCase):
         self.assertIsNone(run_function_body(block, scope, {}))          # 悟道者：不按 174 读
 
 
+class HermitCogImpairedTests(unittest.TestCase):
+    """「是隐士」179 自带酒鬼 / 疯子功能：信息可错、能力不生效（2026-12-23）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        cls.body = function_body(cls.text, "BOTC_HermitCogImpaired")
+
+    def run_check(self, board_roles: list[int], seat: int = 7, token: bool = True) -> bool:
+        scope, funcs, _ = hermit_scope(board_roles, seat=seat, mark=174)
+        if token:
+            scope["g_tokOn"].set(((1 * 14) + seat) * 256 + 179, True)
+        return bool(
+            run_function_body(self.body, scope, funcs, params=["q"], args=[seat])
+        )
+
+    def test_board_with_drunk_marks_hermit_impaired(self) -> None:
+        self.assertTrue(self.run_check([174, 14, 0]))
+
+    def test_board_with_lunatic_marks_hermit_impaired(self) -> None:
+        self.assertTrue(self.run_check([174, 38, 0]))
+
+    def test_without_the_token_is_not_impaired(self) -> None:
+        self.assertFalse(self.run_check([174, 14, 0], token=False))
+
+    def test_board_without_cognitive_role_is_not_impaired(self) -> None:
+        self.assertFalse(self.run_check([174, 0]))
+
+    def test_teller_seat_is_not_impaired(self) -> None:
+        self.assertFalse(self.run_check([174, 14, 0], seat=1))
+
+    def test_impairment_is_wired_into_the_shared_check(self) -> None:
+        core = function_body(self.text, "BOTC_SeatImpairedCore")
+        self.assertIn("BOTC_HermitCogImpaired(q)", core)
+        self.assertIn("BOTC_SeatImpaired", self.text)
+
+    def test_game_start_backfills_manual_assignments(self) -> None:
+        open_marks = function_body(self.text, "BOTC_OpeningMarkSync")
+        self.assertIn("BOTC_HermitCogSync(i)", open_marks)
+        self.assertIn("i <= 13", open_marks)
+
+
 if __name__ == "__main__":
     unittest.main()

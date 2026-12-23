@@ -22,7 +22,18 @@
          PingPanel（38）、ConsolePanel（31）、IdleWorkerButton（32）、PylonButton（33）、
          ArmyButton（36）、ResourcePanel（6）已全部由脚本 BOTC_LeaderPanelSuppress()
          遍历 c_syncFrameTypeFirst..Last 一次性 UISetFrameVisible(false) 关闭，
-         实测一次设置即持久生效，此处不再逐帧做 Visible/Alpha/挪屏兜底。 -->
+         实测一次设置即持久生效，此处不再逐帧做 Visible/Alpha/挪屏兜底。
+         【2026-12-23】31 / 36 改为「引擎可见」以恢复 F2 / A / P 等原生热键，
+         界面不能再露出来：这里改用 Alpha=0 + 整块挪到屏幕外（不写 Visible=false，
+         避免连热键一起关掉），原生同步帧的显隐仍由脚本负责。 -->
+    <Frame type="Frame" name="GameUI/UIContainer/ConsoleUIContainer" file="GameUI">
+        <Alpha val="0"/>
+        <Anchor side="Bottom" relative="$parent" pos="Max" offset="4000"/>
+    </Frame>
+    <Frame type="ArmyButton" name="GameUI/UIContainer/ConsoleUIContainer/ArmyButton" file="GameUI">
+        <Alpha val="0"/>
+        <Anchor side="Left" relative="$parent" pos="Min" offset="4000"/>
+    </Frame>
 
     <!-- 右上角原生「盟友」和「资源交易」对话框本体（非按钮同步帧，layout 仍需隐藏）：
          入口按钮已由脚本同步帧关闭，但对话框本身打开后仍需覆写防冒出。 -->

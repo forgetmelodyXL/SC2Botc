@@ -65,6 +65,20 @@ class InfoChannelTests(unittest.TestCase):
         self.assertIn("BOTC_PmStore(g_teller,", block)
         self.assertIn("StringLength(srcTag) > 0", block)
 
+    def test_fake_seat_info_keeps_storyteller_receipt(self) -> None:
+        # 单人测试（电脑 / 假座位）：没有真人客户端时也要给说书人留一条审计回执（2026-12-23）。
+        block = _function_body(self.text, "BOTC_InfoSend")
+        self.assertIn("!BOTC_TestSoloOn()", block)
+        self.assertIn("没有真人客户端", block)
+
+    def test_fortune_teller_choice_not_logged_twice(self) -> None:
+        # 占卜师的目标只由技能确认入口播报一次，答案函数里不再重复播（2026-12-23）。
+        self.assertNotIn('" 选择了 "', _function_body(self.text, "BOTC_FtAnswer"))
+        pick = _function_body(self.text, "BOTC_FtPick")
+        self.assertIn('" 选择了 "', pick)
+        self.assertIn('+ ", " +', pick)
+        self.assertNotIn('+ "、" +', pick)
+
     def test_align_change_has_single_template(self) -> None:
         self.assertFalse("【阵营转变】你的阵营转变为" in self.text)
         # 灵言师并入后不再有【信息】口径的阵营转变
@@ -128,9 +142,13 @@ class SoloTestModeTests(unittest.TestCase):
         # 只有 InfoSend / InfoSeat 两个真实发送点还保留 BOTC_PmInfo(g_who[...])
         self.assertEqual(self.text.count("BOTC_PmInfo(g_who["), 2)
 
-    def test_test_mode_only_available_with_fake_seats(self) -> None:
+    def test_test_mode_available_with_fake_seats_or_single_player(self) -> None:
+        # 有假座位 / 单人加电脑都算测试局；多人局仍不出现（2026-12-23）。
         avail = _function_body(self.text, "BOTC_TestSoloAvailable")
-        self.assertIn("return g_fakeSeatsOn;", avail)
+        self.assertIn("if (g_fakeSeatsOn)", avail)
+        self.assertIn("return true;", avail)
+        self.assertIn("BOTC_SeatHasHuman(q)", avail)
+        self.assertIn("humans <= 0", avail)
         self.assertIn("g_specTestBtn = BOTC_NewButton", self.text)
         render = _function_body(self.text, "BOTC_TestSoloRender")
         self.assertIn("BOTC_TestSoloAvailable()", render)

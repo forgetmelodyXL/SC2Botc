@@ -171,6 +171,7 @@ def base_funcs(scope: dict, roles=None, dead=None) -> dict:
         "BOTC_HarmTokFromDemon": lambda q, t: False,
         "BOTC_LleechPoisonOn": lambda: True,
         "BOTC_AngelSkillBlocked": lambda q: False,
+        "BOTC_HermitCogImpaired": lambda q: False,
         "BOTC_MissionaryActive": lambda: False,
         "BOTC_NameStr": lambda q: f"{q}号",
         "BOTC_GrimRender": lambda ob: calls.__setitem__("grim", calls["grim"] + 1),

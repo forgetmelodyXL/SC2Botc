@@ -164,6 +164,8 @@ class EvilInfoHarness:
         self.scope: dict = {
             "g_teller": TELLER,
             "g_nightNum": 1,
+            "g_dayNum": 0,
+            "g_started": True,
             "g_evilStep": 0,
             "g_evilInfoDone": False,
             "g_autoOn": False,
@@ -312,6 +314,8 @@ class EvilInfoHarness:
     # ── 调用 ──────────────────────────────────────────────────
     def step(self, night: int) -> bool:
         self.scope["g_nightNum"] = night
+        # 真正的第二夜起一定已经过了一个白天（天号 >= 1），用于区分「首夜编号异常」。
+        self.scope["g_dayNum"] = max(0, night - 1)
         return bool(self.funcs["BOTC_AutoWakeEvilStep"]())
 
     def run_until_done(self, night: int, limit: int = 12) -> int:
@@ -472,13 +476,15 @@ class FirstNightEvilInfoWiringTests(unittest.TestCase):
         body = function_body("BOTC_AutoWakeEvilStep")
         self.assertNotIn("g_nightNum != 1", body)
         self.assertIn("g_evilInfoDone", body)
+        self.assertIn("g_started", body)
         self.assertIn("g_nightNum > 1", body)
 
     def test_done_flag_is_reset_per_game_and_kept_across_restart(self) -> None:
         self.assertIn("g_evilInfoDone = false", function_body("BOTC_GrimInitData"))
         self.assertIn("g_evilInfoDone = false", function_body("BOTC_ResetGameVars"))
         reset = function_body("BOTC_AutoWakeReset")
-        self.assertIn("g_evilInfoDone || g_evilStep <= 0", reset)
+        self.assertIn("g_evilStep = 0", reset)
+        self.assertNotIn("g_evilInfoDone || g_evilStep <= 0", reset)
 
     def test_empty_side_receipts_exist(self) -> None:
         self.assertIn("没有可通知的爪牙", function_body("BOTC_SendFirstNightMinionInfo"))

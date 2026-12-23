@@ -25,6 +25,15 @@ sys.path.insert(0, str(TOOL_ROOT))
 from galaxy_check import mask_galaxy_comments_and_strings, matching_brace  # noqa: E402
 
 SCRIPT = PROJECT_ROOT / "scripts" / "BOTC.galaxy"
+LAYOUT = (
+    PROJECT_ROOT
+    / "assets"
+    / "game"
+    / "Base.SC2Data"
+    / "UI"
+    / "Layout"
+    / "BotcChatHide.SC2Layout"
+)
 NATIVES = (
     PROJECT_ROOT
     / "tools"
@@ -106,6 +115,29 @@ class SyncFrameNumberTests(unittest.TestCase):
         self.assertEqual(constants["c_syncFrameTypeIdleWorkerButton"], 32)
         self.assertEqual(constants["c_syncFrameTypeStatusUI"], 35)
         self.assertEqual(constants["c_syncFrameTypeArmyButton"], 36)
+
+
+class LayoutHidesConsoleVisualTests(unittest.TestCase):
+    """31 / 36 引擎可见后，界面要靠 layout 的 Alpha=0 + 挪屏藏掉（不能再用 Visible=false 关热键）。"""
+
+    def setUp(self) -> None:
+        self.layout = LAYOUT.read_bytes().decode("utf-8-sig")
+
+    def _block(self, name: str) -> str:
+        start = self.layout.index(f'name="{name}"')
+        end = self.layout.index("</Frame>", start)
+        return self.layout[start:end]
+
+    def test_console_container_alpha_hidden(self) -> None:
+        block = self._block("GameUI/UIContainer/ConsoleUIContainer")
+        self.assertIn('<Alpha val="0"/>', block)
+        self.assertIn('offset="4000"', block)
+        self.assertNotIn('<Visible val="false"/>', block)
+
+    def test_army_button_alpha_hidden(self) -> None:
+        block = self._block("GameUI/UIContainer/ConsoleUIContainer/ArmyButton")
+        self.assertIn('<Alpha val="0"/>', block)
+        self.assertNotIn('<Visible val="false"/>', block)
 
 
 if __name__ == "__main__":

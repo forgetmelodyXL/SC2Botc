@@ -121,6 +121,16 @@
 - 【翻云覆雨（21）】（2026-12-23）：21 号板为固定民间剧本，`g_boardRoleN[21] = 25`（镇民 13 / 外来者 5 / 爪牙 4 / 恶魔 3），槽位顺序按剧本映射表；`g_boardLegacy[21]` 带灯神（176，默认开启）与私货商人·疯子助手（175，默认关闭）。灯神只作传奇归属 / 图标基底，隐士 4 条可选规则以「灯神 · 隐士 × …」相克词条显示，`g_jinxA` / `g_jinxB` 不写 176；开局后「添加传奇角色」按钮隐藏（`BOTC_BsBtnRender`），灯神不能中途加入。封面 `botc_board_fanyun.dds` 为 256×256、32bpp BGRA、未压缩、单 mip。
 - 【无神论随机配板】（2026-12-23）：`g_athDeal` 为真时 `BOTC_DealEvilRoleCount()` 返回 0，`BOTC_Deal` 走纯善良分支（不抽恶魔 / 爪牙，`demonPick = -1`、`mc = 0`，`maxOc = n`），并跳过赏金猎人转邪恶；其余剧本的邪恶名额仍是「1 恶魔 + 基础爪牙数」，行为不变。
 
+- 【首夜互认 · 一局一次 + 补充清单】（2026-12-23）：`BOTC_AutoWakeEvilStep()` 不再用夜号判首夜，改为「游戏正式开始（`g_started`）后 + 本局还没发过（`g_evilInfoDone`）」，只有「夜号 > 1 且天号 > 0」才记成已发；`BOTC_AutoWakeReset()` 重新无条件把 `g_evilStep` 归零，避免上一段未完成进度吞掉整段互认。点【开始唤醒】时，`BOTC_WakeListHint()` 在首夜清单里补列「爪牙与恶魔互相得知」，说书人能看到这一步确实存在。
+
+- 【隐士（174）·「是隐士」179 自动放置与自带功能】（2026-12-23）：除 `BOTC_Deal` / `BOTC_RsApply` 外，`BOTC_OpeningMarkSync()` 在【游戏正式开始】对所有座位补一次 `BOTC_HermitCogSync()`（幂等），固定板 / 说书人手动改身份同样会拿到 179 与「以为的角色」。新增 `BOTC_HermitCogImpaired()` 接入 `BOTC_SeatImpairedCore()`：剧本存在酒鬼（14）或疯子（38）且带 179 时，隐士按对应认知偏差处理（信息可错、能力不生效），不再额外打「是酒鬼」8 /「是疯子」49；身份读取与「以为的角色」显示不变。隐士的 -0/-1 同时进入 `BOTC_StartCompCheck()`：与 `BOTC_Deal()` 一样按剧本角色池判断是否有其他外来者可减；校验失败只报允许开始游戏的外来者数量集合与当前数量，不再逐项列出角色修正。
+
+- 【传奇 / 奇遇不进夜序预览】（2026-12-23）：新增 `BOTC_NightOrderRoleShown()`，team 4（传奇）/ team 5（奇遇）角色（含自定义 301..500）不再进入剧本页夜序预览、游戏内夜序面板与夜序调整列表；只过滤显示集合，`g_noAllFirst` / `g_noAllOther`、自定义插入键与实际结算不变（180 亡魂 / 181 暴乱照旧）。
+
+- 【单人测试 · 情报审计】（2026-12-23）：`BOTC_InfoSend()` 遇到没有真人客户端的座位（电脑 / 假座位）时，除 `BOTC_TestSeatSink()` 外，未开测试模式也要给说书人私聊留一条「没有真人客户端（电脑 / 假座位），内容：…」；`BOTC_TestSoloAvailable()` 改为「有假座位或除说书人外无第二真人」，单人加电脑的局也能开关测试模式、用代理座位。
+
+- 【灯神（176）· 开局公开相克规则与全体指认阶段】（2026-12-23）：`BOTC_LegacyAnnounce()` 在板子带灯神时，把 `g_jinxOwner == 176` 且 `BOTC_JinxShown()` 为真的相克词条逐条播到公聊（标题取 `BOTC_JinxTitle()`，正文由三段拼成）。`BOTC_PointStart()` 增加 `g_chatMode == 2` 判定：全体指认只在白天的公聊阶段可用。
+
 - **毕业考试（18）· 默认带入骗人精**（2026-12-23）：板 18 的传奇候选里只有骗人精（182），由 `BOTC_LegacyApply()` 在 `b == 18` 时默认开启；1–17 / 19–21 不列候选，自定义剧本（7）可以在「传奇/奇遇」里勾选但默认关闭。骗人精不自动触发、不改写信息、不放 token，是否给出「有问题」的信息、何时把 token 229「失去能力（骗人精）」放到角色标记旁，全部由说书人裁定。
 
 **DLC 剧本只使用自己的角色集合**（2026-12-16）：`g_boardRole` / `g_boardRoleN` 的第 101 槽是该剧本的独立角色池（当前占位为 `0`），不是原版角色池的延伸。所有按「当前板子」取角色的路径（夜序视图 `BOTC_NightOrderRender`、`BOTC_KeyInPlay`、`BOTC_FakeRandomMarks`、`BOTC_GridPlan` / `BOTC_GridBuildCat`、`BOTC_RsRandomSyncOutsiders`、`BOTC_ManInfoDreamer`、`BOTC_TestHag`、`BOTC_HasCustomRoleOnBoard` / `BOTC_BoardHasCustomRole`、`BOTC_BoardHasRole`、`BOTC_BluffRoll`）都必须按 `BOTC_BoardValid()` 判断，只有 `g_board < 1`（还没选板）才回退到 1 号板；不得为了让 DLC 板取到角色而把原版角色池写进 DLC 槽位。角色清单接入前，选板点击由 `BOTC_ClickDo` 按 `BOTC_BoardIsDlc()` 拦截并公聊提示，`BOTC_BoardSelect` / `BOTC_BoardStart` / `BOTC_BoardStartGo` / `BOTC_BoardPick` 与 `-board` 命令同样不放行 DLC。
