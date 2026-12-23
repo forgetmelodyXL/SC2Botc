@@ -108,15 +108,16 @@
 | 15 | 移花接木 |
 | 16 | 各怀鬼胎 |
 | 17 | 牵丝戏 |
+| 18 | 毕业考试 |
 | 101 | 西西里街 |
 
-板号规则 `1–50 / 51–100 / 101–150`：1–50 为官方剧本，51–100 为半原创角色 DLC，101–150 为完全原创角色 DLC（101 = 「西西里街」，角色清单待接入）；18 为历史遗留号已废弃，旧 18 与旧 200 由 `BOTC_BoardRemapLegacy()` 映射到 101；最大板号 150。三个区间连续，判合法一律用 `BOTC_BoardValid()`（区间内且不等于 18），分类用 `BOTC_BoardIsOfficial()` / `BOTC_BoardIsHalfDlc()` / `BOTC_BoardIsFullDlc()`。涉及板子数量、投票、分类和容量时，必须同时核对 `BOTC_BoardAtSlot()`、`BOTC_BoardName()`、实际初始化、`g_boardVote` 等固定数组和 UI；不要把编号上限当成可选数量或投票者数组长度。新增板号前先扩容 `g_boardRole[38656]` 等容量（单个数组必须 < 65536）。
+板号规则 `1–50 / 51–100 / 101–150`：1–50 为官方剧本，51–100 为半原创角色 DLC，101–150 为完全原创角色 DLC（101 = 「西西里街」，角色清单待接入）；18 为「毕业考试」，旧 200 由 `BOTC_BoardRemapLegacy()` 映射到 101，旧 18 不再映射；最大板号 150。三个区间连续，判合法一律用 `BOTC_BoardValid()`，分类用 `BOTC_BoardIsOfficial()` / `BOTC_BoardIsHalfDlc()` / `BOTC_BoardIsFullDlc()`。涉及板子数量、投票、分类和容量时，必须同时核对 `BOTC_BoardAtSlot()`、`BOTC_BoardName()`、实际初始化、`g_boardVote` 等固定数组和 UI；不要把编号上限当成可选数量或投票者数组长度。新增板号前先扩容 `g_boardRole[38656]` 等容量（单个数组必须 < 65536）。
 
-**DLC 剧本只使用自己的角色集合**（2026-12-16）：`g_boardRole` / `g_boardRoleN` 的第 200 槽是该剧本的独立角色池（当前占位为 `0`），不是原版角色池的延伸。所有按「当前板子」取角色的路径（夜序视图 `BOTC_NightOrderRender`、`BOTC_KeyInPlay`、`BOTC_FakeRandomMarks`、`BOTC_GridPlan` / `BOTC_GridBuildCat`、`BOTC_RsRandomSyncOutsiders`、`BOTC_ManInfoDreamer`、`BOTC_TestHag`、`BOTC_HasCustomRoleOnBoard` / `BOTC_BoardHasCustomRole`、`BOTC_BoardHasRole`、`BOTC_BluffRoll`）都必须按 `BOTC_BoardValid()` 判断，只有 `g_board < 1`（还没选板）才回退到 1 号板；不得为了让 DLC 板取到角色而把原版角色池写进 DLC 槽位。角色清单接入前，选板点击由 `BOTC_ClickDo` 按 `BOTC_BoardIsDlc()` 拦截并公聊提示，`BOTC_BoardSelect` / `BOTC_BoardStart` / `BOTC_BoardStartGo` / `BOTC_BoardPick` 与 `-board` 命令同样不放行 DLC。
+**DLC 剧本只使用自己的角色集合**（2026-12-16）：`g_boardRole` / `g_boardRoleN` 的第 101 槽是该剧本的独立角色池（当前占位为 `0`），不是原版角色池的延伸。所有按「当前板子」取角色的路径（夜序视图 `BOTC_NightOrderRender`、`BOTC_KeyInPlay`、`BOTC_FakeRandomMarks`、`BOTC_GridPlan` / `BOTC_GridBuildCat`、`BOTC_RsRandomSyncOutsiders`、`BOTC_ManInfoDreamer`、`BOTC_TestHag`、`BOTC_HasCustomRoleOnBoard` / `BOTC_BoardHasCustomRole`、`BOTC_BoardHasRole`、`BOTC_BluffRoll`）都必须按 `BOTC_BoardValid()` 判断，只有 `g_board < 1`（还没选板）才回退到 1 号板；不得为了让 DLC 板取到角色而把原版角色池写进 DLC 槽位。角色清单接入前，选板点击由 `BOTC_ClickDo` 按 `BOTC_BoardIsDlc()` 拦截并公聊提示，`BOTC_BoardSelect` / `BOTC_BoardStart` / `BOTC_BoardStartGo` / `BOTC_BoardPick` 与 `-board` 命令同样不放行 DLC。
 
 ### 2.2 选板 UI 与人数
 
-- 选板页有四个一级分类，从左到右依次为官方剧本、民间剧本、华灯初上、DLC 剧本。官方剧本含 1“暗流涌动”、2“黯月初升”、3“梦殒春宵”；民间剧本含 4“瓦釜雷鸣”、5“夜半狂欢”、6“罂粟花开”、8“横行霸道”、9“何方教众”、11“心理博弈 XI”、12“信口雌黄”、13“全员追忆”，自定义剧本入口位于该分类第一格，由说书人点击；华灯初上含 10“风雅集”、14“成双成对”、15“移花接木”、16“各怀鬼胎”、17“牵丝戏”；DLC 剧本页（`g_boardPage == 4`）当前只有 200“西西里街”，100..199 预留给半原创角色 DLC。
+- 选板页有四个一级分类，从左到右依次为官方剧本、民间剧本、华灯初上、DLC 剧本。官方剧本含 1“暗流涌动”、2“黯月初升”、3“梦殒春宵”；民间剧本含 4“瓦釜雷鸣”、5“夜半狂欢”、6“罂粟花开”、8“横行霸道”、9“何方教众”、11“心理博弈 XI”、12“信口雌黄”、13“全员追忆”、18“毕业考试”，自定义剧本入口位于该分类第一格，由说书人点击；华灯初上含 10“风雅集”、14“成双成对”、15“移花接木”、16“各怀鬼胎”、17“牵丝戏”；DLC 剧本页（`g_boardPage == 4`）当前只有 101“西西里街”，51..100 / 101..150 预留给半原创 / 完全原创角色 DLC。
 - 各分类均使用最多 12 格（6 列 × 2 行）的单页布局，具体格子以 `BOTC_BoardAtSlot()` 的当前映射为准。
 - 只有说书人能切换分类，进入倒计时后禁止切换。
 - 选板页不再提供手动人数修正；参与人数按实际在场玩家自动统计并显示为只读文字。
@@ -181,7 +182,7 @@
 - 【无神论者（83）· 胜负判定】（用户 2026-12-20 定稿）：说书人不是邪恶阵营的队友，也不并入善良方，不参与阵营结算。判定只有一条线 —— 处决说书人那一刻，**真无神论者的能力是否有**效：`BOTC_AtheistTrueSeat()` 只认 `BOTC_AbilityWorks(q, 83)`（真身 / 哲学家 / 食人族 / 赋予能力 / 麻脸巫婆中途创造都算；中毒 / 醉酒 / token 224 / 酒鬼与提线木偶的伪装 / 只是剧本挂名都不算；**已死亡仍然算在场**，与角色卡「即使你已死亡」一致），`BOTC_TellerExecWinSide()` 返回 0（善良胜）或 1（邪恶胜），由 `BOTC_ExecToggleAt(1, -1)` 交给唯一的胜负出口 `BOTC_ShowWin()`。原来「无神论者 + 只剩两人 → 说书人胜（side 2）」整条作废，改由 `BOTC_LastTwoWinSide()` 判：有邪恶照常判邪恶胜（路径 a），纯无神论者局（`BOTC_EvilTotalAll() == 0`）这条不结束游戏，只私聊说书人，继续到有人处决说书人（路径 b / c）。处决说书人只结算胜负，不动任何玩家的存活与阵营。说书人可被提名的条件不变（剧本含 83 或自定义剧本）。政客（97）沿用现有 `BOTC_PoliticianAsk()`：落败一方能力有效的政客可由说书人转阵营并获胜。另：判负出口统一经 `BOTC_WinSideForDisplay()` 归一 —— 结算时 `BOTC_EvilTotalAll() == 0`（场上没有任何邪恶阵营玩家）而结果是善良落败时，改走 side 2「说书人胜利」的展示与统计口径（说书人单独获胜、所有玩家按落败计、不弹政客），结算面板标题显示「说书人胜利」，不再按邪恶胜利展示；有邪恶玩家时 side 1 不变。自动用例见 `tools/tests/test_atheist_win.py`（43 条）。
 - 胜利检查统一走 `BOTC_CheckWin()`。自定义恶魔（`301..500`）与原创 DLC 恶魔（`501..1000`）跟内置恶魔一样参与无恶魔 / 小怪宝检测、死亡后的恶魔离场检查和胜负计数，不得因内置角色表边界被当成无恶魔。`g_demonKind` 记录的是死亡恶魔的真实角色 ID：`BOTC_MarkDeadPlainCore()`、`BOTC_MarkDeathRowTokCore()`、`BOTC_DemonGoneCheck()` 三处记录点用同一条 `BOTC_RoleIdValid() && BOTC_RoleTeam() == 3` 守卫，`0..1000` 内的合法恶魔都记（用户 2026-12-16）；`BOTC_PromoteTo()` 只在记录值不是合法恶魔时才回退默认小恶魔（`21`），红唇女郎 / 传位因此原样继承自定义恶魔。
 - 小怪宝恶人频道（`BOTC_LmCollect()`）只收真实身份为爪牙（阵营 2）的玩家：恶魔、镇民、外来者一律不进，提线木偶（93）排除；小怪宝照看者按魔典原本角色判定（爪牙照看者保留，镇民 / 外来者照看者不进），不看 `g_startEvil` 与「善良(14) / 邪恶(15)」token；1 分钟提醒 `BOTC_PartyRemindSend()` 只发给当前频道成员。
-- 【小怪宝局判定】（用户 2026-12-17）：只有剧本角色池含小怪宝（112）且在场爪牙角色 = 当前人数表基础爪牙 +1（5–9 人 2 名、10–12 人 3 名）时才判定为小怪宝局并放行 0 恶魔开局（`BOTC_LmMinionNeed()` 取基础爪牙 +1，`BOTC_LmMinionSlots()` 数阵营 2 座位 + 小怪宝占位格，`BOTC_LmSetupOk()` 统一判定）；剧本没有小怪宝或爪牙数量不符时不再按小怪宝结算，`BOTC_LmDetectNoDemon()` 只给说书人一条可读提示，`BOTC_StartCompCheck()` 以「场上没有恶魔」原因拦下正式开始（自定义剧本板 7 也只保留这一条校验）。随机配板抽到小怪宝时 `g_lmOn` 按「基础爪牙 + 恶魔那一格 = 基础爪牙 +1」预先标记，与开局判定同一口径；召唤师（150）与无神论者（83）局的 0 恶魔不受影响。
+- 【小怪宝局判定】（用户 2026-12-17）：只有剧本角色池含小怪宝（112）且在场爪牙角色 = 当前人数表基础爪牙 +1（5–9 人 2 名、10–12 人 3 名）时才判定为小怪宝局并放行 0 恶魔开局（`BOTC_LmMinionNeed()` 取基础爪牙 +1，`BOTC_LmMinionSlots()` 数阵营 2 座位 + 小怪宝占位格，`BOTC_LmSetupOk()` 统一判定）；剧本没有小怪宝或爪牙数量不符时不再按小怪宝结算，`BOTC_LmDetectNoDemon()` 只给说书人一条可读提示，`BOTC_StartCompCheck()` 以「场上没有恶魔」原因拦下正式开始（自定义剧本板 7 也只保留这一条校验）。随机配板抽到小怪宝时 `g_lmOn` 按「基础爪牙 + 恶魔那一格 = 基础爪牙 +1」预先标记，与开局判定同一口径；召唤师（150）与无神论者（83）局的 0 恶魔不受影响。召唤师在场时 `BOTC_LmSetupOk()` 由 `BOTC_RoleInPlay(150)` 直接判假，即使爪牙数量刚好 +1 也不会被误判成小怪宝局（2026-12-23）。
 - 胜负结算时 `BOTC_ShowWinNow()` 自动调用 `BOTC_ReplayReveal()`，把说书人真魔典（身份 + 全部 token）公开给全场；【复盘（公开魔典）】与【取消正式开始】在结算阶段隐藏，说书人只能点【重新开始】进入下一轮。
 - 新局清空全部观察者的 token、死人票、提名票、处决名额和复活动画。
 - 【开局前阵营 token · 首夜提醒】游戏正式开始前允许说书人对在场玩家打「善良(14) / 邪恶(15)」

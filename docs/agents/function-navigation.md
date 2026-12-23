@@ -13,7 +13,7 @@
 - 中途退出 / 说书人退出：`BOTC_LeftCheck()`、`BOTC_TellerLeftHandover()`、`BOTC_ClearLeftSeats()`。
 - 身份能力：`BOTC_SeatTrueRole()`、`BOTC_SetSeatRole()`、`BOTC_HasAbility()`、`BOTC_AbilityWorks()`、`BOTC_AbilitySeat()`、`BOTC_AbilityInPlay()`、`BOTC_SeatImpaired()`、`BOTC_SourceGoneCleanup()`。
 - 角色数据：`BOTC_GrimInitData()`、`BOTC_InitRoleTexts()`、`BOTC_BoardHasRole()`、`BOTC_RoleOnBoard()`。
-- 板子：`BOTC_BoardOpen()`、`BOTC_BoardRender()`、`BOTC_BoardPick()`、`BOTC_BoardFinish()`、`BOTC_BoardSwitch()`。
+- 板子：`BOTC_BoardOpen()`、`BOTC_BoardRender()`、`BOTC_BoardPick()`、`BOTC_BoardFinish()`、`BOTC_BoardSwitch()`、`BOTC_BoardManualWakeOnly()`。
 - 自定义板：`BOTC_CustomOpenSlot()`、`BOTC_CustomSection()`、`BOTC_CustomSaveBank()`、`BOTC_CustomLoadBank()`、`BOTC_CustomBankApply()`。
 - 自定义剧本分享码：`BOTC_BuildShare()`、`BOTC_ShareOpen()`、`BOTC_ShareClose()`、`BOTC_ShareExport()`、`BOTC_ShareImport()`、`BOTC_ShareDecode()`、`BOTC_ShareCheck()`、`BOTC_ShareBuild()`、`BOTC_ShareApply()`。
 - 私货商人：`BOTC_BootleggerCapture()`、`BOTC_BootleggerEditRefresh()`、`BOTC_BootleggerEffectiveText()`、`BOTC_BootleggerSyncText()`、`BOTC_BootleggerAnnounce()`。

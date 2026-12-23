@@ -45,7 +45,7 @@ def _function_body(text: str, name: str) -> str:
 class BoardNumberingTests(unittest.TestCase):
     """板号规则（2026-12-16 终版）：1–50 官方 / 51–100 半原创 DLC / 101–150 完全原创 DLC。
 
-    三个区间连续、单表按板号索引；18 为历史遗留号已废弃，旧 18 与旧 200 映射到 101。
+    三个区间连续、单表按板号索引；18 为「毕业考试」，旧 200 映射到 101（18 不再映射）。
     """
 
     @classmethod
@@ -68,9 +68,7 @@ class BoardNumberingTests(unittest.TestCase):
         return [(int(a), int(b)) for a, b in re.findall(r"b >= (\d+) && b <= (\d+)", body)]
 
     def valid(self, b: int) -> bool:
-        if b < 1 or b > self.max:
-            return False
-        return b != 18
+        return 1 <= b <= self.max
 
     # ── 编号区间 ───────────────────────────────────────────────────────────
     def test_ranges_match_spec(self) -> None:
@@ -83,17 +81,17 @@ class BoardNumberingTests(unittest.TestCase):
         self.assertIn("BOTC_BoardIsFullDlc(b)", dlc)
 
     def test_valid_board_numbers(self) -> None:
-        for b in (1, 2, 13, 17, 50, 51, 100, 101, 150):
+        for b in (1, 2, 13, 17, 18, 50, 51, 100, 101, 150):
             self.assertTrue(self.valid(b), b)
 
     def test_invalid_board_numbers(self) -> None:
-        for b in (-1, 0, 18, 151, 200, 300):
+        for b in (-1, 0, 151, 200, 300):
             self.assertFalse(self.valid(b), b)
 
-    def test_board_valid_function_excludes_retired_18(self) -> None:
+    def test_board_valid_function_accepts_18(self) -> None:
         body = _function_body(self.text, "BOTC_BoardValid")
-        self.assertIn("b < 1 || b > BOTC_BoardMax()", body)
-        self.assertIn("b != 18", body)
+        self.assertIn("b >= 1 && b <= BOTC_BoardMax()", body)
+        self.assertNotIn("b != 18", body)
         self.assertFalse("BOTC_BoardCount" in self.text)
         self.assertIsNone(re.search(r"b > 17(?!\d)", self.text))
 
@@ -124,9 +122,11 @@ class BoardNumberingTests(unittest.TestCase):
         self.assertIn("g_boardRoleN[101] = 0;", self.text)
         self.assertIn("g_boardLegacyN[101] = 0;", self.text)
         for gone in ("g_boardRoleN[200]", "g_boardLegacyN[200]",
-                     "g_boardRoleN[18]", "g_boardLegacyN[18]",
-                     "g_boardRole[(18 * 256)", "g_boardRole[(200 * 256)"):
+                     "g_boardRole[(200 * 256)"):
             self.assertNotIn(gone, self.text)
+        # 18 = 毕业考试，角色池已接入
+        self.assertIn("g_boardRoleN[18] = 25;", self.text)
+        self.assertIn("g_boardRole[(18 * 256)", self.text)
         # 1..17 的既有角色池不受影响
         self.assertIn("g_boardRoleN[17] = 25;", self.text)
         self.assertIn("g_boardRole[(17 * 256)", self.text)
@@ -135,7 +135,8 @@ class BoardNumberingTests(unittest.TestCase):
 
     def test_legacy_boards_remap_to_101(self) -> None:
         body = _function_body(self.text, "BOTC_BoardRemapLegacy")
-        self.assertIn("b == 18 || b == 200", body)
+        self.assertIn("b == 200", body)
+        self.assertNotIn("b == 18", body)
         self.assertIn("return 101;", body)
         for name in ("BOTC_BoardSelect", "BOTC_BoardStartGo", "BOTC_BoardPick"):
             self.assertIn("BOTC_BoardRemapLegacy(", _function_body(self.text, name), name)
@@ -156,7 +157,8 @@ class BoardNumberingTests(unittest.TestCase):
     def test_board_page_maps_dlc_slot_to_101(self) -> None:
         body = _function_body(self.text, "BOTC_BoardAtSlot")
         self.assertIn("return 101;", body)
-        self.assertNotIn("return 18;", body)
+        # 18 只出现在「民间剧本」页的毕业考试槽位，不再作为旧 DLC 槽位
+        self.assertIn("if (slot == 9) {\r\n            return 18;", body)
         self.assertNotIn("return 200;", body)
 
     def test_board_icon_asset_matches_sibling_format(self) -> None:

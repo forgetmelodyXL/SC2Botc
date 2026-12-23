@@ -17,6 +17,10 @@
 >
 > 仍成立：BGRA 未压缩且无 mipmap；`assets/source` 与 `assets/game` 会漂移；LFS 指针可能被当图片打进地图；
 > 126 号只有 DDS、没有 PNG 源图；`base/BOTC.SC2Map` 才是资产大头；图集 / 合图在本项目里做不到。
+>
+> **2026-12-23 增量（未重算本文快照）**：新增 18「毕业考试」封面 `assets/game/botc_board_byks.dds`
+> （262,272 B）与源图 `assets/source/board_18_biyekaoshi.png`（254,207 B），均为 LFS；上文文件数 / 总量仍是
+> 2026-12-18 的基数。
 
 审计对象：`assets/game`、`assets/source`、`data/local_assets`、`base/BOTC.SC2Map` 及构建实际收集的图片。
 审计基线：main `a9ddfe3`。本次**没有**改资源、没有提交、没有 `build` / `inspect` / 实机。

@@ -5,7 +5,9 @@
   "name_en": "Plague Doctor",
   "team": "outsider",
   "alignment": "good",
-  "script": [],
+  "script": [
+    "毕业考试"
+  ],
   "collection": null,
   "ability_categories": [
     "获得能力",

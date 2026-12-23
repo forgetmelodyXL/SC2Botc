@@ -160,7 +160,7 @@ class PanelHarness:
             self.scope["g_boardRole"].set((board * 256) + i, r)
         self.scope["g_boardRoleN"].set(board, len(roles))
         self.funcs = {
-            "BOTC_BoardValid": lambda b: 1 <= b <= 150 and b != 18,
+            "BOTC_BoardValid": lambda b: 1 <= b <= 150,
             "BOTC_RoleIdValid": lambda r: 0 <= r <= ROLE_ID_MAX,
             "BOTC_RoleTeam": lambda r: ROLE_TEAM.get(r, 0),
             "BOTC_RoleInPlay": lambda r: False,
@@ -260,7 +260,7 @@ class TokenHarness:
         self.scope["g_boardRoleN"].set(board, len(roles))
         self.in_play = set(in_play)
         self.funcs = {
-            "BOTC_BoardValid": lambda b: 1 <= b <= 150 and b != 18,
+            "BOTC_BoardValid": lambda b: 1 <= b <= 150,
             "BOTC_RoleIdValid": lambda r: 0 <= r <= ROLE_ID_MAX,
             "BOTC_RoleTeam": lambda r: ROLE_TEAM.get(r, 0),
             "BOTC_RoleInPlay": lambda r: r in self.in_play,
