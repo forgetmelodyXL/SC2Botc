@@ -3,7 +3,7 @@
 覆盖用户拍板后的验收点：
     · 18 是合法板号，旧 18 不再重映射到 101；
     · 25 个内置角色、镇民 13 / 外来者 4 / 爪牙 4 / 恶魔 4，且与 roles/ 规格阵营一致；
-    · 板名 / 玩家 3 星 / 说书人 5 星 / 选板页民间剧本槽位 / 封面资源；
+    · 板名 / 选板页民间剧本槽位 / 封面资源；
     · 本板禁止自动唤醒（点自动唤醒只提示并拒绝），换板 / 新局靠 g_board 复位；
     · 本板手动唤醒只建立私聊，不弹能力面板、不发信息、不请求目标；
     · 召唤师（150）在场时不会被误判成小怪宝局。
@@ -167,12 +167,10 @@ class BoardContentTests(unittest.TestCase):
         self.assertIsNone(re.search(r'g_roleName\[[^\]]+\] = "解密大师"', RAW))
         self.assertEqual(ROLES[16], 109)
 
-    def test_name_difficulty_and_cover(self) -> None:
+    def test_name_and_cover(self) -> None:
         name_body = body("BOTC_BoardName")
         self.assertIn('if (b == 18) {', name_body)
         self.assertIn('return "毕业考试";', name_body)
-        self.assertIn("if (b == 18) { return 3; }", body("BOTC_BoardPlayerDiff"))
-        self.assertIn("if (b == 18) { return 5; }", body("BOTC_BoardTellerDiff"))
         pic_body = body("BOTC_BoardPic")
         self.assertIn('if (b == 18) {', pic_body)
         self.assertIn('return "botc_board_byks.dds";', pic_body)

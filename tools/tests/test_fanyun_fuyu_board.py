@@ -110,9 +110,7 @@ class FanyunBoardDataTests(unittest.TestCase):
         for forced_off in ("g_legacyOn[176] = false;",):
             self.assertNotIn(forced_off, body)
 
-    def test_difficulty_and_cover(self) -> None:
-        self.assertIn("if (b == 21) { return 4; }", function_body(self.text, "BOTC_BoardPlayerDiff"))
-        self.assertIn("if (b == 21) { return 4; }", function_body(self.text, "BOTC_BoardTellerDiff"))
+    def test_cover(self) -> None:
         self.assertIn('return "botc_board_fanyun.dds";', function_body(self.text, "BOTC_BoardPic"))
 
 

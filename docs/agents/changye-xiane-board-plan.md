@@ -5,7 +5,7 @@
 
 > 状态：**已落地**（2026-12-23，独立分支 `feat/changye-xiane-board20`，未合并 `main`）。
 > 落地基线：`main` @ `3b4d7f2`；落地后脚本 128,786 行 / 8,064,588 字节。
-> 本文件同时是落地记录：板号、槽位、封面、星级与逐角色映射以本文为准。
+> 本文件同时是落地记录：板号、槽位、封面与逐角色映射以本文为准。
 > 第 1–6 节是立项时的方案正文（行号为当时快照，实施时按函数名重新定位）；第 7 节起是实际落地结果。
 > 输入：用户上传的 `772#长夜险恶-鸭木布拉夫钟楼小镇.json`（25 个角色 + 5 条相克 + 2 条状态说明）。
 
@@ -269,12 +269,11 @@ B7A2U272E2G2H2J2R2T2U3A3H3M3T3V474H4K4P4R595G5Q63656B6V6V
 | --- | --- | --- |
 | 1 | `BOTC_BoardName()` | `b == 20` → `"长夜险恶"` |
 | 2 | `BOTC_BoardAtSlot()` | 「民间剧本」页（`g_boardPage == 2`）第 11 格（`slot == 11`）→ 20；第 9 / 10 格留给并行分支的 18 / 19，本分支返回 0（空格子） |
-| 3 | `BOTC_BoardPlayerDiff()` / `BOTC_BoardTellerDiff()` | 玩家 3 星 / 说书人 3 星（**星级待用户确认**） |
-| 4 | `BOTC_BoardPic()` | `botc_board_cyxe.dds`（用户 2026-12-23 提供的正式封面；源图 `assets/source/board_20_changyexiane.png`） |
-| 5 | `g_boardRoleN[20] = 25` + `g_boardRole[(20*256)+i]` | 按表 1.1 顺序写入 25 个索引；`g_boardLegacyN[20] = 0` |
-| 6 | 传奇 / 奇遇 | 无需手写：`BOTC_BoardLegacyAddAll()` 已把 173 / 177 / 178 自动挂到除 7、18 以外的所有板 |
-| 7 | `roles/role_*.json` | 25 个角色的 `script` 数组追加「长夜险恶」，否则 `role index --check` 会报三方不一致 |
-| 8 | 回归用例 | `tools/tests/test_board20_changyexiane.py`：板号合法、板名、25 角色与分类数量、槽位、封面 DDS 规格、星级、无旅行者 / 传奇残留 |
+| 3 | `BOTC_BoardPic()` | `botc_board_cyxe.dds`（用户 2026-12-23 提供的正式封面；源图 `assets/source/board_20_changyexiane.png`） |
+| 4 | `g_boardRoleN[20] = 25` + `g_boardRole[(20*256)+i]` | 按表 1.1 顺序写入 25 个索引；`g_boardLegacyN[20] = 0` |
+| 5 | 传奇 / 奇遇 | 无需手写：`BOTC_BoardLegacyAddAll()` 已把 173 / 177 / 178 自动挂到除 7、18 以外的所有板 |
+| 6 | `roles/role_*.json` | 25 个角色的 `script` 数组追加「长夜险恶」，否则 `role index --check` 会报三方不一致 |
+| 7 | 回归用例 | `tools/tests/test_board20_changyexiane.py`：板号合法、板名、25 角色与分类数量、槽位、封面 DDS 规格、无旅行者 / 传奇残留 |
 
 未做（保持边界）：不动 `BOTC_BoardValid()`（会牵连旧档 `BOTC_BoardRemapLegacy()`）、
 不动 18/19、不改角色索引表、不改夜序表、不改任何角色能力判定。
@@ -363,6 +362,5 @@ C 中两条「已定稿」的实现由独立分支交付，板 20 的落地不�
 
 - 未 `build`、未 `inspect`、未进游戏实机：板 20 的角色池、封面图与选板入口都**没有在客户端跑过**，
   选板页第 11 格的实际观感（第 9 / 10 格留空）与封面在 256×256 格子里的显示需实机确认。
-- 玩家 / 说书人星级先按 3 / 3 写入，**待用户确认**后再改 `BOTC_BoardPlayerDiff()` / `BOTC_BoardTellerDiff()`。
 - 未核对 18 / 19 号板的并行分支状态：本文「18 仍被拒绝、19 已占用」的结论只对 `main` @ `3b4d7f2` 成立。
 - 第 9.2 节的两条实现口径**代码在独立分支**，本分支未实现、未验收、未实机；本文只保证口径记录完整。
