@@ -179,7 +179,7 @@
 
 ### 小怪宝 × 提线木偶
 
-- 只搬 token、不动座位：`BOTC_MarionetteSeatAlign()` 不再调用换座（`BOTC_MarionetteSwap` / `BOTC_MarionetteCanSwap` 已删除），玩家座位、`g_mark` 镜像行都不改，只把「是提线木偶」118 从原座位挪到接手者身上。
+- 只搬 token、不动座位：`BOTC_MarionetteSeatAlign()` 不再调用换座（`BOTC_MarionetteSwap` / `BOTC_MarionetteCanSwap` 已删除），玩家座位、`g_mark` 镜像行都不改，只把「是提线木偶」118 从原座位挪到接手者身上。2026-12-23 起这次搬 token 不再给说书人写「已由 X 挪到 Y」的提示（搬不动时的「已经相邻」/「没有可接手玩家」两条提示保留），逻辑不变。
 - 锚点：普通局取 `BOTC_FindDemon()`；小怪宝局取当前带宝者（`g_lmSeat`，其次 `BOTC_SeatOfRole(112)`，即带 134 的座位），不得退回 `BOTC_SeatOfRole(111)`（堤丰之首）。
 - 接手者由 `BOTC_MarionetteTakerOk()` 判定：锚点环上先 `+1` 再 `-1` 找一名**善良**（镇民 / 外来者）活人，跳过已死座位与已带认知 token（8 / 49 / 70 / 97 / 118）的座位；两侧都没有时只私聊说书人「请手动把标记挪到恶魔邻座的善良玩家身上」，不搬。
 - 搬法：`BOTC_MarionetteMove()` 撤原座位 118、给接手者 118。接手者真身变 93、认知仍是他原来的善良角色（不另抽假身份）；原座位撤掉 118 后回退成镜像行上那个「不在场」善良角色，不会与场上重复。红鲱鱼重算，说书人魔典重绘，游戏中还要刷新两名当事人的本人魔典。
