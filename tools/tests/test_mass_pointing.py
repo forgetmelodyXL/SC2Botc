@@ -148,6 +148,7 @@ class _Env:
             "g_cultOn": False,
             "g_boomVoteOn": False,
             "g_pointOn": False,
+            "g_fidStage": 0,
             "g_pointVote": Array(14, "g_pointVote"),
             "g_pointCount": Array(14, "g_pointCount"),
             "g_pointGrim": Array(14, "g_pointGrim"),

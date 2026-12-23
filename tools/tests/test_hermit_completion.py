@@ -98,7 +98,12 @@ class HermitKeywordAndCategoryTests(unittest.TestCase):
     def test_ability_category_capacity(self) -> None:
         match = re.search(r"bool\[(\d+)\]\s+g_roleAbilCat;", self.script)
         self.assertIsNotNone(match)
-        self.assertEqual(int(match.group(1)), 183 * 31)
+        indices = [
+            int(index)
+            for index in re.findall(r'g_roleName\s*\[\s*(\d+)\s*\]\s*=\s*"', self.script)
+        ]
+        self.assertTrue(indices)
+        self.assertEqual(int(match.group(1)), (max(indices) + 1) * 31)
 
     def test_ability_category_marks(self) -> None:
         for category in (10, 19, 20):

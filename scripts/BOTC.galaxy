@@ -1019,9 +1019,12 @@ int         g_cdLbl;
 timer       g_tSpeech;
 timer       g_tVote;
 timer       g_tTick;
+// 【小提琴手（183）】比赛讨论 2 分钟计时（用户 2026-12-24）；表决 10 秒仍复用 g_tVote。
+timer       g_tFid;
 trigger     g_tSpeechTrig;
 trigger     g_tVoteTrig;
 trigger     g_tTickTrig;
+trigger     g_tFidTrig;
 // 【日志分帧渲染驱动】（用户 2026-11-16）：1/16 秒一拍，只处理正在分帧加载的日志列表。
 timer       g_tLogTick;
 trigger     g_tLogTickTrig;
@@ -1541,6 +1544,15 @@ int[14]     g_pointVote;         // 各座位本轮指认的目标（0 = 未指�
 int[14]     g_pointCount;        // 本轮最终各座位获得的票数（公布时按从高到低消费）
 bool[14]    g_pointGrim;         // 指认开始前该座位是否已经在看魔典（结束后只把原本没看的关回去）
 int         g_pointBtn;          // 说书人工具面板上的【全体指认】按钮
+// 【小提琴手（183）】（用户 2026-12-24）：比赛流程全部走内部状态，不新增 token。
+//   g_fidStage：0 未进行 / 1 说书人选存活恶魔 / 2 恶魔秘密选对手 / 3 讨论 2 分钟 / 4 表决 10 秒
+int         g_fidStage;
+int         g_fidDemon;          // 参赛恶魔座位（0 = 未指定）
+int         g_fidFoe;            // 对立阵营选手座位（0 = 未指定）
+int[14]     g_fidVote;           // 表决：每座位最终选择（0 未投 / 1 恶魔 / 2 对手）
+bool[14]    g_fidGrim;           // 表决开始前该座位是否已经在看魔典
+bool        g_fidUsed;           // 本局是否已经成功结算过一次
+int         g_fidBtn;            // 说书人工具面板上的【小提琴手】按钮
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_boomBlastList;     // 顺时针待炸座位队列（不含保留者 / 已死亡 / 带免死 token 的座位）
 int         g_boomBlastN;        // 队列长度
@@ -4197,6 +4209,16 @@ void   BOTC_BoomVoteEnd ();
 void   BOTC_PointStart ();
 void   BOTC_PointPick (int p, int q);
 void   BOTC_PointEnd ();
+// 【小提琴手（183）】（用户 2026-12-24）：中途加入 → 选恶魔 → 恶魔选对手 → 讨论 2 分钟 → 表决 10 秒
+void   BOTC_FiddlerStart ();
+void   BOTC_FiddlerCancel ();
+void   BOTC_FiddlerDemonPick (int q);
+void   BOTC_FiddlerFoePick (int p, int q);
+void   BOTC_FiddlerVoteStart ();
+void   BOTC_FiddlerPick (int p, int q);
+void   BOTC_FiddlerVoteEnd ();
+void   BOTC_FiddlerReset ();
+bool   BOTC_FiddlerTimer_Func (bool testConds, bool runActions);
 bool   BOTC_BoomHasImmuneToken (int q);
 void   BOTC_HarpyApplyPair (int src, int a, int b);
 void   BOTC_OrganOpen (int q);
@@ -13205,6 +13227,13 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         }
         return true;
     }
+    // 【小提琴手（183）】（用户 2026-12-24）：说书人工具入口 = 中途加入 / 取消加入 / 查看状态。
+    if (c == g_fidBtn) {
+        if (p == g_teller) {
+            BOTC_FiddlerStart();
+        }
+        return true;
+    }
     // 玩家1 真的在点界面 → 他百分之百是真人（电脑不会点）。智能说书已删除，这里不再切模式。
     // 胜负横幅上的【重新开始】：说书人点一下 = 清掉上一局并回到剧本选择页面（用户 2026-11-01）
     //   【说书人退出 · 平局】（用户 2026-11-20）：禁止重开，保持结算阶段供全场查看魔典。
@@ -13404,6 +13433,34 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     if (c == g_kickNo) {
         BOTC_KickCast(p, 0);
         return true;
+    }
+    // 【小提琴手（183）】（用户 2026-12-24）：说书人选恶魔 / 恶魔选对手 / 全体二选一表决。
+    //   必须排在全体指认分支之前：三种阶段互斥，各自只处理自己的座位点击。
+    if (g_fidStage == 1) {
+        if (p == g_teller) {
+            for (q = 2; q <= 13; q += 1) {
+                if (c == g_grimSeat[q]) {
+                    BOTC_FiddlerDemonPick(q);
+                    return true;
+                }
+            }
+        }
+    }
+    if (g_fidStage == 2) {
+        for (q = 2; q <= 13; q += 1) {
+            if (c == g_grimSeat[q]) {
+                BOTC_FiddlerFoePick(p, q);
+                return true;
+            }
+        }
+    }
+    if (g_fidStage == 4) {
+        for (q = 2; q <= 13; q += 1) {
+            if (c == g_grimSeat[q]) {
+                BOTC_FiddlerPick(p, q);
+                return true;
+            }
+        }
     }
     // 【全体指认】（用户 2026-12-22）：10 秒内点一名其他玩家的座位；必须排在炸弹人分支之前（两者互斥）。
     if (g_pointOn) {
@@ -20404,8 +20461,8 @@ void BOTC_LegacyApply (int b) {
     if (b != 18) {
         g_legacyOn[182] = false;
     }
-    // 【小提琴手（183）】（用户 2026-12-24）：板 18 不默认开启，其它内置板默认关闭；
-    //   自定义剧本（7）可勾选，选中后同样默认关闭，由说书人在传奇面板里手动开启。
+    // 【小提琴手（183）】（用户 2026-12-24）：不登记任何板子的传奇候选，开局前列表里不出现；
+    //   只通过说书人工具「添加传奇角色（可中途添加）」在局中加入，加入前一律视为关闭。
     g_legacyOn[183] = false;
 }
 
@@ -20665,8 +20722,8 @@ void BOTC_LegacyRender (int p) {
     int n;
     libNtve_gf_SetDialogItemText(g_abNewLbl[p], StringToText("剧本角色表  5 / 5 ---- 传奇 / 奇遇角色"), PlayerGroupSingle(p));
     n = 0;
-    // 【内置角色】扫 0..178
-    for (i = 0; i < 179; i += 1) {
+    // 【内置角色】扫 0..183（含中途加入的天使 177 与小提琴手 183）
+    for (i = 0; i < 184; i += 1) {
         if (!g_legacyOn[i]) {
             continue;
         }
@@ -20701,6 +20758,22 @@ void BOTC_LegacyPanelHide () {
     }
 }
 
+// 【中途添加白名单】（用户 2026-12-24）：正式开局后只允许把天使（177）与小提琴手（183）
+//   加入游戏，不按剧本过滤；其它传奇角色（含骗人精 182）仍拒绝中途加入。
+int BOTC_LegMidCount () {
+    return 2;
+}
+
+int BOTC_LegMidRole (int idx) {
+    if (idx == 0) {
+        return 177;
+    }
+    if (idx == 1) {
+        return 183;
+    }
+    return -1;
+}
+
 void BOTC_LegacyPanelRender () {
     int i;
     int r;
@@ -20711,7 +20784,7 @@ void BOTC_LegacyPanelRender () {
     int idx;
     perPage = 6;
     if (g_legMid) {
-        total = 1;
+        total = BOTC_LegMidCount();
     }
     else {
         total = g_boardLegacyN[g_board];
@@ -20753,7 +20826,12 @@ void BOTC_LegacyPanelRender () {
             continue;
         }
         if (g_legMid) {
-            r = 177 + idx;
+            r = BOTC_LegMidRole(idx);
+            if (r < 0) {
+                DialogControlSetVisible(g_legRowName[i], PlayerGroupSingle(g_teller), false);
+                DialogControlSetVisible(g_legRowBtn[i], PlayerGroupSingle(g_teller), false);
+                continue;
+            }
         }
         else {
             r = g_boardLegacy[(g_board * 8) + idx];     // 每剧本槽位从 4 升到 6
@@ -20784,7 +20862,7 @@ void BOTC_LegacyPageDown () {
     int total;
     int pages;
     if (g_legMid) {
-        total = 1;
+        total = BOTC_LegMidCount();
     }
     else {
         total = g_boardLegacyN[g_board];
@@ -20818,6 +20896,12 @@ void BOTC_LegacyRowToggle (int i) {
     }
     if (r == 178) {
         BOTC_RevMidToggle();
+        return;
+    }
+    // 【小提琴手（183）】（用户 2026-12-24）：中途加入 / 取消都走专用比赛入口，
+    //   加入后由说书人指定存活恶魔，再进入恶魔秘密选对手与全体表决。
+    if (r == 183) {
+        BOTC_FiddlerStart();
         return;
     }
     // 【骗人精（182）】传奇角色：正式开局后不能中途加入（与革命者同一口径）。
@@ -24232,6 +24316,8 @@ void BOTC_ResetGameVars () {
         g_boomBlastList[i] = 0;
     }
     g_organSeat = 0;
+    // 【小提琴手（183）】新一局清空比赛状态与「已使用」标记（用户 2026-12-24）
+    BOTC_FiddlerReset();
     g_xaanInitialOutsiders = 0;
     g_xaanPoisonOn = false;
     for (i = 2; i <= 13; i += 1) {
@@ -34208,9 +34294,6 @@ g_boardRole[(12 * 256) + 22] = 111;
     g_boardLegacy[(17 * 8) + g_boardLegacyN[17]] = 175; g_boardLegacyN[17] += 1;
     g_boardLegacy[(19 * 8) + g_boardLegacyN[19]] = 175; g_boardLegacyN[19] += 1;
     g_boardLegacy[(21 * 8) + g_boardLegacyN[21]] = 175; g_boardLegacyN[21] += 1;
-    // 【小提琴手（183）】（用户 2026-12-24）：所有内置剧本（含板 18）都列候选，但一律默认关闭；
-    //   自定义剧本（7）可勾选，同样默认关闭，需要说书人在传奇面板里手动开启。
-    BOTC_BoardLegacyAddAll(183);
     g_jinxCount = 157;
     // 【相克归属】（2026-12-23）：默认 -1 = 普通 A × B；176 = 灯神名下的剧本级词条（灯神不参与配对）。
     for (i = 0; i < 160; i += 1) {
@@ -37458,6 +37541,9 @@ void BOTC_BuildSpec () {
     // 【全体指认】（用户 2026-12-22）：第四行左侧；10 秒集体点选，纯记录，不触发任何角色能力。
     //   第三行已被传奇 / 博学 / 测试 / 代理占满，第四行 y≈336 与既有控件不重叠（面板高 860）。
     g_pointBtn = BOTC_NewButton(g_specDlg, 255, 56, 30, 336, "全体指认");
+    // 【小提琴手（183）】（用户 2026-12-24）：第四行第二颗，中途加入 + 比赛流程入口；
+    //   所有剧本都可用，不按 g_boardRole / g_boardLegacy 过滤。
+    g_fidBtn = BOTC_NewButton(g_specDlg, 255, 56, 315, 336, "小提琴手");
     DialogControlSetVisible(g_specTestBtn, PlayerGroupAll(), false);
     DialogControlSetVisible(g_specProxyBtn, PlayerGroupAll(), false);
     for (i = 0; i < 6; i += 1) {
@@ -52761,6 +52847,10 @@ void BOTC_PointStart () {
         BOTC_Notice(g_teller, "【全体指认】炸弹人指向投票正在进行，等它结束再用。");
         return;
     }
+    if (g_fidStage != 0) {
+        BOTC_Notice(g_teller, "【全体指认】小提琴比赛正在进行，等它结束再用。");
+        return;
+    }
     if (g_cultOn) {
         BOTC_Notice(g_teller, "【全体指认】教派投票正在进行，等它结束再用。");
         return;
@@ -52908,6 +52998,359 @@ void BOTC_PointEnd () {
     // 明细只进日志（每个玩家投给了谁），不在公聊公布。
     BOTC_VoteLogAdd(BOTC_PeriodStr() + " · 【全体指认】明细：" + detail);
     BOTC_PmStore(g_teller, "【全体指认】10 秒结束，得票： " + s + "；明细：" + detail);
+}
+
+void BOTC_FiddlerStart () {
+    int i;
+    int n;
+    // 流程中再点一次 = 取消（只在选恶魔 / 选对手阶段允许撤销加入）
+    if (g_fidStage != 0) {
+        BOTC_FiddlerCancel();
+        return;
+    }
+    if (g_fidUsed) {
+        BOTC_Notice(g_teller, "【小提琴手】本局游戏已经使用过一次，不能再加入。");
+        return;
+    }
+    if (!g_started || g_gameOver) {
+        BOTC_Notice(g_teller, "【小提琴手】只能正式开局后中途加入。");
+        return;
+    }
+    // 【只在白天公聊阶段】（用户 2026-12-24）：夜间、私聊阶段与提名流程中都不能发动。
+    if (g_isNight || g_chatMode != 2) {
+        BOTC_Notice(g_teller, "【小提琴手】只在白天的公聊阶段加入并发动。");
+        return;
+    }
+    if (g_phase != 0 && g_phase != 1) {
+        BOTC_Notice(g_teller, "【小提琴手】只在白天的自由活动或自由提名阶段使用。");
+        return;
+    }
+    if (g_pointOn || g_boomVoteOn || g_cultOn) {
+        BOTC_Notice(g_teller, "【小提琴手】全体指认 / 炸弹人投票 / 教派投票正在进行，等它结束再用。");
+        return;
+    }
+    n = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        if (BOTC_SeatDead(i) || g_zombFake[i]) {
+            continue;
+        }
+        if (BOTC_IsDemonSeat(i)) {
+            n = n + 1;
+        }
+    }
+    if (n <= 0) {
+        BOTC_Notice(g_teller, "【小提琴手】场上没有可参赛的存活恶魔。");
+        return;
+    }
+    g_legacyOn[183] = true;
+    g_fidDemon = 0;
+    g_fidFoe = 0;
+    g_fidStage = 1;
+    for (i = 1; i <= 13; i += 1) {
+        g_fidVote[i] = 0;
+        g_fidGrim[i] = false;
+    }
+    BOTC_LegacyPanelHide();
+    DialogSetVisible(g_grimDlg, PlayerGroupSingle(g_teller), true);
+    g_grimOn[g_teller] = true;
+    BOTC_BigNotice("小提琴比赛：请说书人指定存活恶魔");
+    BOTC_Notice(g_teller, "【小提琴手】已加入游戏：请点一名存活的恶魔玩家作为参赛者（假死状态的僵怖不可选）；再点【小提琴手】或列表里的【已添加】= 取消加入。");
+    BOTC_PmStore(g_teller, "【小提琴手】中途加入流程已开始，等待说书人指定参赛恶魔。");
+}
+
+void BOTC_FiddlerCancel () {
+    int i;
+    if (g_fidStage == 0) {
+        return;
+    }
+    if (g_fidStage == 3 || g_fidStage == 4) {
+        BOTC_Notice(g_teller, "【小提琴手】比赛已经开始，不能撤销加入。");
+        return;
+    }
+    // 关掉为选人打开的魔典（说书人 / 被指定的恶魔）。
+    if (g_fidDemon >= 2 && g_fidDemon <= 13) {
+        DialogSetVisible(g_grimDlg, BOTC_SeatGroup(g_fidDemon), false);
+        g_grimOn[g_who[g_fidDemon]] = false;
+    }
+    DialogSetVisible(g_grimDlg, PlayerGroupSingle(g_teller), false);
+    g_grimOn[g_teller] = false;
+    libNtve_gf_StopTimer(g_tFid);
+    for (i = 1; i <= 13; i += 1) {
+        g_fidVote[i] = 0;
+        g_fidGrim[i] = false;
+    }
+    g_fidDemon = 0;
+    g_fidFoe = 0;
+    g_fidStage = 0;
+    g_legacyOn[183] = false;
+    BOTC_LegacyPanelRender();
+    BOTC_Notice(g_teller, "【小提琴手】本次加入已取消，没有留下任何状态，也没有消耗本局次数。");
+    BOTC_PmStore(g_teller, "【小提琴手】中途加入已取消（未消耗本局次数）。");
+}
+
+void BOTC_FiddlerDemonPick (int q) {
+    if (g_fidStage != 1) {
+        return;
+    }
+    if (q < 2 || q > 13 || !g_seatOn[q]) {
+        BOTC_Notice(g_teller, "【小提琴手】只能选择一名在座玩家作为参赛恶魔。");
+        return;
+    }
+    if (BOTC_SeatDead(q) || g_zombFake[q]) {
+        BOTC_Notice(g_teller, "【小提琴手】这名玩家不是存活的恶魔（假死状态的僵怖不可选）。");
+        return;
+    }
+    if (!BOTC_IsDemonSeat(q)) {
+        BOTC_Notice(g_teller, "【小提琴手】只能指定一名恶魔玩家作为参赛者。");
+        return;
+    }
+    g_fidDemon = q;
+    g_fidStage = 2;
+    // 说书人那份先收起，只给被指定的恶魔打开魔典选对手，避免说书人误点。
+    DialogSetVisible(g_grimDlg, PlayerGroupSingle(g_teller), false);
+    g_grimOn[g_teller] = false;
+    DialogSetVisible(g_grimDlg, BOTC_SeatGroup(q), true);
+    g_grimOn[g_who[q]] = true;
+    BOTC_BigNotice("小提琴比赛：恶魔正在秘密选择对手");
+    BOTC_Notice(BOTC_SeatPid(q), "【小提琴手】你是参赛恶魔：请点一名对立阵营的玩家（善良恶魔选邪恶玩家，邪恶恶魔选善良玩家）。");
+    BOTC_PmStore(g_teller, "【小提琴手】参赛恶魔： " + BOTC_NameStr(q) + "；等待他秘密选择对立阵营玩家。");
+}
+
+void BOTC_FiddlerFoePick (int p, int q) {
+    int seat;
+    if (g_fidStage != 2) {
+        return;
+    }
+    seat = BOTC_PosOf(p);
+    if (seat != g_fidDemon) {
+        BOTC_Notice(p, "【小提琴手】只有参赛恶魔可以选择对手。");
+        return;
+    }
+    if (q < 2 || q > 13 || !g_seatOn[q]) {
+        BOTC_Notice(p, "【小提琴手】只能选择一名在座的其他玩家。");
+        return;
+    }
+    if (q == g_fidDemon) {
+        BOTC_Notice(p, "【小提琴手】不能选择自己。");
+        return;
+    }
+    if (BOTC_SeatAlign(q) == BOTC_SeatAlign(g_fidDemon)) {
+        BOTC_Notice(p, "【小提琴手】只能选择一名对立阵营的玩家。");
+        return;
+    }
+    g_fidFoe = q;
+    g_fidStage = 3;
+    DialogSetVisible(g_grimDlg, BOTC_SeatGroup(g_fidDemon), false);
+    g_grimOn[g_who[g_fidDemon]] = false;
+    // 讨论阶段禁止声称：先按当前阶段重画一遍，把所有声称按钮收起来。
+    BOTC_DeclareRender();
+    BOTC_PubAnnounce("【小提琴手】" + BOTC_NameStr(g_fidDemon) + " 与 " + BOTC_NameStr(g_fidFoe) +
+        " 进行小提琴比赛！全体玩家（含死者）将在 2 分钟讨论后表决，讨论期间不能使用声称。平票时邪恶阵营获胜。");
+    BOTC_BigNotice("小提琴比赛：讨论 2 分钟");
+    BOTC_PmStore(g_teller, "【小提琴手】比赛双方：参赛恶魔 " + BOTC_NameStr(g_fidDemon) + "、对立阵营选手 " +
+        BOTC_NameStr(g_fidFoe) + "；开始 2 分钟讨论（期间禁声称），随后自动进入 10 秒表决。");
+    libNtve_gf_StopTimer(g_tFid);
+    TimerStart(g_tFid, 120.0, false, c_timeGame);
+}
+
+bool BOTC_FiddlerTimer_Func (bool testConds, bool runActions) {
+    if (!runActions) {
+        return true;
+    }
+    if (g_fidStage != 3) {
+        return true;
+    }
+    BOTC_FiddlerVoteStart();
+    return true;
+}
+
+void BOTC_FiddlerVoteStart () {
+    int i;
+    if (g_fidStage != 3) {
+        return;
+    }
+    if (!g_started || g_gameOver || g_isNight) {
+        BOTC_Notice(g_teller, "【小提琴手】游戏状态已经改变，本次比赛作废，不消耗本局次数。");
+        BOTC_PmStore(g_teller, "【小提琴手】讨论结束时游戏已结束或已入夜，本次比赛作废。");
+        g_fidStage = 0;
+        g_fidDemon = 0;
+        g_fidFoe = 0;
+        g_legacyOn[183] = false;
+        libNtve_gf_StopTimer(g_tFid);
+        BOTC_DeclareRender();
+        return;
+    }
+    if (g_fidDemon < 2 || g_fidDemon > 13 || !g_seatOn[g_fidDemon] ||
+        g_fidFoe < 2 || g_fidFoe > 13 || !g_seatOn[g_fidFoe]) {
+        BOTC_Notice(g_teller, "【小提琴手】有参赛者已经离场，本次比赛作废，不消耗本局次数。");
+        BOTC_PmStore(g_teller, "【小提琴手】表决开始前有参赛者离场，本次比赛作废。");
+        g_fidStage = 0;
+        g_fidDemon = 0;
+        g_fidFoe = 0;
+        g_legacyOn[183] = false;
+        BOTC_DeclareRender();
+        return;
+    }
+    g_fidStage = 4;
+    // 讨论结束：恢复声称按钮（讨论阶段由 BOTC_DeclareRender 收起）。
+    BOTC_DeclareRender();
+    for (i = 1; i <= 13; i += 1) {
+        g_fidVote[i] = 0;
+        g_fidGrim[i] = false;
+    }
+    // 记录谁原本已经在看魔典，表决结束只把原本没看的关回去。
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        g_fidGrim[i] = g_grimOn[g_who[i]];
+    }
+    BOTC_PlaySfx(g_sfxCountName);
+    DialogSetVisible(g_cdDlg, PlayerGroupAll(), true);
+    libNtve_gf_SetDialogItemImage(g_cdLbl, BOTC_CdImg(10), PlayerGroupAll());
+    BOTC_BigNotice("表决 10 秒：点一名参赛者的座位");    BOTC_PubAnnounce("【小提琴手】讨论结束，现在开始 10 秒表决：请所有玩家（含死者）点两名参赛者之一的座位，可以随时改选。");
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        BOTC_Notice(BOTC_SeatPid(i), "【小提琴手】点 " + BOTC_NameStr(g_fidDemon) + " 或 " +
+            BOTC_NameStr(g_fidFoe) + " 的座位表态；可以随时改选，死者不消耗死人票。");
+        DialogSetVisible(g_grimDlg, BOTC_SeatGroup(i), true);
+        g_grimOn[g_who[i]] = true;
+    }
+    libNtve_gf_StopTimer(g_tVote);
+    TimerStart(g_tVote, 10.0, false, c_timeGame);
+}
+
+void BOTC_FiddlerPick (int p, int q) {
+    int seat;
+    if (g_fidStage != 4 || p < 2 || p > 13) {
+        return;
+    }
+    seat = BOTC_PosOf(p);
+    if (seat < 2 || seat > 13 || !g_seatOn[seat]) {
+        BOTC_Notice(p, "你已经不能参与这次表决。");
+        return;
+    }
+    if (q != g_fidDemon && q != g_fidFoe) {
+        BOTC_Notice(p, "【小提琴手】只能点两名参赛者之一的座位。");
+        return;
+    }
+    if (q == g_fidDemon) {
+        g_fidVote[seat] = 1;
+    }
+    else {
+        g_fidVote[seat] = 2;
+    }
+    BOTC_Notice(p, "已支持 " + BOTC_NameStr(q) + "；倒计时结束前可以继续改选。");
+}
+
+void BOTC_FiddlerVoteEnd () {
+    int i;
+    int a;
+    int b;
+    int winner;
+    int side;
+    string detail;
+    if (g_fidStage != 4) {
+        return;
+    }
+    g_fidStage = 0;
+    DialogSetVisible(g_cdDlg, PlayerGroupAll(), false);
+    // 魔典恢复：原本没在看魔典的人关回去；提名阶段魔典本来就强制打开，不动。
+    if (g_phase == 0) {
+        for (i = 2; i <= 13; i += 1) {
+            if (!g_seatOn[i] || g_fidGrim[i]) {
+                continue;
+            }
+            if (g_who[i] == g_teller) {
+                continue;
+            }
+            DialogSetVisible(g_grimDlg, PlayerGroupSingle(g_who[i]), false);
+            g_grimOn[g_who[i]] = false;
+        }
+    }
+    if (g_fidDemon < 2 || g_fidDemon > 13 || !g_seatOn[g_fidDemon] ||
+        g_fidFoe < 2 || g_fidFoe > 13 || !g_seatOn[g_fidFoe]) {
+        for (i = 1; i <= 13; i += 1) {
+            g_fidVote[i] = 0;
+            g_fidGrim[i] = false;
+        }
+        g_fidDemon = 0;
+        g_fidFoe = 0;
+        g_legacyOn[183] = false;
+        BOTC_PmStore(g_teller, "【小提琴手】表决期间有参赛者离场，本次比赛作废，不消耗本局次数。");
+        return;
+    }
+    a = 0;
+    b = 0;
+    detail = "";
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        if (g_fidVote[i] == 1) {
+            a = a + 1;
+            if (detail != "") {
+                detail = detail + "；";
+            }
+            detail = detail + BOTC_NameStr(i) + "→恶魔方";
+        }
+        else if (g_fidVote[i] == 2) {
+            b = b + 1;
+            if (detail != "") {
+                detail = detail + "；";
+            }
+            detail = detail + BOTC_NameStr(i) + "→对手方";
+        }
+    }
+    BOTC_VoteLogAdd(BOTC_PeriodStr() + " · 【小提琴手】表决明细：" + detail);
+    BOTC_PmStore(g_teller, "【小提琴手】表决结束：恶魔方 " + IntToString(a) + " 票，对手方 " +
+        IntToString(b) + " 票；明细：" + detail);
+    winner = 0;
+    side = 1;
+    if (a > b) {
+        winner = g_fidDemon;
+        side = BOTC_SeatAlign(g_fidDemon);
+    }
+    else if (b > a) {
+        winner = g_fidFoe;
+        side = BOTC_SeatAlign(g_fidFoe);
+    }
+    // 成功完成表决：本局次数用尽。
+    g_fidUsed = true;
+    for (i = 1; i <= 13; i += 1) {
+        g_fidVote[i] = 0;
+        g_fidGrim[i] = false;
+    }
+    BOTC_DeclareRender();
+    if (a == b) {
+        BOTC_BigNotice("小提琴比赛平票：邪恶阵营获胜");
+        BOTC_ShowWin(1, "小提琴比赛平票，邪恶阵营获胜。", "【小提琴手】双方票数相同，按规则平局邪恶阵营获胜。");
+    }
+    else {
+        BOTC_BigNotice("小提琴比赛： " + BOTC_NameStr(winner) + " 获胜");
+        BOTC_ShowWin(side, "小提琴比赛结束，" + BOTC_NameStr(winner) + " 获胜。", "【小提琴手】获胜方所属阵营取得胜利。");
+    }
+    BOTC_PmStore(g_teller, "【小提琴手】本局已使用，不再加入。");
+}
+
+void BOTC_FiddlerReset () {
+    int i;
+    g_fidStage = 0;
+    g_fidDemon = 0;
+    g_fidFoe = 0;
+    g_fidUsed = false;
+    for (i = 1; i <= 13; i += 1) {
+        g_fidVote[i] = 0;
+        g_fidGrim[i] = false;
+    }
+    libNtve_gf_StopTimer(g_tFid);
+    // 【只在新一局清理】（用户 2026-12-24）：中途加入不是板子候选，新局一律回到「未加入」。
+    g_legacyOn[183] = false;
 }
 
 void BOTC_BoomKeepConfirm () {
@@ -58369,6 +58812,10 @@ void BOTC_DeclareRender () {
     if (!g_started || g_isNight) {
         return;
     }
+    // 【小提琴手（183）】比赛讨论 2 分钟内禁止所有角色使用声称 / 猜测（用户 2026-12-24）。
+    if (g_fidStage == 3) {
+        return;
+    }
     // 【p 是格子】（用户 2026-10-07 报「声称显示还是按物理玩家」）：这一圈按**格子**走（g_seatOn / BOTC_PublicDead），
     //   所以"发给谁"要用 g_who[p]、"谁在选目标"要用 g_declarePick[g_who[p]]（那两个都是客户端口径）。
     for (p = 1; p <= 13; p += 1) {
@@ -58600,6 +59047,11 @@ void BOTC_DeclareOpen (int p) {
     if (p < 1 || p > 13) {
         return;
     }
+    // 【小提琴手（183）】比赛讨论期间不能使用声称 / 猜测（用户 2026-12-24）。
+    if (g_fidStage == 3) {
+        BOTC_Notice(p, "【小提琴手】比赛讨论期间不能使用声称。");
+        return;
+    }
     // 【失忆者（73）】在板子上时，显示全部角色的公开声称入口（失忆者可能拥有其中任何一个的能力）。
     amne = BOTC_BoardHasRole(73);
     // 【提名阶段只留特定入口】（用户 2026-11-14）：猎手 / 猜落难 / 哥布林 / 维齐尔保留；
@@ -58784,6 +59236,11 @@ void BOTC_DeclareClick (int p) {
     }
     if (!g_started || g_isNight) {
         BOTC_Notice(p, "声称是白天才能用的（晚上不能声称）。");
+        return;
+    }
+    // 【小提琴手（183）】比赛讨论期间禁止声称 / 猜测（用户 2026-12-24）。
+    if (g_fidStage == 3) {
+        BOTC_Notice(p, "【小提琴手】比赛讨论期间不能使用声称。");
         return;
     }
     if (BOTC_PublicDead(BOTC_PosOf(p))) {
@@ -121949,8 +122406,27 @@ void BOTC_CdRender () {
     }
     sub = "";
     imgSec = -1;
+    // 【小提琴手（183）】讨论 2 分钟与表决 10 秒的倒计时；讨论阶段只写文字，表决复用 10 秒图片。
+    if (g_fidStage == 3) {
+        rem = TimerGetRemaining(g_tFid);
+        sec = FixedToInt(rem);
+        if (sec < 0) {
+            sec = 0;
+        }
+        sub = "比赛讨论：剩余 " + IntToString(sec) + " 秒";
+        DialogSetVisible(g_cdDlg, PlayerGroupAll(), true);
+    }
+    else if (g_fidStage == 4) {
+        rem = TimerGetRemaining(g_tVote);
+        sec = FixedToInt(rem);
+        if (sec < 1) {
+            sec = 1;
+        }
+        imgSec = sec;
+        DialogSetVisible(g_cdDlg, PlayerGroupAll(), true);
+    }
     // 炸弹人的 10 秒指向投票 / 【全体指认】的 10 秒倒计时复用提名倒计时素材。
-    if (g_boomVoteOn || g_pointOn) {
+    else if (g_boomVoteOn || g_pointOn) {
         rem = TimerGetRemaining(g_tVote);
         sec = FixedToInt(rem);
         if (sec < 1) {
@@ -122380,7 +122856,7 @@ void BOTC_NomUI () {
         }
     }
     // 倒计时面板：这里只管显不显示，图片内容统一交给 BOTC_CdRender 按真实剩余秒数画
-    if ((g_phase == 5 && !g_cultOn) || g_boomVoteOn || g_pointOn) {       // 炸弹人 / 全体指认复用提名投票倒计时
+    if ((g_phase == 5 && !g_cultOn) || g_boomVoteOn || g_pointOn || g_fidStage == 3 || g_fidStage == 4) {       // 炸弹人 / 全体指认 / 小提琴比赛复用提名投票倒计时
         DialogSetVisible(g_cdDlg, PlayerGroupAll(), true);
     }
     else {
@@ -124338,6 +124814,11 @@ bool BOTC_SpeechTimer_Func (bool testConds, bool runActions) {
 
 bool BOTC_VoteTimer_Func (bool testConds, bool runActions) {
     if (!runActions) {
+        return true;
+    }
+    // 【小提琴手（183）】（用户 2026-12-24）：比赛表决独占 g_tVote，必须先于指认 / 炸弹人结算。
+    if (g_fidStage == 4) {
+        BOTC_FiddlerVoteEnd();
         return true;
     }
     // 【全体指认】必须排在炸弹人之前：两者共用 g_tVote，顺序错会把指认当成炸弹人结算。
@@ -126319,6 +126800,9 @@ void BOTC_Init () {
     TriggerAddEventTimer(g_tSpeechTrig, g_tSpeech);
     g_tVoteTrig = TriggerCreate("BOTC_VoteTimer_Func");
     TriggerAddEventTimer(g_tVoteTrig, g_tVote);
+    // 【小提琴手（183）】2 分钟讨论计时（用户 2026-12-24）
+    g_tFidTrig = TriggerCreate("BOTC_FiddlerTimer_Func");
+    TriggerAddEventTimer(g_tFidTrig, g_tFid);
     // 【教派投票】（用户 2026-10-10）：20 秒倒计时
     g_tCult = TimerCreate();
     g_tCultTrig = TriggerCreate("BOTC_CultTimer_Func");

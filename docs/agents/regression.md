@@ -292,7 +292,18 @@
 - 板子归属（合并后）：只挂在板 18「毕业考试」的传奇候选里并**默认开启**（`g_boardLegacyN[18] = 1` + `g_boardLegacy[(18 * 8) + 0] = 182`，`BOTC_LegacyApply()` 只在 `b != 18` 时把 `g_legacyOn[182]` 关回 false）；预设板 1–17 / 19–21 不列候选，板 101 不动；自定义剧本 7 的「传奇/奇遇」可勾选 182，选中后 `g_boardLegacy[7]` 有它但默认关闭，由说书人自行开启。创建自定义角色的图标选择入口不得列出 182（`BOTC_CIconCatalogBuild()` 显式 `r == 182` 跳过）。
 - token 可见性：`BOTC_TokHidden(229)` / `BOTC_IsHiddenTok(229)` 走 `BOTC_BoardLegacyHas(182) || BOTC_RoleInPlay(182)`；板 101 或自定义剧本未选 182 时不可见，剧本有 182 时可见，不得绕过剧本边界常驻。
 - 中途加入：`BOTC_RoleInScript(182)` 永远为假（182 不进 `g_boardRole`）；`BOTC_PickModeRoleAllowed()` 额外拦「team 4 且剧本外」；传奇角色面板 `BOTC_LegacyRowToggle()` 在 `g_started` 后点 182 直接提示拒绝；巫婆 `role > 174`、召唤师 team 3 两道旧边界仍然挡住 182。改身份 / 赋予能力 / 巫婆 / 哲学家 / 召唤师都不得把 182 变成座位身份或让其能力生效。
-- 容量：15 个 `g_tip*` / `g_tipAbility*` 数组为 183（`0..182`），`g_roleKey` 为 183，`g_roleAbilCat` 为 `5673`（`183 × 31`），`BOTC_AbilCatMark` 放宽到 `182`；`tools/botc.cmd role index --check`、`role audit --all` 与 `tools/tests/test_fibbin_182.py` 覆盖。
+- 容量：15 个 `g_tip*` / `g_tipAbility*` 数组为 184（`0..183`），`g_roleKey` 为 184，`g_roleAbilCat` 为 `5704`（`184 × 31`），`BOTC_AbilCatMark` 放宽到 `183`；`tools/botc.cmd role index --check`、`role audit --all` 与 `tools/tests/test_fibbin_182.py` 覆盖（容量断言按最新脚本索引推导）。
+
+### 小提琴手（183）
+
+- 元数据：`g_roleName[183] = "小提琴手"`、`g_roleTeam[183] = 4`、`g_roleAlign[183] = 0`，`g_roleTag` / `g_roleTargets` / `g_roleAct` 均为 0，`g_legacyOn[183] = false`；没有 `g_noAllFirst[183]` / `g_noAllOther[183]`，不进夜序、唤醒、能力面板、Rs 随机配板与全员追忆；不新增 token（`g_tokRole` 不得出现 183）。
+- 板子：不登记任何板子的传奇候选，`g_boardRole` / `g_boardLegacy` 都不写 183，`BOTC_LegacyApply()` 对全部板号强制 `g_legacyOn[183] = false`；开局前传奇角色选择列表不出现 183（板 18 不默认开启、其它内置板默认关闭、自定义剧本 7 也不列候选）。
+- 中途加入：所有剧本（内置 1–17、18–21、自定义剧本、空板）都能通过说书人工具第四行【小提琴手】或「添加传奇角色（可中途添加）」加入，中途入口不按剧本过滤；白名单 `BOTC_LegMidRole()` 为 177 天使 + 183 小提琴手，182 骗人精仍拒绝中途加入；玩家侧传奇角色表扫描上限同步到 `i < 184`。
+- 加入流程：只在正式开局后、白天公聊阶段、自由活动 / 自由提名阶段可用；说书人先指定一名在座且存活的恶魔，假死状态的僵怖（`g_zombFake`）不可选；选人阶段再点【小提琴手】或列表【已添加】= 取消，撤销 `g_legacyOn[183]` 并清空全部状态，不消耗次数。
+- 恶魔选对手：只给被指定的恶魔玩家打开选人面板，只能选一名对立阵营（`BOTC_SeatAlign` 相反）的在座玩家（可含死者），不能选自己；其他玩家看不到面板，公聊不提前泄露。
+- 讨论与表决：选定后公聊宣布两人比赛（不宣布角色），进入 2 分钟讨论（`g_tFid`）；讨论期间 `BOTC_DeclareRender()` / `BOTC_DeclareOpen()` / `BOTC_DeclareClick()` 都按 `g_fidStage == 3` 拒绝，所有声称 / 猜测按钮收起；到点自动进入 10 秒表决（`g_tVote` + `g_fidVote`），全体在座玩家含死者可点两名参赛者之一，可改选、每人只计一票，不消耗死人票、不写 `g_vote`、不受管家 / 报丧女妖等投票权重影响。
+- 结算：得票高者所属阵营获胜，平票（含双方 0 票）邪恶胜；只走 `BOTC_ShowWin()`，可被异端分子（101）与戏子（改）（169）对调，不得写 `g_manualWin`；票数与逐人明细只私聊说书人并写投票日志。成功结算后 `g_fidUsed = true`；选人取消、参赛者离场作废不消耗次数；新一局由 `BOTC_FiddlerReset()` 清零。
+- 自动化回归：`tools/tests/test_fiddler_183.py` 覆盖元数据、详情页、图标、板子/中途白名单、取消撤销、2 分钟讨论禁声称、自动进入 10 秒表决、平票邪恶胜、统一胜负出口与换局清理。
 
 ### 无神论者（83）
 
