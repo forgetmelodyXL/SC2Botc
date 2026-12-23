@@ -78,6 +78,10 @@
 - 召唤师等待召唤时不得触发小怪宝开局检测；只有实际召唤出小怪宝时，才通过 `BOTC_SummonerLmCheck()` 进入小怪宝结算。
 - 召唤师第二夜可召唤普卡并替代第三夜；只有这一种情况允许第二夜行动。
 - 召唤师从全部有效恶魔角色中选择，不限制为当前板子已经登记的角色。
+- 召唤师选择恶魔时，若该恶魔的真身已由任一存活恶魔占着，本次召唤无事发生：不写身份、不弹后续面板、不消耗召唤，只给说书人一条「该恶魔已在场，本次召唤无效」私聊；同一角色但那只恶魔已死亡、或换成别的恶魔角色时，照常创造（`BOTC_SummonerRoleOnField()`）。
+- 召唤成功后只要场上存活恶魔 ≥ 2 就进入「生死无常」（先阻止恶魔死亡、再说书人造成额外死亡两轮面板），不要求麻脸巫婆在场，判定只看存活恶魔数（`BOTC_SummonerAliveDemonN()` / `BOTC_SummonerDeathJudge()`）。
+- 召唤师与麻脸巫婆同夜各自造出新恶魔时合并成一次判定、一轮面板：`g_hagJudgeNight` 记当前夜次，`BOTC_HagPhase1Open()` 开口即记账，同一夜再有人造恶魔只记私聊、不重复弹窗；跨夜由 `BOTC_NightSkillReset()` 清零。
+- 首夜「不在场身份」面板：场上只有召唤师、没有恶魔时，原【发送给所有恶魔】改发召唤师（`BOTC_BluffSummonerMode()` / `BOTC_BluffSendToDemons()`），按钮与目标弹窗文案由 `BOTC_BluffSendBtnText()` 按实际接收对象拼接（召唤师 / 恶魔 / 爪牙 / 疯子逐项列出）；无召唤师或场上已有恶魔时保持原行为，3 个身份的校验与回执不变。
 - 召唤师把已死亡玩家变成僵怖时，保留公开的假死外观，但 `g_zombFake` 必须为真、内部按存活处理，清除旧死亡 token / 日期 / 待公布状态，并且首次假死已经消耗；不得因为暂时没有“存活恶魔”而立即判善良胜。
 - 反方向同理：麻脸巫婆（`BOTC_HagApplyReal` → `BOTC_SetSeatRole`）、理发师或说书人把假死中的僵怖换成另一种恶魔时，必须保留 `g_zombFake` 与 token 58（只清已真死座位的 `g_zombUsed`）：新恶魔照常被 `BOTC_CanWakeAt` 唤醒、击杀与使用能力，`BOTC_SeatRegDead` 仍按已死登记；只有真正再死一次（`BOTC_MarkDeadPlainCore` / `BOTC_MarkDeathRowTokCore` 落账前）才撤掉假死并计入 `BOTC_SettledDead`。
 
