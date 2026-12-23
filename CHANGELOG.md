@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-23
+
+### 新功能
+- 【长夜险恶（板子 20）· 新剧本】新增固定板 20「长夜险恶」（剧本作者 鸭木布拉夫钟楼小镇，25 个角色）：镇民 祖母 / 修行者 / 占卜师 / 侍女 / 舞蛇人 / 女祭司 / 女裁缝 / 巡山人 / 驱魔人 / 半兽人 / 艺术家 / 渔夫 / 镇长；外来者 酒鬼 / 陌客 / 圣徒 / 落难少女；爪牙 召唤师 / 教父 / 麻脸巫婆 / 精神病患者；恶魔 珀 / 牙噶巴卜 / 痢蛭 / 利维坦（13 / 4 / 4 / 4，全部是内置索引，没有自定义角色）。入口在选板页「民间剧本」第 11 格（第 9 / 10 格留给并行分支的 18 / 19，本分支留空），封面用作者提供的题字图生成 `botc_board_cyxe.dds`（256×256 透明底），玩家 / 说书人难度先按 3 星 / 3 星写入（**星级待用户确认**）。角色能力零新增：教父 ±1 外来者、召唤师 0 恶魔开局与第三夜召唤、酒鬼替换、巡山人 × 落难少女、半兽人「失足」等全部沿用现有实现，没有新增分支；传奇 / 奇遇与其他内置板一样只走 `BOTC_BoardLegacyAddAll()` 的 173 / 177 / 178（默认关闭）。核心改动 `g_boardRoleN[20]` + `g_boardRole[(20 * 256) + i]`、`BOTC_BoardName()` / `BOTC_BoardPic()` / `BOTC_BoardPlayerDiff()` / `BOTC_BoardTellerDiff()` / `BOTC_BoardAtSlot()`，25 条 `roles/role_*.json` 的 `script` 补「长夜险恶」。新增 `tools/tests/test_board20_changyexiane.py`（9 条：板号合法、板名、25 角色槽位顺序、分类数量、选板槽位、封面 DDS 规格与单 mip、星级、无旅行者 / 传奇残留），同步 `docs/agents/changye-xiane-board-plan.md`（方案稿转为已落地记录）、`docs/agents/game-flow.md`、`docs/agents/role-index.md`、`.agents/skills/botc-board-deal/SKILL.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+
 ## 2026-12-22
 
 ### 新功能
