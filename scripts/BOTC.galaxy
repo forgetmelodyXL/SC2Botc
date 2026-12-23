@@ -2155,6 +2155,10 @@ int         g_wakeCurrentOrd;// 当前正在处理的夜序位次（判断新能
 int         g_nightCursorOrd;// 本夜已经推进到的最高夜序；中途获得更早能力时不得补动
 int         g_evilStep;      // 首夜邪恶情报：已经发到第几步（0 = 还没发）
 bool        g_evilInfoDone;  // 首夜固定信息：本局已经发过（跨「游戏正式开始」也不再重复互认）
+// 【首夜互认 · 分步已发标记】（2026-12-23）：自动链与【手动唤醒】补发共用，
+//   两个都为真时这一段的爪牙 / 恶魔互认就算发完，避免自动 / 手动混用时重复私聊。
+bool        g_evilMinionSent;
+bool        g_evilDemonSent;
 int         g_evilA;         // 首夜邪恶情报：疯子那一步最多填四个座位号
 int         g_evilB;
 int         g_evilC;
@@ -4694,6 +4698,8 @@ void   BOTC_WakeManualPick (int q);
 
 void   BOTC_WakeManualAt (int q);
 void   BOTC_WakeManualApply (int q);
+// 【首夜互认 · 手动唤醒补发】（2026-12-23）：手动唤醒入口在文件更后面调用，先声明原型。
+bool   BOTC_EvilInfoManualTopUp ();
 void   BOTC_WakeBtnPress ();
 void   BOTC_WakeAbilityChoiceOpen (int q);
 void   BOTC_WakeAbilityChoicePick (int idx);
@@ -24506,6 +24512,8 @@ void BOTC_ResetGameVars () {
     //   再让 BOTC_AutoWakeReset() 正常归零（否则它会保留上一局的进度）。
     g_evilInfoDone = false;
     g_evilStep = 0;
+    g_evilMinionSent = false;
+    g_evilDemonSent = false;
     BOTC_AutoWakeReset();
 }
 
@@ -36073,6 +36081,8 @@ g_roleAct[90] = 6;   // 赏金猎人：首夜报一名邪恶；之后「得知�
     g_nightCursorOrd = 0;
     g_evilStep = 0;
     g_evilInfoDone = false;        // 【首夜固定信息】整份初始化 = 本局还没发过
+    g_evilMinionSent = false;      // 【首夜互认】分步标记也跟着新局归零
+    g_evilDemonSent = false;
     BOTC_NightSkillReset();
     g_promoteOpen = false;
     for (i = 0; i <= 13; i += 1) {
@@ -71255,6 +71265,13 @@ void BOTC_WakeManualAt (int q) {
         BOTC_Notice(g_teller, "【毕业考试】本剧本不提供唤醒：请点【发起私聊】选择要唤醒的玩家，在私聊里手动处理他的行动。");
         return;
     }
+    // 【首夜互认 · 手动唤醒补发】（用户 2026-12-23 缺陷修复）：首夜固定信息原来只挂在
+    //   【唤醒下一个】的自动链上，整夜手动唤醒时爪牙 / 恶魔互认一条都发不出去。
+    //   这里在真正唤醒前按同样的位次闸门补发一次；收回唤醒（已醒着）不触发。
+    //   毕业考试（18）在上面已经整段拒绝，BOTC_EvilInfoManualTopUp 内部也会再拒一次。
+    if (!g_awake[q]) {
+        BOTC_EvilInfoManualTopUp();
+    }
     was = g_awake[q];
     if (!was) {
         // 【首夜固定信息弹窗】（用户 2026-11-09）：手动唤醒离开上一步时同样先按取消收掉。
@@ -73295,6 +73312,95 @@ void BOTC_PoppyRecognize () {
     BOTC_SendMarionetteToDemons();
 }
 
+// 【首夜互认 · 爪牙信息】（2026-12-23 缺陷修复）：原来这段只写在自动链第 0 步里，
+//   自定义剧本里自定义角色（301..500）没有内置夜序、按文档由说书人从魔典【手动唤醒】，
+//   整夜不走【唤醒下一个】时互认一条都不会发（玩家反馈「邪恶互认没有通知」）。
+//   现在抽成独立一步，自动链与【手动唤醒】补发共用；g_evilMinionSent 保证一局只发一次。
+void BOTC_EvilMinionInfoSend () {
+    if (g_evilMinionSent) {
+        return;
+    }
+    g_evilMinionSent = true;
+    if (BOTC_PoppyActive()) {
+        BOTC_PmStore(g_teller, "【罂粟种植者】跳过他造成的爪牙互认。");
+    }
+    else if (BOTC_LegionOn()) {
+        BOTC_LegionRecognize();
+    }
+    else if (g_lmOn && !BOTC_LmHasDemon()) {
+        BOTC_PmStore(g_teller, "【小怪宝】场上没有恶魔：爪牙互认跳过。");
+    }
+    else {
+        BOTC_SendFirstNightMinionInfo();
+    }
+}
+
+// 【首夜互认 · 恶魔信息】（2026-12-23 缺陷修复）：同上。军团 / 小怪宝 / 罂粟口径与自动链一致。
+void BOTC_EvilDemonInfoSend () {
+    if (g_evilDemonSent) {
+        return;
+    }
+    g_evilDemonSent = true;
+    BOTC_DemonInfoBegin();
+    if (BOTC_PoppyActive()) {
+        BOTC_PmStore(g_teller, "【罂粟种植者】跳过他造成的恶魔互认。");
+    }
+    else if (BOTC_LegionOn()) {
+        BOTC_PmStore(g_teller, "【军团】已在爪牙信息阶段获得全部善良玩家座位。");
+    }
+    else if (g_lmOn && !BOTC_LmHasDemon()) {
+        BOTC_PmStore(g_teller, "【小怪宝】场上没有恶魔：恶魔信息跳过。");
+    }
+    else {
+        BOTC_SendFirstNightDemonInfo();
+    }
+    // 【戏子（改）（169）】恶魔 / 爪牙互认之后，向善良玩家发送互认信息。
+    BOTC_ActorRecognize();
+}
+
+// 【首夜互认 · 手动唤醒补发】（2026-12-23 缺陷修复）：说书人整夜用【手动唤醒】时，
+//   自动链一次都不会走，首夜固定信息（爪牙 → 恶魔互认）整段漏发且没有任何回执。
+//   这里在每次手动唤醒前按同样的「更早角色是否已行动」闸门补发这两步：
+//   顺序、位次与自动链一致，已发过的不再重复；【毕业考试（18）】保持全手动，不补发。
+bool BOTC_EvilInfoManualTopUp () {
+    if (!g_started || g_evilInfoDone) {
+        return false;
+    }
+    if (BOTC_BoardManualWakeOnly()) {
+        return false;
+    }
+    if (g_nightNum > 1 && g_dayNum > 0) {
+        return false;
+    }
+    if (g_evilMinionSent && g_evilDemonSent) {
+        return false;
+    }
+    // 自动链已经吞了步数（g_evilStep > 0）= 说书人这次是「自动 + 手动」混用：
+    //   交给自动链自己的位次继续（落难少女 / 疯子仍按 13 / 15 位插在中间），不再越位补发。
+    if (g_evilStep > 0) {
+        return false;
+    }
+    if (!g_evilMinionSent) {
+        if (BOTC_FirstNightInfoHasEarlierWake(11)) {
+            return false;
+        }
+        BOTC_EvilMinionInfoSend();
+        BOTC_PmStore(g_teller, "【邪恶信息】首夜互认：整夜手动唤醒，已补发爪牙信息。");
+    }
+    if (!g_evilDemonSent) {
+        if (BOTC_FirstNightInfoHasEarlierWake(17)) {
+            return true;
+        }
+        BOTC_EvilDemonInfoSend();
+        if (BOTC_RoleOnBoard(93)) {
+            // 提线木偶属于「恶魔要知道的爪牙」：自动链在第 19 位单独发，手动整夜时在这里补齐。
+            BOTC_SendMarionetteToDemons();
+        }
+        BOTC_PmStore(g_teller, "【邪恶信息】首夜互认：整夜手动唤醒，已补发恶魔信息。");
+    }
+    return true;
+}
+
 // 【首夜固定信息 · 官网最新顺序】（用户 2026-10-21）
 //   g_evilStep：0 = 爪牙信息（第 11 位）、1 = 落难少女（第 13 位）、
 //               2 = 疯子假爪牙（第 15 位）、3 = 恶魔信息（第 17 位）、
@@ -73341,18 +73447,7 @@ bool BOTC_AutoWakeEvilStep () {
     g_autoOn = true;
     if (g_evilStep == 0) {
         g_evilStep = g_evilStep + 1;
-        if (BOTC_PoppyActive()) {
-            BOTC_PmStore(g_teller, "【罂粟种植者】跳过他造成的爪牙互认。");
-        }
-        else if (BOTC_LegionOn()) {
-            BOTC_LegionRecognize();
-        }
-        else if (g_lmOn && !BOTC_LmHasDemon()) {
-            BOTC_PmStore(g_teller, "【小怪宝】场上没有恶魔：爪牙互认跳过。");
-        }
-        else {
-            BOTC_SendFirstNightMinionInfo();
-        }
+        BOTC_EvilMinionInfoSend();
         BOTC_WakeRender();
         return true;
     }
@@ -73398,24 +73493,11 @@ bool BOTC_AutoWakeEvilStep () {
         // 第 17 位恶魔信息。疯子若还没按第 15 位被正常唤醒，
         // 上面的「更早角色」检查会先放他去行动，等他回来后才会走到这里。
         g_evilStep = g_evilStep + 1;
-        BOTC_DemonInfoBegin();
-        if (BOTC_PoppyActive()) {
-            BOTC_PmStore(g_teller, "【罂粟种植者】跳过他造成的恶魔互认。");
-        }
-        else if (BOTC_LegionOn()) {
-            BOTC_PmStore(g_teller, "【军团】已在爪牙信息阶段获得全部善良玩家座位。");
-        }
-        else if (g_lmOn && !BOTC_LmHasDemon()) {
-            BOTC_PmStore(g_teller, "【小怪宝】场上没有恶魔：恶魔信息跳过。");
-        }
-        else {
-            BOTC_SendFirstNightDemonInfo();
-        }
         // 【不在场身份改回右下角手动发送】（用户 2026-11-04）：首夜不再自动弹出发送框。
         // 【时序调整】（用户 2026-12-14）：不在恶魔信息环节立即告知真疯子；
         //   改在假疯子弹窗（kind==23 给座位或点取消）完成后，由那两个分支统一通知恶魔。
-        // 【戏子（改）（169）】（用户 2026-11-28）：恶魔 / 爪牙互认之后，向善良玩家发送互认信息。
-        BOTC_ActorRecognize();
+        // 恶魔信息与「戏子（改）（169）」的善良互认都在 BOTC_EvilDemonInfoSend() 里（2026-12-23 抽取）。
+        BOTC_EvilDemonInfoSend();
         // 【恶魔信息与提线木偶拆成两步】（用户 2026-12-16）：以前这里 continue 会顺手把第 19 位
         //   提线木偶信息并在同一次「唤醒下一个」里发出去；现在恶魔信息（第 17 位）单独占一次，
         //   提线木偶留到下一次由 g_evilStep == 4 按自己的位次单独处理，两者不同时弹、不同时得知。
