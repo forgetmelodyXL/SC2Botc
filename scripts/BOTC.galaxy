@@ -8870,6 +8870,15 @@ void BOTC_PmDealClear (int p) {
     BOTC_PmDropPrefix(p, "【限】");
     BOTC_PmDropPrefix(p, "【不在场身份】");
     BOTC_PmDropPrefix(p, "【军团");
+    // 【2026-12-23 补齐】：随机发牌 / 手动配板 / 正式开局补标记写入的这几类提示以前不在清单里，
+    //   反复发牌会把上一轮的认知偏差提示（【隐士】…「疯子认知偏差」）留在说书人私聊窗，
+    //   看上去像本次发牌的结果。这里按同一前缀口径整段删掉，新结果由本次发牌重新写入。
+    BOTC_PmDropPrefix(p, "【隐士】");
+    BOTC_PmDropPrefix(p, "【随机发牌】");
+    BOTC_PmDropPrefix(p, "【气球驾驶员×提线木偶】");
+    BOTC_PmDropPrefix(p, "【卡扎力】");
+    BOTC_PmDropPrefix(p, "【赏金猎人】");
+    BOTC_PmDropPrefix(p, "【赏金猎人×卡扎力】");
 }
 
 // 【看某玩家】（用户 2026-09-30 重做）：点一下就在按钮那儿弹出下拉列表（自带滚轮），
@@ -41891,7 +41900,7 @@ void BOTC_RsRandom (int p) {
 
 // 【配板修正私聊播报】（用户 2026-12-13）：扫描所有被抽中（g_rsPick）的自定义角色 301..500，
 //   把它们携带的数量修正（外来者/爪牙 ±N 或 ±任意）和强制入场角色列表写入说书人私聊频道。
-//   只发在「随机配板」完成后这一条路径上；不打扰手动配板 / 取消配板流程。
+//   只发在「随机配板」完成后与「手动配板」下发前这两条路径上；不打扰取消配板流程。
 void BOTC_RsAdjReport (int p) {
     int i;
     int j;
@@ -42092,6 +42101,11 @@ void BOTC_RsApply (int p) {
     }
     g_rsApplied = true;
     BOTC_ResetGameVars();          // 换局：先把上一局的记录清干净
+    // 【手动配板 · 清空上一次的提示】（用户 2026-12-23）：手动配板重新发牌同样只留本次结果，
+    //   上一次发牌写入的【隐士】等认知偏差提示整段删掉；自定义角色的数量修正 / 强制入场
+    //   按当前勾选重新播报一次，不能因为清空而丢掉本次配板信息。
+    BOTC_PmDealClear(g_teller);
+    BOTC_RsAdjReport(g_teller);
     BOTC_GrimRelayout();
     BOTC_GrimResetPerPlayer();     // 【玩家自己那份也清空】（用户 2026-10-18）：不然会留着上一把别人的身份
     BOTC_BluffClearForDeal();
