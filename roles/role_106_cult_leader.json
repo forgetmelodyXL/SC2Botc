@@ -6,7 +6,8 @@
   "team": "townsfolk",
   "alignment": "good",
   "script": [
-    "何方教众"
+    "何方教众",
+    "环首奇景"
   ],
   "collection": null,
   "ability_categories": [

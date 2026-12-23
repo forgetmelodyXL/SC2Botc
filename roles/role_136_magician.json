@@ -5,7 +5,9 @@
   "name_en": "Magician",
   "team": "townsfolk",
   "alignment": "good",
-  "script": [],
+  "script": [
+    "环首奇景"
+  ],
   "collection": null,
   "ability_categories": [
     "认知覆盖"
