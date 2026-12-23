@@ -4,7 +4,7 @@
 
 - 初始化：`BOTC_Init()`。
 - 周期逻辑：`BOTC_Tick_Func()`。
-- 点击分发：`BOTC_Click_Func()` / `BOTC_ClickDo()`。
+- 点击分发：`BOTC_Click_Func()` / `BOTC_ClickDo()` / `BOTC_ClickPanelShared()`（阶段无关的面板与说书人工具，在分段之前统一调用一次）。
 - 聊天分发：`BOTC_Chat_Func()` / `BOTC_ChatDo()`。
 - 系统信息格式：`BOTC_SysNormalize()` / `BOTC_SysNormalizeCat()` / `BOTC_SysSubText()` / `BOTC_PubAnnounce()` / `BOTC_PmStore()` / `BOTC_Notice()`。
 - 玩家情报：`BOTC_InfoSend()`（统一发送 + 可选说书人回执）、`BOTC_InfoRoleLine()`、`BOTC_InfoSeatLine()`、`BOTC_InfoSeatRoleLine()`、`BOTC_InfoNumLine()`、`BOTC_TellAlignChange()`、`BOTC_ChangeRoleMsg()`。

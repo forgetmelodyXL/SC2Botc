@@ -12942,6 +12942,78 @@ bool BOTC_TokClick (int p, int c) {
 }
 
 //--------------------------------------------------------------------------------------------------
+// 阶段无关的面板点击（统一收口）
+//--------------------------------------------------------------------------------------------------
+//   【为什么单独一份】（用户 2026-12-23）：BOTC_ClickDo 的点击分发分成「提名阶段」
+//   （g_phase != 0）和「自由 / 夜晚」两段，同一块面板只写在其中一段时，另一个阶段
+//   点下去会落到函数末尾：面板不收、结论不写、流程不走（赌徒夜里点【死亡 / 存活】）。
+//   这里给「白天、夜间、提名阶段都可能出现」的面板与说书人工具只留一份接线，
+//   由 BOTC_ClickDo 在分段之前调用一次，两段都不再各写一份。
+bool BOTC_ClickPanelShared (int p, int c) {
+    int i;
+    if (c == 0) {
+        return false;
+    }
+    // 【说书人判定 · 是 / 否】：侍臣 / 吟游诗人 × 无神论者、月之子、驱魔人等白天夜里都会弹。
+    if (g_judgeKind != 0) {
+        if (c == g_judgeYes) { BOTC_JudgeAnswer(1); return true; }
+        if (c == g_judgeNo || c == g_judgeX) { BOTC_JudgeAnswer(0); return true; }
+    }
+    // 【赌徒 · 说书人判定】：猜陌客 / 间谍时点「死亡 / 存活」，赌徒在夜里唤醒，g_phase == 0。
+    if (g_gblSeat >= 2) {
+        if (c == g_gblDie) { BOTC_GblPick(p, 1); return true; }
+        if (c == g_gblLive) { BOTC_GblPick(p, 0); return true; }
+        if (c == g_gblX) { BOTC_GblClose(); return true; }
+    }
+    // 【修行者（114）· 两选一】：顺时针 / 逆时针 / 右上角 X 三颗键一起收在这里。
+    if (g_sgSeat >= 2) {
+        if (c == g_sgB1) { BOTC_SgPick(p, 1); return true; }
+        if (c == g_sgB2) { BOTC_SgPick(p, 2); return true; }
+        if (c == g_sgX) { BOTC_SgClose(); return true; }
+    }
+    // 【猎手 / 贞洁者 / 魔像 · 是 / 否】：右上角 X 等同【否】，只认说书人。
+    if (c == g_slayYes) {
+        if (p == g_teller) {
+            BOTC_SlayAnswer(1);
+        }
+        return true;
+    }
+    if (c == g_slayNo || c == g_slayNo2 || c == g_slayX) {
+        if (p == g_teller) {
+            BOTC_SlayAnswer(0);
+        }
+        return true;
+    }
+    // 【戏法师（149）· 白天公开猜测】：白天能力，提名阶段也能打开面板，按钮必须照常响应。
+    if (c == g_alsaOk) {
+        BOTC_AlsaahirSubmit(p);
+        return true;
+    }
+    if (c == g_alsaCancel) {
+        BOTC_AlsaahirCancel(p);
+        return true;
+    }
+    for (i = 0; i < 12; i += 1) {
+        if (c == g_alsaTypeBtn[i]) {
+            BOTC_AlsaahirTypeClick(p, i);
+            return true;
+        }
+    }
+    // 【说书人工具 · 测试模式 / 代理座位】：工具面板任何阶段都能打开，两颗键都只认说书人。
+    if (p == g_teller) {
+        if (c == g_specTestBtn) {
+            BOTC_TestModeToggle();
+            return true;
+        }
+        if (c == g_specProxyBtn) {
+            BOTC_TestProxyArm();
+            return true;
+        }
+    }
+    return false;
+}
+
+//--------------------------------------------------------------------------------------------------
 // 事件
 //--------------------------------------------------------------------------------------------------
 bool BOTC_ClickDo (bool testConds, bool runActions) {
@@ -12966,6 +13038,12 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     // 【玩家管理 · 禁言 / 观察者踢出】（用户 2026-12-21）：两个弹窗在提名阶段也要能点，
     //   所以统一放在阶段锁（g_phase != 0 那一大段）之前分发。
     if (BOTC_PlayerAdminClick(p, c)) {
+        return true;
+    }
+    // 【面板点击统一收口】（用户 2026-12-23）：判定 / 赌徒 / 修行者 / 猎手 / 戏法师 /
+    //   说书人测试工具这些面板在白天、夜间、提名阶段都可能出现，只在分段之前接一次，
+    //   避免只写进其中一段时另一个阶段点了没反应。
+    if (BOTC_ClickPanelShared(p, c)) {
         return true;
     }
     // 【取名阶段 · 确认】（用户 2026-11-13）：输入框留空则随机取名。
@@ -14392,18 +14470,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             }
             return true;
         }
-        if (c == g_specTestBtn) {
-            if (p == g_teller) {
-                BOTC_TestModeToggle();
-            }
-            return true;
-        }
-        if (c == g_specProxyBtn) {
-            if (p == g_teller) {
-                BOTC_TestProxyArm();
-            }
-            return true;
-        }
+        // 【说书人工具 · 测试模式 / 代理座位】统一在 BOTC_ClickPanelShared() 分发。
         if (c == g_recogOk) {
             if (p == g_teller) {
                 BOTC_RecogSend();
@@ -14590,23 +14657,8 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         }
 
 
-        // 【风雅集（板子 10）· 修行者（114）】（用户 2026-10-16）：两选一面板
-        if (g_sgSeat >= 2) {
-            if (c == g_sgB1) { BOTC_SgPick(p, 1); return true; }
-            if (c == g_sgB2) { BOTC_SgPick(p, 2); return true; }
-            if (c == g_sgX) { BOTC_SgClose(); return true; }
-        }
-        // 【说书人判定 · 是 / 否】（用户 2026-11-12）：侍臣 × 无神论者、吟游诗人 × 无神论者
-        if (g_judgeKind != 0) {
-            if (c == g_judgeYes) { BOTC_JudgeAnswer(1); return true; }
-            if (c == g_judgeNo || c == g_judgeX) { BOTC_JudgeAnswer(0); return true; }
-        }
-        // 【赌徒 · 说书人判定】（用户 2026-11-01）：猜陌客 / 间谍时点「死亡 / 存活」
-        if (g_gblSeat >= 2) {
-            if (c == g_gblDie) { BOTC_GblPick(p, 1); return true; }
-            if (c == g_gblLive) { BOTC_GblPick(p, 0); return true; }
-            if (c == g_gblX) { BOTC_GblClose(); return true; }
-        }
+        // 【风雅集（板子 10）· 修行者（114）】、说书人判定、赌徒判定、猎手判定的按钮
+        //   统一在 BOTC_ClickPanelShared() 分发（写在分段之前），这里不再各写一份。
         // 哈迪寂亚（87）：当前目标点「活着 / 死亡」（说书人也能替他点）
         if (g_hdActive && g_hdNow >= 0 && g_hdNow <= 2) {
             if (c == g_hdBtnLive[g_hdTar[g_hdNow]]) { BOTC_HdPick(p, 1); return true; }
@@ -14677,32 +14729,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             }
             return true;
         }
-        // 【猎手请求】真人说书：是 / 否（说书人拍板）
-        if (c == g_slayYes) {
-            if (p == g_teller) {
-                BOTC_SlayAnswer(1);
-            }
-            return true;
-        }
-        if (c == g_slayNo) {
-            if (p == g_teller) {
-                BOTC_SlayAnswer(0);
-            }
-            return true;
-        }
-        if (c == g_slayNo2) {
-            if (p == g_teller) {
-                BOTC_SlayAnswer(0);
-            }
-            return true;
-        }
-        // 【右上角 X】（用户 2026-11-01）：关掉判定弹窗 = 选【否】
-        if (c == g_slayX) {
-            if (p == g_teller) {
-                BOTC_SlayAnswer(0);
-            }
-            return true;
-        }
+        // 【猎手 / 贞洁者 / 魔像 · 是 / 否】与右上角 X：统一在 BOTC_ClickPanelShared() 分发。
         // 【利维坦×陌客】（用户 2026-11-02）：是 = 按善良计入 / 否、X = 不计入
         if (c == g_levRecYes) {
             if (p == g_teller) {
@@ -15519,11 +15546,8 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     }
 
 
-    // 【风雅集（板子 10）· 修行者（114）】（用户 2026-10-16）：两选一面板
-    if (g_sgSeat >= 2) {
-        if (c == g_sgB1) { BOTC_SgPick(p, 1); return true; }
-        if (c == g_sgB2) { BOTC_SgPick(p, 2); return true; }
-    }
+    // 【风雅集（板子 10）· 修行者（114）】、猎手 / 贞洁者 / 魔像的是 / 否、赌徒与说书人判定、
+    //   戏法师面板统一在 BOTC_ClickPanelShared() 分发（写在分段之前），这里不再各写一份。
     // 哈迪寂亚（87）：当前目标点「活着 / 死亡」（说书人也能替他点）
     if (g_hdActive && g_hdNow >= 0 && g_hdNow <= 2) {
         if (c == g_hdBtnLive[g_hdTar[g_hdNow]]) { BOTC_HdPick(p, 1); return true; }
@@ -15553,20 +15577,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     if (c == g_juggRoleBtn[2]) { BOTC_JugglerPickRow(p, 3); return true; }
     if (c == g_juggRoleBtn[3]) { BOTC_JugglerPickRow(p, 4); return true; }
     if (c == g_juggRoleBtn[4]) { BOTC_JugglerPickRow(p, 5); return true; }
-    if (c == g_alsaOk) {
-        BOTC_AlsaahirSubmit(p);
-        return true;
-    }
-    if (c == g_alsaCancel) {
-        BOTC_AlsaahirCancel(p);
-        return true;
-    }
-    for (q = 0; q < 12; q += 1) {
-        if (c == g_alsaTypeBtn[q]) {
-            BOTC_AlsaahirTypeClick(p, q);
-            return true;
-        }
-    }
+    // 【戏法师（149）· 白天公开猜测】在 BOTC_ClickPanelShared() 分发（白天与提名阶段都要能点）。
     if (c == g_taotieOk) {
         BOTC_TaotieSubmit(p);
         return true;
@@ -15726,25 +15737,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         }
         return true;
     }
-    // 【猎手请求】真人说书：是 / 否（说书人拍板）
-    if (c == g_slayYes) {
-        if (p == g_teller) {
-            BOTC_SlayAnswer(1);
-        }
-        return true;
-    }
-    if (c == g_slayNo) {
-        if (p == g_teller) {
-            BOTC_SlayAnswer(0);
-        }
-        return true;
-    }
-    if (c == g_slayNo2) {
-        if (p == g_teller) {
-            BOTC_SlayAnswer(0);
-        }
-        return true;
-    }
+    // 【猎手 / 贞洁者 / 魔像 · 是 / 否】：统一在 BOTC_ClickPanelShared() 分发。
     // 【利维坦×陌客】（用户 2026-11-02）：是 = 按善良计入 / 否 = 不计入
     if (c == g_levRecYes) {
         if (p == g_teller) {
