@@ -121,6 +121,9 @@ class LmMarionetteOnceBehaviourTests(unittest.TestCase):
         send = _Recorder()
         scope = {
             "g_marionetteAligned": aligned,
+            "g_marionettePending": False,
+            "g_marionettePendingSeat": 0,
+            "g_marionettePendingRole": 0,
             "g_lmOn": lm_on,
             "g_lmSeat": lm_seat,
             "g_nightNum": night,
@@ -205,6 +208,9 @@ class MarionetteTokenMoveTests(unittest.TestCase):
         role_name = Array(180, "g_roleName")
         scope = {
             "g_marionetteAligned": aligned,
+            "g_marionettePending": False,
+            "g_marionettePendingSeat": 0,
+            "g_marionettePendingRole": 0,
             "g_seatOn": seat_on,
             "g_teller": TELLER,
             "g_mark": mark,

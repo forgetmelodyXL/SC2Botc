@@ -188,6 +188,15 @@
 - 开局配板检测第 ⑦ 条：小怪宝局取不到锚点时不得静默，场上有提线木偶就给说书人「带宝者确定后自动处理」提示；普通局仍按真恶魔硬校验，不通过照样拦下正式开始（不再依赖换座）。
 - 换局 / 第二局：`BOTC_ResetGameVars()` 必须清 `g_marionetteAligned`，否则下一局不会再处理。
 
+### 提线木偶 · 暂不落位（召唤师局 / 小怪宝局，2026-12-23）
+
+- 配板抽到提线木偶、并且本局是召唤师局（`BOTC_SummonerSeat()` 或真身 150 在场）或小怪宝局（`g_lmOn`）时，`BOTC_MarionetteSync()` 先走 `BOTC_MarionetteHoldNow()`：把「是提线木偶」118 从抽到的那一格收回来，只留 `BOTC_MarionetteRoleSync()` 选好的那张「以为自己是」的善良卡，并给说书人一条 `BOTC_NoticeKeep` 提醒（木偶暂不落位、恶魔首次出现时落到邻座）。其他局 `BOTC_MarionetteDeferOn()` 为 false，配板行为与之前完全一致。
+- 待落位状态记在 `g_marionettePending` / `g_marionettePendingSeat` / `g_marionettePendingRole`：`BOTC_MarionetteSeatAlign()` 看到这套状态时直接把它当成第一次落位——锚点还没出现（还没有真恶魔 / 还没确定带宝者）就继续等，锚点出现后沿用原有「先 +1 再 -1」的 `BOTC_MarionetteTakerOk()` / `BOTC_MarionetteMove()` 规则落到邻座善良玩家身上；抽到木偶那一格本来就在恶魔旁边时落在原位。两侧都没有可接手座位时只私聊说书人「请手动把标记放到恶魔邻座的善良玩家身上」。落位完成后三个状态清零，`g_marionetteAligned` 置真。
+- 说书人在待落位期间改了那一格的牌（`g_mark` 不再等于 `g_marionettePendingRole`）→ 视为木偶被撤掉：不再替他落位，状态清零，也不占「整局只做一次」。
+- 锚点落地路径不变：召唤师成功召唤恶魔后（`BOTC_SummonerSummon()` 末尾）与首夜带宝者确认后（`BOTC_LmCarryApply()` / 手动打 134 → `BOTC_LmMarionetteOnce()`）都会调 `BOTC_MarionetteSeatAlign()`；带宝者晚到第二夜以后也能补一次（`BOTC_LmMarionetteOnce()` 的首夜限制只作用于已经落位的常规路径）。
+- 开局配板检测：`BOTC_StartCompCheck()` 的那圈统计把待落位座位按一名爪牙计入 `mn` / `evilN`，否则小怪宝局的爪牙数（⑫）与外来者上限会少算一名；`BOTC_MarionetteFakeIs()` 也把这一格当木偶读假身份，巡山人 / 气球驾驶员的设置调整校验才对得上。首夜第 19 位的 `BOTC_SendMarionetteToDemons()` 在待落位时改说「暂不落位」，不再谎报「本局没有提线木偶」。
+- 换局 / 第二局：`BOTC_ResetGameVars()` 必须清 `g_marionettePending` / `g_marionettePendingSeat` / `g_marionettePendingRole`。用例见 `tools/tests/test_marionette_defer.py`。
+
 ### 革命者
 
 - 已公开配对的两人在公聊、提名和夜晚可直接互相申请私聊，也可申请加入对方所在的二人房；必须分别验证同意、拒绝、15 秒超时、冷却、忙状态、屏蔽、人数上限、成员预审批、房主审批和最终入房复查。第三人的申请不能借革命者例外绕过阶段。
