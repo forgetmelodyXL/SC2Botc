@@ -3046,6 +3046,9 @@ int[13]     g_boardBtn;
 int[13]     g_boardPic;
 int[13]     g_boardDiffP;       // 【剧本难度】玩家难度（红色，显示在板子按钮下方）
 int[13]     g_boardDiffS;       // 【剧本难度】说书人难度（红色，显示在板子按钮下方）
+int         g_boardPageIdx;      // 选板页当前分类的页号（0 基；民间剧本 13 个槽位 → 2 页，2026-12-23 分页）
+int         g_boardPrevBtn;      // 【上一页】分页按钮（放在【换说书人】左边）
+int         g_boardNextBtn;      // 【下一页】分页按钮
 bool        g_boardOpen;
 int         g_boardSel;           // 选板页当前打钩的剧本；0 = 尚未选择
 bool        g_boardStarting;      // 点开始后的 15 秒准备倒计时（逐秒更新）
@@ -5015,6 +5018,11 @@ void   BOTC_BoardStartCdRender ();
 void   BOTC_FixedCountdownStop ();
 void   BOTC_BoardPick (int p, int b);
 int    BOTC_BoardAtSlot (int slot);   // 选板页槽位 → 板子号（-1 = 自定义剧本入口，0 = 空槽）
+int    BOTC_BoardPageSize ();       // 选板页每页格子数（2 行 × 6 列 = 12）
+int    BOTC_BoardPageItems ();         // 当前分类的连续槽位数（民间剧本合并后 = 13）
+int    BOTC_BoardPageCount ();         // 当前分类需要几页（12 槽 = 1 页，13 槽 = 2 页）
+int    BOTC_BoardPageSlot (int pageIdx, int localSlot);   // 页内格位 → 分类全局槽位号
+void   BOTC_BoardNavRender ();         // 【上一页】/【下一页】显隐
 int    BOTC_BoardWinner ();
 void   BOTC_BoardTimeout ();
 void   BOTC_BoardFinish (int b);
@@ -13615,6 +13623,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         if (p == g_teller && c == g_boardTabOfficial) {
             if (g_boardPage != 1) {
                 g_boardPage = 1;
+                g_boardPageIdx = 0;            // 【分页】切分类回到第一页（2026-12-23）
                 BOTC_BoardRender();
             }
             return true;
@@ -13622,6 +13631,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         if (p == g_teller && c == g_boardTabFolk) {
             if (g_boardPage != 2) {
                 g_boardPage = 2;
+                g_boardPageIdx = 0;            // 【分页】切分类回到第一页（2026-12-23）
                 BOTC_BoardRender();
             }
             return true;
@@ -13629,6 +13639,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         if (p == g_teller && c == g_boardTabHuadeng) {
             if (g_boardPage != 3) {
                 g_boardPage = 3;
+                g_boardPageIdx = 0;            // 【分页】切分类回到第一页（2026-12-23）
                 BOTC_BoardRender();
             }
             return true;
@@ -13636,13 +13647,29 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         if (p == g_teller && c == g_boardTabDlc) {
             if (g_boardPage != 4) {
                 g_boardPage = 4;
+                g_boardPageIdx = 0;            // 【分页】切分类回到第一页（2026-12-23）
+                BOTC_BoardRender();
+            }
+            return true;
+        }
+        // 【民间剧本分页】（2026-12-23）：翻页只改页号、不改已选剧本，点格子才走选板。
+        if (p == g_teller && c == g_boardPrevBtn) {
+            if (g_boardPageIdx > 0) {
+                g_boardPageIdx -= 1;
+                BOTC_BoardRender();
+            }
+            return true;
+        }
+        if (p == g_teller && c == g_boardNextBtn) {
+            if (g_boardPageIdx + 1 < BOTC_BoardPageCount()) {
+                g_boardPageIdx += 1;
                 BOTC_BoardRender();
             }
             return true;
         }
         for (q = 0; q < 12; q += 1) {
             if (c == g_boardBtn[q] || c == g_boardPic[q]) {
-                b = BOTC_BoardAtSlot(q);
+                b = BOTC_BoardAtSlot(BOTC_BoardPageSlot(g_boardPageIdx, q));
                 if (b < 0) {
                     if (p == g_teller) {
                         BOTC_CustomOpen();
@@ -91071,6 +91098,15 @@ void BOTC_BuildBoard () {
     g_chgBtn = BOTC_NewButton(g_boardDlg, 260, 46, 1300, 932, "换说书人");
     libNtve_gf_SetDialogItemStyle(g_chgBtn, "CustomMenuBarButton", PlayerGroupAll());
     DialogControlSetVisible(g_chgBtn, PlayerGroupAll(), false);
+    // 【民间剧本分页】（用户 2026-12-23）：合并四张新板后共 13 个剧本（自定义入口 + 12 张板），
+    //   超出一页 12 格 → 第 13 个槽位进第二页；【上一页】/【下一页】放在【换说书人】（1300,932）左边，
+    //   x=980 / 1140、宽 150，右边缘 1290 不压到【换说书人】。
+    g_boardPrevBtn = BOTC_NewButton(g_boardDlg, 150, 46, 980, 932, "上一页");
+    libNtve_gf_SetDialogItemStyle(g_boardPrevBtn, "CustomMenuBarButton", PlayerGroupAll());
+    DialogControlSetVisible(g_boardPrevBtn, PlayerGroupAll(), false);
+    g_boardNextBtn = BOTC_NewButton(g_boardDlg, 150, 46, 1140, 932, "下一页");
+    libNtve_gf_SetDialogItemStyle(g_boardNextBtn, "CustomMenuBarButton", PlayerGroupAll());
+    DialogControlSetVisible(g_boardNextBtn, PlayerGroupAll(), false);
     BOTC_BuildSwapAsk();
     BOTC_BuildSwapPick();
     // 【私聊可见性】已并入【游戏配置】面板（用户 2026-11-17），选板页不再单独放按钮。
@@ -93810,6 +93846,7 @@ void BOTC_BoardOpen () {
     BOTC_ResetPlayerNames();
     BOTC_BvReset();                // 本局设置投票：每局重新来（顺便把默认值填上）
     g_boardPage = 1;               // 每次打开选板页都先回到官方剧本分类
+    g_boardPageIdx = 0;            // 【分页】同时回到该分类第一页（2026-12-23）
     g_boardSel = 0;
     g_boardStarting = false;
     BOTC_StartCdStop();
@@ -93854,7 +93891,8 @@ void BOTC_BoardOpen () {
 //   官方剧本：1 暗流涌动 / 2 黯月初升 / 3 梦殒春宵
 //   民间剧本：-1 自定义入口，以及 4,5,6,8,9,11,12,13,18,19,20,21
 //     民间剧本槽位：0 自定义入口 / 1..8 旧版剧本 / 9 = 18 毕业考试 / 10 = 19 环首奇景 /
-//       11 = 20 长夜险恶 / 12 = 21 翻云覆雨（第 13 个剧本，走第二页）
+//       11 = 20 长夜险恶 / 12 = 21 翻云覆雨；格子 0..11 在第一页，格子 12（第 13 个剧本）
+//       在第二页，页内格位由 BOTC_BoardPageSlot 换算
 //   华灯初上：10 风雅集 / 14 成双成对 / 15 移花接木 / 16 各怀鬼胎 / 17 牵丝戏
 //   DLC剧本：101 西西里街（完全原创角色，编号从 501 起）；51..100 = 半原创角色 DLC；101..150 = 完全原创 DLC
 //   返回 0 = 该格为空（不可点）；-1 = 自定义剧本入口。
@@ -93937,17 +93975,71 @@ int BOTC_BoardAtSlot (int slot) {
     return 0;
 }
 
+//--------------------------------------------------------------------------------------------------
+// 【选板页分页】（用户 2026-12-23）：民间剧本合并四张新板后共 13 个剧本（自定义入口 + 12 张板），
+//   超过一页 12 格 → 第 13 个槽位进第二页；官方 3 / 华灯 5 / DLC 1 仍然只有一页。
+//   槽位号与板号解耦：BOTC_BoardAtSlot 仍按「分类内全局槽位」返回板号，
+//   渲染与点击再用 BOTC_BoardPageSlot() 把页内格位换算成全局槽位，翻页不会串槽。
+//--------------------------------------------------------------------------------------------------
+int BOTC_BoardPageSize () {
+    return 12;                      // 2 行 × 6 列
+}
+
+// 当前分类一共有多少个连续槽位：遇到第一个空槽（BOTC_BoardAtSlot == 0）就结束。
+int BOTC_BoardPageItems () {
+    int i;
+    for (i = 0; i < 13; i += 1) {
+        if (BOTC_BoardAtSlot(i) == 0) {
+            return i;
+        }
+    }
+    return 13;
+}
+
+int BOTC_BoardPageCount () {
+    int n;
+    n = BOTC_BoardPageItems();
+    return ((n + BOTC_BoardPageSize() - 1) / BOTC_BoardPageSize());
+}
+
+// 页内格位 → 分类全局槽位：第二页第 1 格 = 槽位 12（第 13 个剧本）。
+int BOTC_BoardPageSlot (int pageIdx, int localSlot) {
+    return (pageIdx * BOTC_BoardPageSize()) + localSlot;
+}
+
+// 【上一页】/【下一页】只在当前分类确实多于一页时显示；边界页只留还能翻的那颗。
+void BOTC_BoardNavRender () {
+    DialogControlSetVisible(g_boardPrevBtn, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_boardNextBtn, PlayerGroupAll(), false);
+    if (!g_boardOpen || g_boardStarting || g_cOpen || g_cMgrOpen || g_introOn || g_phase != 0) {
+        return;
+    }
+    if (g_boardPageIdx > 0) {
+        DialogControlSetVisible(g_boardPrevBtn, PlayerGroupAll(), true);
+    }
+    if (g_boardPageIdx + 1 < BOTC_BoardPageCount()) {
+        DialogControlSetVisible(g_boardNextBtn, PlayerGroupAll(), true);
+    }
+}
+
 void BOTC_BoardRender () {
     int i;
     int b;
     int k;
     int v;
     string s;
+    // 【分页越界保护】（2026-12-23）：切分类 / 槽位数变化后先把页号钳回有效范围。
+    if (g_boardPageIdx < 0) {
+        g_boardPageIdx = 0;
+    }
+    if (g_boardPageIdx >= BOTC_BoardPageCount()) {
+        g_boardPageIdx = BOTC_BoardPageCount() - 1;
+    }
     BOTC_BuildSeatList();
     libNtve_gf_SetDialogItemText(g_boardTitle, StringToText("选择板子"), PlayerGroupAll());
     libNtve_gf_SetDialogItemText(g_boardHint, StringToText("由说书人点一个板子开始本局，不限时间。（检测到 " + IntToString(g_seatN) + " 位玩家）"), PlayerGroupAll());
     for (i = 0; i < 12; i += 1) {
-        b = BOTC_BoardAtSlot(i);
+        b = BOTC_BoardAtSlot(BOTC_BoardPageSlot(g_boardPageIdx, i));
         if (b == 0) {
             DialogControlSetVisible(g_boardBtn[i], PlayerGroupAll(), false);
             DialogControlSetVisible(g_boardPic[i], PlayerGroupAll(), false);
@@ -93992,7 +94084,7 @@ void BOTC_BoardRender () {
             DialogControlSetVisible(g_boardPic[i], PlayerGroupAll(), true);
         }
     }
-    // 各分类均使用每行 6 张、最多 2 行的布局，具体显示哪些板子由 BOTC_BoardAtSlot 决定。
+    // 每页固定每行 6 张、最多 2 行（12 格）；具体显示哪些板子由 BOTC_BoardPageSlot + BOTC_BoardAtSlot 决定。
     for (i = 0; i < 12; i += 1) {
         if (i < 6) {
             DialogControlSetPosition(g_boardPic[i], PlayerGroupAll(), c_anchorTopLeft, 72 + (i * 310), 90);
@@ -94050,6 +94142,7 @@ void BOTC_BoardRender () {
     BOTC_BvRender();              // 右边那块「本局设置（投票）」跟着一起刷新
     BOTC_BoardStartBtnRender();
     BOTC_SwapBoardRender();       // 【换说书人】按钮显隐（2026-12-12）
+    BOTC_BoardNavRender();        // 【上一页】/【下一页】显隐（2026-12-23 民间剧本分页）
 }
 
 // 每半秒只更新倒计时那一行，而且只在秒数变化时才写（写太勤会闪）
@@ -109284,6 +109377,8 @@ void BOTC_CustomShowEditor () {
     DialogControlSetVisible(g_boardTabDlc, PlayerGroupAll(), false);
     DialogControlSetVisible(g_seatInfoLbl, PlayerGroupAll(), false);
     DialogControlSetVisible(g_chgBtn, PlayerGroupAll(), false);   // 【换说书人】按钮：自定义剧本页隐藏（用户 2026-12-12）
+    DialogControlSetVisible(g_boardPrevBtn, PlayerGroupAll(), false);   // 【分页】上一页 / 下一页同样隐藏（2026-12-23）
+    DialogControlSetVisible(g_boardNextBtn, PlayerGroupAll(), false);
     for (i = 0; i < 12; i += 1) {
         DialogControlSetVisible(g_customSlotBtn[i], PlayerGroupAll(), true);
     }
