@@ -534,5 +534,204 @@ class BluffSendRecipientTests(unittest.TestCase):
         self.assertIn("给召唤师玩家发放 3 个不在场善良身份", reminder)
 
 
+class _PickEnv:
+    """执行 BOTC_PickBoardRoleKind / BOTC_PickBoardLastResort 的最小环境。"""
+
+    def __init__(self, roles: list[int]) -> None:
+        self.board = 7
+        self.board_role = Array(151 * 256, "g_boardRole")
+        for i, role in enumerate(roles):
+            self.board_role.set((self.board * 256) + i, role)
+        self.board_role_n = Array(151, "g_boardRoleN")
+        self.board_role_n.set(self.board, len(roles))
+        self.used = Array(1001, "g_scrUsed")
+        self.scope = {
+            "g_board": self.board,
+            "g_boardRole": self.board_role,
+            "g_boardRoleN": self.board_role_n,
+            "g_scrUsed": self.used,
+            "g_athDeal": False,
+            "g_lgDealGood": False,
+            "g_lgNoBounty": False,
+            "g_dealNoHag": False,
+        }
+
+    def funcs(self, gate_value: int) -> dict:
+        def rand(lo: int, hi: int) -> int:
+            if lo == 1 and hi == 100:
+                return gate_value          # 召唤师 5% 判定：5 = 通过，6 = 跳过
+            return lo                      # 蓄水池抽样恒取第一个 = 最后一个候选胜出
+
+        return {
+            "BOTC_RoleIdValid": lambda r: 0 <= r <= 1000,
+            "BOTC_RoleTeam": lambda r: TEAM_OF.get(r, -1),
+            "BOTC_RoleDealKind": lambda r, kind: True,
+            "BOTC_DealRoleSingleton": lambda r: False,
+            "BOTC_ActorJinxUsedConflict": lambda r: False,
+            "RandomInt": rand,
+        }
+
+
+TEAM_OF = {
+    0: 0,      # 洗衣妇（镇民）
+    14: 1,     # 酒鬼（外来者）
+    38: 1,     # 疯子（外来者）
+    44: 3,     # 普卡（恶魔）
+    67: 2,     # 麻脸巫婆（爪牙）
+    68: 3,     # 方古（恶魔）
+    75: 2,     # 寡妇（爪牙）
+    99: 2,     # 哥布林（爪牙）
+    150: 2,    # 召唤师（爪牙）
+}
+
+
+class SummonerRandomDealTests(unittest.TestCase):
+    """随机配板：召唤师 5% 低概率、只按爪牙抽取；配板仍保留 1 个恶魔位。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.kind = function_body("BOTC_PickBoardRoleKind")
+        cls.last = function_body("BOTC_PickBoardLastResort")
+
+    def run_kind(self, roles: list[int], team: int, gate_value: int):
+        env = _PickEnv(roles)
+        pick = run_function_body(
+            self.kind, env.scope, env.funcs(gate_value), ["t", "kind"], [team, -1]
+        )
+        return pick, env
+
+    def run_last(self, roles: list[int], team: int, gate_value: int):
+        env = _PickEnv(roles)
+        pick = run_function_body(
+            self.last, env.scope, env.funcs(gate_value), ["t", "exclude"], [team, -1]
+        )
+        return pick, env
+
+    def test_five_percent_gate_is_wired_into_all_deal_paths(self) -> None:
+        # 主抽取 + 两个兜底循环各一处，最后补位一处：全部按 5% 判定，不能靠兜底绕过。
+        self.assertEqual(self.kind.count("if (r == 150) {"), 3)
+        self.assertEqual(self.last.count("if (r == 150) {"), 1)
+        for body in (self.kind, self.last):
+            self.assertIn("RandomInt(1, 100) > 5", body)
+
+    def test_summoner_is_skipped_when_gate_fails(self) -> None:
+        # 候选顺序把 150 放最后：不做 5% 拦截时它一定会被蓄水池抽样选中。
+        pick, env = self.run_kind([0, 75, 99, SUMMONER], 2, 6)
+        self.assertNotEqual(pick, SUMMONER)
+        self.assertEqual(pick, 99)
+        self.assertFalse(env.scope["g_scrUsed"].get(SUMMONER))
+
+    def test_summoner_can_be_picked_when_gate_passes(self) -> None:
+        pick, env = self.run_kind([0, 75, 99, SUMMONER], 2, 5)
+        self.assertEqual(pick, SUMMONER)
+        self.assertTrue(env.scope["g_scrUsed"].get(SUMMONER))
+
+    def test_last_resort_also_respects_the_gate(self) -> None:
+        pick, _ = self.run_last([75, SUMMONER], 2, 6)
+        self.assertEqual(pick, 75)
+        pick, _ = self.run_last([75, SUMMONER], 2, 5)
+        self.assertEqual(pick, SUMMONER)
+
+    def test_summoner_is_never_a_demon_pick(self) -> None:
+        # 团队过滤先于 5% 判定：t=3 时 150 是爪牙，不可能被抽成恶魔。
+        pick, env = self.run_kind([0, SUMMONER, 44, 68], 3, 5)
+        self.assertIn(pick, {44, 68})
+        self.assertNotEqual(pick, SUMMONER)
+        self.assertFalse(env.scope["g_scrUsed"].get(SUMMONER))
+
+    def test_deal_keeps_one_demon_and_mc_minions(self) -> None:
+        # BOTC_Deal 只按 BOTC_PickBoardRole(3) 抽 1 个恶魔、按 mc 循环抽爪牙；
+        # 召唤师没有任何专属配比分支，不会被当成恶魔或改变爪牙数量。
+        deal = function_body("BOTC_Deal")
+        self.assertEqual(deal.count("BOTC_PickBoardRole(3)"), 1)
+        self.assertGreaterEqual(deal.count("BOTC_PickBoardRole(2)"), 1)
+        self.assertIn("for (i = 0; i < mc; i += 1)", deal)
+        self.assertNotIn("r == 150", deal)
+        self.assertNotIn("pick == 150", deal)
+
+
+class SummonerInitialSetupTests(unittest.TestCase):
+    """BOTC_SummonerInitialSetup：召唤师局把初始恶魔换成镇民，开局无恶魔。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.body = function_body("BOTC_SummonerInitialSetup")
+
+    def run_setup(self, summoner_seat: int, demon_seat: int, board_roles: list[int]):
+        set_role = _Recorder()
+        notice = _Recorder()
+        board = 18
+        board_role = Array(151 * 256, "g_boardRole")
+        for i, role in enumerate(board_roles):
+            board_role.set((board * 256) + i, role)
+        board_role_n = Array(151, "g_boardRoleN")
+        board_role_n.set(board, len(board_roles))
+        who = Array(14, "g_who")
+        who.set(5, 7)
+        role_name = Array(1001, "g_roleName")
+        role_name.set(0, "洗衣妇")
+        scope = {
+            "g_teller": TELLER,
+            "g_board": board,
+            "g_boardRole": board_role,
+            "g_boardRoleN": board_role_n,
+            "g_who": who,
+            "g_roleName": role_name,
+            "g_summonerPending": False,
+            "g_summonerDone": True,
+        }
+        funcs = {
+            "BOTC_SummonerSeat": lambda: summoner_seat,
+            "BOTC_FindDemon": lambda: demon_seat,
+            "BOTC_RoleTeam": lambda r: TEAM_OF.get(r, -1),
+            "BOTC_RoleInPlay": lambda r: False,
+            "BOTC_RoleCogSeenInPlay": lambda r: False,
+            "BOTC_SetSeatRole": set_role,
+            "BOTC_PmStore": notice,
+            "BOTC_NameStr": lambda seat: f"{seat}号",
+        }
+        run_function_body(self.body, scope, funcs)
+        return scope, set_role, notice
+
+    def test_initial_demon_is_replaced_with_townsfolk(self) -> None:
+        scope, set_role, notice = self.run_setup(3, 5, [75, 0])
+        # 只改恶魔座 5，改成镇民 0；爪牙 75 不动，爪牙数量不变。
+        self.assertEqual(set_role.calls, [(TELLER, 5, 0), (7, 5, 0)])
+        self.assertTrue(scope["g_summonerPending"])
+        self.assertFalse(scope["g_summonerDone"])
+        self.assertEqual(len(notice.calls), 2)
+        self.assertIn("移除初始恶魔", notice.calls[0][1])
+        self.assertIn("替换为镇民「洗衣妇」", notice.calls[0][1])
+        self.assertIn("当前没有初始恶魔", notice.calls[1][1])
+
+    def test_no_demon_still_marks_waiting(self) -> None:
+        scope, set_role, notice = self.run_setup(3, -1, [75, 0])
+        self.assertEqual(set_role.calls, [])
+        self.assertTrue(scope["g_summonerPending"])
+        self.assertFalse(scope["g_summonerDone"])
+        self.assertEqual(len(notice.calls), 1)
+        self.assertIn("当前没有初始恶魔", notice.calls[0][1])
+
+    def test_no_townsfolk_keeps_demon_and_warns(self) -> None:
+        scope, set_role, notice = self.run_setup(3, 5, [75])
+        self.assertEqual(set_role.calls, [], "没有镇民时不能改写恶魔位")
+        self.assertTrue(scope["g_summonerPending"])
+        self.assertEqual(len(notice.calls), 2)
+        self.assertIn("找不到可替换的镇民", notice.calls[0][1])
+        self.assertIn("手动把恶魔位改成镇民", notice.calls[0][1])
+
+    def test_no_summoner_does_not_arm(self) -> None:
+        scope, set_role, notice = self.run_setup(0, 5, [75, 0])
+        self.assertFalse(scope["g_summonerPending"])
+        self.assertFalse(scope["g_summonerDone"])
+        self.assertEqual(set_role.calls, [])
+        self.assertEqual(notice.calls, [])
+
+    def test_start_check_blocks_demon_with_summoner(self) -> None:
+        start = function_body("BOTC_StartCompCheck")
+        self.assertIn("if (BOTC_SeatOfRole(150) >= 2 && demonN > 0) {", start)
+        self.assertIn('"召唤师在场时开局不能有恶魔（当前 " + IntToString(demonN) + " 名）；"', start)
+
+
 if __name__ == "__main__":
     unittest.main()

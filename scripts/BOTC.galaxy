@@ -116755,6 +116755,14 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
         if (BOTC_ActorJinxUsedConflict(r)) {
             continue;
         }
+        // 【召唤师（150）· 随机配板 5%】（用户 2026-12-23）：含召唤师的剧本不再必出；
+        //   与无神论者局的莽夫（37）/ 政客（97）/ 异教领袖（106）/ 食人魔（148）同一口径：
+        //   候选出现时 95% 跳过，只有 5% 进入本轮抽取。只影响随机配板，手动配板 / 改身份不受影响。
+        if (r == 150) {
+            if (RandomInt(1, 100) > 5) {
+                continue;
+            }
+        }
         // 【无神论者】（用户 2026-11-12）：本局有没有无神论者由 BOTC_Deal 开头掷一次（g_athDeal），
         //   这里不再单独抽他，统一留给镇民抽完后钉进一个镇民位。
         if (t == 0 && r == 83) {
@@ -116814,6 +116822,12 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
             if (r == 38) {
                 continue;                        // 疯子只由 BOTC_Deal 的 10% 判定放入，兜底不得绕过
             }
+            // 【召唤师（150）· 5% 兜底也不绕过】（用户 2026-12-23）：候选只剩他时仍按 5% 判定。
+            if (r == 150) {
+                if (RandomInt(1, 100) > 5) {
+                    continue;
+                }
+            }
             if (g_athDeal && r == 90) {
                 continue;                        // 无神论者局：兜底也不抽赏金猎人（随机配板互斥）
             }
@@ -116853,6 +116867,12 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
             }
             if (g_scrUsed[r] && !(g_athDeal && !BOTC_DealRoleSingleton(r))) {
                 continue;
+            }
+            // 【召唤师（150）· 5% 兜底也不绕过】（用户 2026-12-23）：候选只剩他时仍按 5% 判定。
+            if (r == 150) {
+                if (RandomInt(1, 100) > 5) {
+                    continue;
+                }
             }
             // 【克星互斥 · 异端分子 × 痢蛭】（用户 2026-11-13）：兜底也不让两个克星同场
             if (r == 101 && g_scrUsed[100]) {
@@ -116908,6 +116928,12 @@ int BOTC_PickBoardLastResort (int t, int exclude) {
             }
             if (g_scrUsed[r] && (pass == 0 || BOTC_DealRoleSingleton(r))) {
                 continue;
+            }
+            // 【召唤师（150）· 5% 补位同样受限】（用户 2026-12-23）：不能靠兜底把 150 变成必出。
+            if (r == 150) {
+                if (RandomInt(1, 100) > 5) {
+                    continue;
+                }
             }
             if (t == 0 && r == 83) {
                 continue;                        // 无神论者由专属流程钉入，不能由普通补位随机发出
