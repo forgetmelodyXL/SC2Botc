@@ -223,6 +223,7 @@ class EvilInfoHarness:
         self.funcs: dict = {}
         for name in REAL_FUNCS:
             self.funcs[name] = self._real(name)
+        self.funcs["BOTC_WraithBeforeOrd"] = lambda ordv: False   # 本文件布景没有亡魂（180）
         self.funcs["BOTC_NoFirstOf"] = lambda r: int(self.scope["g_noAllFirst"].get(r))
         self.funcs["BOTC_NoOtherOf"] = lambda r: int(self.scope["g_noAllOther"].get(r))
         self.funcs["BOTC_RestoredOrderOf"] = lambda r: -1
