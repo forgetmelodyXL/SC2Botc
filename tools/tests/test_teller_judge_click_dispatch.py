@@ -75,6 +75,7 @@ class JudgeClickTests(unittest.TestCase):
             # 其余共享面板都处于「没有待处理」的状态，只留判定这一条通路
             "g_gblSeat": 0,
             "g_sgSeat": 0,
+            "g_mezeAskSeat": 0,
             "g_alsaTypeBtn": Array(12, "g_alsaTypeBtn"),
             "g_slayYes": 201,
             "g_slayNo": 202,

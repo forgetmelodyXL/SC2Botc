@@ -48,6 +48,8 @@ HANDLES = {
     "g_slayX": 234,
     "g_alsaOk": 241,
     "g_alsaCancel": 242,
+    "g_mezeAskYes": 281,
+    "g_mezeAskNo": 282,
     "g_specProxyBtn": 272,
 }
 ALSA_TYPE_BASE = 251
@@ -98,6 +100,7 @@ class SharedPanelHarness:
             "BOTC_AlsaahirSubmit",
             "BOTC_AlsaahirCancel",
             "BOTC_AlsaahirTypeClick",
+            "BOTC_MezeAnswer",
             "BOTC_TestProxyArm",
         ):
             self.funcs[name] = self._recorder(name)
@@ -120,6 +123,7 @@ class SharedPanelHarness:
             "g_judgeKind": 0,
             "g_gblSeat": 0,
             "g_sgSeat": 0,
+            "g_mezeAskSeat": 0,
             "g_alsaTypeBtn": type_btns,
         }
         scope.update(HANDLES)
@@ -222,6 +226,27 @@ class SlayClickTests(unittest.TestCase):
     def test_only_teller_answers(self) -> None:
         harness = SharedPanelHarness()
         self.assertTrue(harness.click(PLAYER, HANDLES["g_slayX"]))
+        self.assertEqual(harness.calls, [])
+
+
+class MezephelesKeywordClickTests(unittest.TestCase):
+    """灵言师（85）关键词确认：夜序在夜里弹出，必须走统一收口。"""
+
+    def test_yes_and_no_answer_for_teller(self) -> None:
+        harness = SharedPanelHarness()
+        self.assertTrue(harness.click(TELLER, HANDLES["g_mezeAskYes"], g_mezeAskSeat=4))
+        self.assertEqual(harness.calls, [("BOTC_MezeAnswer", 1)])
+        self.assertTrue(harness.click(TELLER, HANDLES["g_mezeAskNo"], g_mezeAskSeat=4))
+        self.assertEqual(harness.calls, [("BOTC_MezeAnswer", 0)])
+
+    def test_no_pending_ask_does_not_swallow(self) -> None:
+        harness = SharedPanelHarness()
+        self.assertFalse(harness.click(TELLER, HANDLES["g_mezeAskYes"], g_mezeAskSeat=0))
+        self.assertEqual(harness.calls, [])
+
+    def test_only_teller_answers(self) -> None:
+        harness = SharedPanelHarness()
+        self.assertFalse(harness.click(PLAYER, HANDLES["g_mezeAskNo"], g_mezeAskSeat=4))
         self.assertEqual(harness.calls, [])
 
 

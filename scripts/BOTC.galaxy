@@ -13044,6 +13044,14 @@ bool BOTC_ClickPanelShared (int p, int c) {
             if (c == g_judgeNo || c == g_judgeX) { BOTC_JudgeAnswer(0); return true; }
         }
     }
+    // 【灵言师（85）· 关键词确认】（用户 2026-12-24）：是 = 转邪恶 / 否 = 不转，两者都消耗关键词。
+    //   确认框由灵言师夜序在夜里弹出（g_phase == 0），所以要收在这一份里而不是提名段。
+    if (g_mezeAskSeat >= 2) {
+        if (p == g_teller) {
+            if (c == g_mezeAskYes) { BOTC_MezeAnswer(1); return true; }
+            if (c == g_mezeAskNo) { BOTC_MezeAnswer(0); return true; }
+        }
+    }
     // 【赌徒 · 说书人判定】：猜陌客 / 间谍时点「死亡 / 存活」，赌徒在夜里唤醒，g_phase == 0。
     if (g_gblSeat >= 2) {
         if (c == g_gblDie) { BOTC_GblPick(p, 1); return true; }
@@ -14894,19 +14902,8 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             }
             return true;
         }
-        // 【灵言师（85）· 关键词确认】（用户 2026-12-24）：是 = 转邪恶 / 否 = 不转；两者都消耗关键词。
-        if (c == g_mezeAskYes) {
-            if (p == g_teller) {
-                BOTC_MezeAnswer(1);
-            }
-            return true;
-        }
-        if (c == g_mezeAskNo) {
-            if (p == g_teller) {
-                BOTC_MezeAnswer(0);
-            }
-            return true;
-        }
+        // 【灵言师（85）· 关键词确认】：灵言师夜序在夜里（g_phase == 0）弹出，
+        //   所以统一在 BOTC_ClickPanelShared() 分发，这里不再重复接线。
         // 【教父×陌客】（用户 2026-11-05）：是 = 算作外来者 / 否、X = 不算
         if (c == g_gfRecYes) {
             if (p == g_teller) {

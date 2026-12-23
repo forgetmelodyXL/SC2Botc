@@ -354,7 +354,7 @@ class DayClaimRuleTests(unittest.TestCase):
             "BOTC_NameStr": lambda q: "玩家",
             "BOTC_DeclareOpen": lambda p: self.fail("板 18 不该打开声称面板"),
         }
-        run_body("BOTC_DeclareClick", {}, funcs, ["p"], [5])
+        run_body("BOTC_DeclareClick", {"g_fidStage": 0}, funcs, ["p"], [5])
         self.assertEqual(notices, ["【毕业考试】本剧本不提供声称面板：请直接在公聊里声明，由说书人手动裁定。"])
         self.assertEqual(hints, [(5, 9, "玩家 点了【声称/猜测】")])
 
@@ -390,6 +390,7 @@ class DayClaimRuleTests(unittest.TestCase):
             "g_started": True,
             "g_isNight": False,
             "g_dayNum": 2,
+            "g_fidStage": 0,      # 小提琴手比赛未进行（183）
         }
         opened: list = []
         funcs = {
