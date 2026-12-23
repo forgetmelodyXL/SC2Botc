@@ -21,7 +21,7 @@
 - 发牌：`BOTC_Deal()`、`BOTC_ConfirmDeal()`、`BOTC_RsOpen()`、`BOTC_RsRender()`、`BOTC_RsApply()`、`BOTC_ResetGameVars()`。
 - 认知偏差自动发放：`BOTC_HermitCogSync()`（隐士 174，剧本含酒鬼 / 疯子时打 179）、`BOTC_WudaoCogHermitOk()`（悟道者 118 的认知候选是否允许隐士）、`BOTC_PutCogCover()`、`BOTC_CogTokOf()`。
 - 魔典和技能：`BOTC_GrimRender()`、`BOTC_GrimRelayout()`、`BOTC_PickOpen()`、`BOTC_PickChoose()`、`BOTC_PickFilter()`、`BOTC_SkillOpen()`、`BOTC_SkillRender()`、`BOTC_SkillConfirm()`、`BOTC_SkillBtnRender()`。
-- 局内测试模式：`BOTC_TestSoloAvailable()`、`BOTC_TestModeToggle()`、`BOTC_TestProxyArm()`、`BOTC_TestSeatSink()`、`BOTC_InfoSeat()`、`BOTC_SeatGroup()`、`BOTC_SeatPid()`。
+- 局内测试模式（按人数自动常驻）：`BOTC_TestSoloOn()`、`BOTC_TestModeSync()`、`BOTC_TestProxyArm()`、`BOTC_TestSeatSink()`、`BOTC_InfoSeat()`、`BOTC_SeatGroup()`、`BOTC_SeatPid()`。
 - 声称和 token：`BOTC_DeclareOpen()`、`BOTC_DeclareRender()`、`BOTC_DeclareClick()`、`BOTC_TokOpen()`、`BOTC_TokRender()`、`BOTC_TokHidden()`、`BOTC_TokToggleAt()`。
 - 私聊：`BOTC_RequestChat()`、`BOTC_RequestJoinSess()`、`BOTC_RequestJoin()`、`BOTC_CreateSess()`、`BOTC_JoinSess()`、`BOTC_Leave()`、`BOTC_SessRepair()`。
 - 私聊加入两阶段：`BOTC_RequestJoinSessTo()`、`BOTC_JoinAskClearPlayer()`、`BOTC_JoinMemberYes()`、`BOTC_JoinMemberNo()`、`BOTC_JoinAskOwner()`、`BOTC_JoinVoid()`。

@@ -3124,8 +3124,7 @@ int         g_cfgDlg;             // 游戏配置面板（全局一份，内容�
 int         g_cfgPmBtn;           // 【私聊可见性】开关
 int         g_cfgNameBtn;         // 【游戏内名称】三选一切换
 int         g_cfgSwapBtn;         // 【换座位】开关
-int         g_specTestBtn;        // 【说书人工具 · 测试模式】开关（仅测试局出现）
-int         g_specProxyBtn;       // 【说书人工具 · 代理座位】（测试模式开启后才出现）
+int         g_specProxyBtn;       // 【说书人工具 · 代理座位】（测试模式常驻时出现）
 int         g_cfgCloseBtn;        // 【关闭】
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 bool[14]    g_cfgOn;              // 各玩家自己的面板是否打开（内容统一读说书人配置）
@@ -3135,10 +3134,10 @@ int         g_nameModeFor;        // 已经从哪个说书人账号同步过（0
 bool        g_nameStarMode;       // 本局使用星际名称（禁止随机名兜底）
 bool        g_testGame;           // 【测试模式】本局参与人数不足 6 人（说书人 + 5 名玩家）：提示且不记统计 / 评分
 bool        g_fakeSeatsOn;        // 【补假座位】进入地图总人数不足 6 人：魔典补满 12 个玩家座位（假座位）
-// 【局内单人测试模式】（用户 2026-12-16）：只在人口不足、补出假座位的测试局里给说书人的独立开关。
+// 【局内测试模式】（用户 2026-12-16，2026-12-23 改为按人数自动判定）：
+//   本局在场人数（含说书人）不足 6 人时常驻开启，6 人及以上自动关闭，不再提供手动开关。
 //   P0：假座位本该收到的情报镜像进说书人私聊（前缀【测试·座位N】）；P1：说书人可代理假座位操作技能面板。
-//   不复用 BOTC_DevPlayer，正常多人局看不到入口，行为不变。
-bool        g_testSolo;
+//   不复用 BOTC_DevPlayer；判定只读当前人数，不保存开关状态，换局 / 有人进出 / 加入都按当时人数重算。
 int         g_proxySeat;          // P1 代理座位（逻辑格 2..13；0 = 未代理）
 bool        g_proxyPick;          // 已点【代理座位】，正等说书人点魔典上的一个座位
 int         g_testSendN;          // 应发给假座位的情报条数（验收对照用）
@@ -4583,14 +4582,13 @@ string BOTC_InfoSeatBecameLine (int seat, int role);
 string BOTC_InfoNumLine (int n);
 void   BOTC_InfoSend (int seat, string body, string srcTag);
 void   BOTC_InfoSeat (int seat, string s);
-bool   BOTC_TestSoloAvailable ();
 bool   BOTC_TestSoloOn ();
 bool   BOTC_SeatHasHuman (int seat);
 playergroup BOTC_SeatGroup (int seat);
 int    BOTC_SeatPid (int seat);
 void   BOTC_TestSeatSink (int seat, string body);
+void   BOTC_TestModeSync ();
 void   BOTC_TestSoloRender ();
-void   BOTC_TestModeToggle ();
 void   BOTC_TestProxyArm ();
 void   BOTC_TellAlignChange (int seat, int align);
 void   BOTC_TellRoleChoice (int p, int role);
@@ -14392,12 +14390,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             }
             return true;
         }
-        if (c == g_specTestBtn) {
-            if (p == g_teller) {
-                BOTC_TestModeToggle();
-            }
-            return true;
-        }
         if (c == g_specProxyBtn) {
             if (p == g_teller) {
                 BOTC_TestProxyArm();
@@ -23408,6 +23400,9 @@ void BOTC_GameStartGo () {
     //   电脑座位已取消参与（见 BOTC_BuildSeatList），不再作为测试模式判据。
     BOTC_BuildSeatList();
     g_testGame = g_fakeSeatsOn;
+    // 【测试模式 · 开局按人数重算】（用户 2026-12-23）：测试模式已改为按人数自动常驻，
+    //   正式开局这一刻按当前人数再判一次（玩家可能在大厅补齐 / 中途加入），并清掉上一轮代理格。
+    BOTC_TestModeSync();
     // 【开局重建自定义角色夜序键】（用户 2026-12-20）：第二局 / 换说书人后不留上一局的插入位置，
     //   统一按当前 g_csel + 插入表重新生成 g_cOrdFirstKey / g_cOrdOtherKey。
     BOTC_CustomOrdBuild();
@@ -23577,6 +23572,9 @@ void BOTC_ResetGameVars () {
     g_testGame = false;            // 【测试模式】新一局按实际人数重新判定
     g_proxySeat = 0;               // 【测试模式】新一局不保留代理格
     g_proxyPick = false;
+    g_testSendN = 0;               // 【测试模式】镜像计数按局重置（原由已删除的开关按钮清零）
+    g_testSinkN = 0;
+    BOTC_TestModeSync();           // 【测试模式】换局按当前人数重算，不留上一局的开关 / 代理
     // 【每局刷新统计快照】（用户 2026-11-13）：下一局开局重取一次，统计页才会看到上一局结算后的新数字。
     g_statSnapOk = false;
     // 【提名阶段消息类声称预输入】（用户 2026-11-14）：新局清空待公布队列
@@ -37431,16 +37429,14 @@ void BOTC_BuildSpec () {
     //   第三行只有这一颗按钮，右边缘 330 远小于面板宽度 1170，不会压到其他控件。
     g_specLegacyBtn = BOTC_NewButton(g_specDlg, 300, 56, 30, 266, "添加传奇/奇遇角色");
     // 【博学小助手】（用户 2026-12-17）：第三行左侧第二颗，只打开只读信息面板，不改博学者玩法。
-    //   宽度 240 收在 x=345..585，与左侧传奇按钮（30..330）和右侧测试按钮（600..855）各留 15 间隔。
+    //   宽度 240 收在 x=345..585，与左侧传奇按钮（30..330）和右侧代理按钮（885..1140）各留间隔。
     g_scholarBtn = BOTC_NewButton(g_specDlg, 240, 56, 345, 266, "博学小助手");
-    // 【测试模式 / 代理座位】（用户 2026-12-16）：只在人数不足补出假座位的测试局出现；
-    //   正常多人局两颗按钮都不显示，避免把测试入口暴露给线上玩家。
-    g_specTestBtn = BOTC_NewButton(g_specDlg, 255, 56, 600, 266, "测试模式：关闭");
+    // 【代理座位】（用户 2026-12-16；2026-12-23 起测试模式常驻）：人数不足 6 人的测试局才出现；
+    //   原【测试模式】开关已删除，是否常驻由 BOTC_TestSoloOn() 按当前人数自动判定。
     g_specProxyBtn = BOTC_NewButton(g_specDlg, 255, 56, 885, 266, "代理座位：未选");
     // 【全体指认】（用户 2026-12-22）：第四行左侧；10 秒集体点选，纯记录，不触发任何角色能力。
-    //   第三行已被传奇 / 博学 / 测试 / 代理占满，第四行 y≈336 与既有控件不重叠（面板高 860）。
+    //   第三行只占传奇 / 博学 / 代理三颗，第四行 y≈336 与既有控件不重叠（面板高 860）。
     g_pointBtn = BOTC_NewButton(g_specDlg, 255, 56, 30, 336, "全体指认");
-    DialogControlSetVisible(g_specTestBtn, PlayerGroupAll(), false);
     DialogControlSetVisible(g_specProxyBtn, PlayerGroupAll(), false);
     for (i = 0; i < 6; i += 1) {
         x = 30 + (i * 180);
@@ -53689,30 +53685,17 @@ string BOTC_InfoNumLine (int n) {
 //   · P0：所有按座位发情报的入口统一走 BOTC_InfoSeat / BOTC_TestSeatSink，镜像进说书人私聊；
 //     写入的是说书人自己的 g_pmLog，所以赛后复盘 / 日志里也能看到，不额外做过程记录。
 //   · P1：g_proxySeat 记录说书人当前代理的假座位，点魔典目标按它结算。
-//   入口只对测试局可见（BOTC_TestSoloAvailable），正常多人局没有假座位，行为与原来完全一致。
+//   入口不再由说书人手动开关（用户 2026-12-23 要求删除按钮）：本局人数不足 6 人时常驻开启，
+//   6 人及以上自动关闭；判定只看当前人数，正常多人局行为与原来完全一致。
 //==================================================================================================
-bool BOTC_TestSoloAvailable () {
-    int q;
-    int humans;
-    if (g_fakeSeatsOn) {
-        return true;
-    }
-    // 【单人测试 · 电脑占座】（用户 2026-12-23）：没有假座位、但除说书人外没有第二个真人
-    //   （单人加电脑）时同样开放测试模式，否则假人机占座的局根本打不开这组按钮。
-    humans = 0;
-    for (q = 2; q <= 13; q += 1) {
-        if (q == g_teller || !g_seatOn[q]) {
-            continue;
-        }
-        if (BOTC_SeatHasHuman(q)) {
-            humans = humans + 1;
-        }
-    }
-    return (humans <= 0);
-}
-
+// 【测试模式 · 自动判定】（用户 2026-12-23）：说书人 + 5 名玩家（合计 6 人）才算正常局。
+//   人数不足 6 人常驻开启、6 人及以上关闭；不保存开关状态，每次调用都按当前在场人数现算，
+//   所以玩家加入 / 退出、开局、重开一局之后都会自动跟着当时的人数走，不会残留上一局的开关。
 bool BOTC_TestSoloOn () {
-    return g_testSolo && g_fakeSeatsOn && g_teller >= 1 && g_teller <= 13;
+    if (g_teller < 1 || g_teller > 13) {
+        return false;
+    }
+    return (BOTC_HumanN() < 6);
 }
 
 // 这一格上有没有真人客户端：假座位 / 电脑 / 空位都算没有。
@@ -53775,19 +53758,12 @@ void BOTC_InfoSeat (int seat, string s) {
     BOTC_TestSeatSink(seat, s);
 }
 
-// 【说书人工具】里的两颗测试按钮：只在测试局出现，正常多人局完全看不到。
+// 【说书人工具】里的代理按钮：只在测试模式常驻时出现，正常多人局完全看不到。
 void BOTC_TestSoloRender () {
-    if (g_specTestBtn == 0) {
+    if (g_specProxyBtn == 0) {
         return;
     }
-    DialogControlSetVisible(g_specTestBtn, PlayerGroupAll(), BOTC_TestSoloAvailable());
     DialogControlSetVisible(g_specProxyBtn, PlayerGroupAll(), BOTC_TestSoloOn());
-    if (g_testSolo) {
-        libNtve_gf_SetDialogItemText(g_specTestBtn, StringToText("测试模式：开启"), PlayerGroupAll());
-    }
-    else {
-        libNtve_gf_SetDialogItemText(g_specTestBtn, StringToText("测试模式：关闭"), PlayerGroupAll());
-    }
     if (g_proxySeat >= 2 && g_proxySeat <= 13) {
         libNtve_gf_SetDialogItemText(g_specProxyBtn, StringToText("代理座位：座位" + IntToString(g_proxySeat)), PlayerGroupAll());
     }
@@ -53796,36 +53772,26 @@ void BOTC_TestSoloRender () {
     }
 }
 
-void BOTC_TestModeToggle () {
-    if (!BOTC_TestSoloAvailable()) {
-        BOTC_NoticeKeep(g_teller, "【测试模式】只在人数不足补出假座位的测试局可用。");
+// 【测试模式 · 人数重算】（用户 2026-12-23）：人数不足 6 人常驻开启，6 人及以上关闭。
+//   人数会在玩家加入 / 退出、开局、重开一局时变化，每 0.5 秒 tick 与开局 / 换局各调一次：
+//   关闭时顺手收起代理面板、清掉代理格，避免把上一轮的代理带进正常局。
+void BOTC_TestModeSync () {
+    if (BOTC_TestSoloOn()) {
+        BOTC_TestSoloRender();
         return;
     }
-    g_testSolo = !g_testSolo;
-    if (g_testSolo) {
-        g_testSendN = 0;
-        g_testSinkN = 0;
+    if (g_proxySeat >= 2 && g_proxySeat <= 13 && g_awake[g_proxySeat]) {
+        DialogSetVisible(g_skillDlg[g_proxySeat], PlayerGroupSingle(g_teller), false);
     }
-    else {
-        if (g_proxySeat >= 2 && g_proxySeat <= 13) {
-            DialogSetVisible(g_skillDlg[g_proxySeat], PlayerGroupSingle(g_teller), false);
-        }
-        g_proxySeat = 0;
-        g_proxyPick = false;
-    }
+    g_proxySeat = 0;
+    g_proxyPick = false;
     BOTC_TestSoloRender();
-    if (g_testSolo) {
-        BOTC_NoticeKeep(g_teller, "【测试模式】已开启：假座位信息镜像到你的私聊（【测试·座位N】），可用【代理座位】代操作。");
-    }
-    else {
-        BOTC_NoticeKeep(g_teller, "【测试模式】已关闭。本次已镜像 " + IntToString(g_testSinkN) + " / 应发 " + IntToString(g_testSendN) + " 条。");
-    }
 }
 
 void BOTC_TestProxyArm () {
     int q;
     if (!BOTC_TestSoloOn()) {
-        BOTC_NoticeKeep(g_teller, "【测试模式】先打开测试模式，再选代理座位。");
+        BOTC_NoticeKeep(g_teller, "【测试模式】本局已有 6 人及以上，测试模式自动关闭，代理座位不可用。");
         return;
     }
     q = g_proxySeat;
@@ -125560,6 +125526,7 @@ bool BOTC_Tick_Func (bool testConds, bool runActions) {
     BOTC_ReqTick();                // 【私聊 / 换座位请求 15 秒超时 + 拒绝冷却】（用户 2026-11-02）
     BOTC_SeatPickTick();           // 【选座操作 15 秒超时兜底】（用户 2026-11-14）：屏蔽 / 踢出 / 换座位 / 私聊选人
     BOTC_LeftCheck();              // 【玩家离开游戏】检测 → 公聊播一句（用户 2026-10-02）
+    BOTC_TestModeSync();           // 【测试模式】按当前人数重算（<6 常驻开启，≥6 自动关闭）
     BOTC_StatsSaveTick();          // 【延后保存】结算后的场次 / 积分逐拍落盘（用户 2026-11-11）
     BOTC_VizierSync();             // 维齐尔免死 token 跟随中毒 / 醉酒 / 死亡 / 离场状态
     BOTC_CorpseWalkerSync();       // 【赶尸人】能力失效 / 中毒 / 醉酒 / 死亡 → 他保着的活尸立刻真正死亡（用户 2026-11-22）
