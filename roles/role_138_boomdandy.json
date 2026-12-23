@@ -5,7 +5,9 @@
   "name_en": "Boomdandy",
   "team": "minion",
   "alignment": "evil",
-  "script": [],
+  "script": [
+    "环首奇景"
+  ],
   "collection": null,
   "ability_categories": [
     "处决",
