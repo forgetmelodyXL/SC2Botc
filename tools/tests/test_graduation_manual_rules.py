@@ -482,6 +482,89 @@ class TellerSeatRuleTests(unittest.TestCase):
         self.assertLess(gate, text.index("DialogSetVisible(g_pickDlg"))
 
 
+class RandomDealRuleTests(unittest.TestCase):
+    """⑥ 板 18 不提供随机配板，只保留逐个角色手动分配。"""
+
+    def test_random_deal_entry_blocked(self) -> None:
+        text = body("BOTC_Deal")
+        gate = text.index("if (BOTC_BoardManualOnly()) {")
+        self.assertIn("不提供随机配板", text[gate:gate + 400])
+        self.assertIn("【手动配板】", text[gate:gate + 400])
+        self.assertLess(gate, text.index("BOTC_ResetGameVars();"))
+        self.assertLess(gate, text.index("BOTC_CancelDeal()"))
+
+    def test_panel_random_button_blocked(self) -> None:
+        text = body("BOTC_RsRandom")
+        gate = text.index("if (BOTC_BoardManualOnly()) {")
+        self.assertIn("不提供随机配板", text[gate:gate + 400])
+        self.assertLess(gate, text.index("BOTC_PmDealClear(g_teller);"))
+        self.assertLess(gate, text.index("g_rsKazOut = -1;"))
+
+    def test_manual_role_toggle_still_works(self) -> None:
+        # 手动分配通路：点角色打勾（BOTC_RsToggle）必须照常可用，不能被板 18 闸门波及。
+        self.assertNotIn("BOTC_BoardManualOnly", body("BOTC_RsToggle"))
+        scope = {
+            "g_teller": 1,
+            "g_gridN": 24,
+            "g_gridSlot": Array(24, "g_gridSlot"),
+            "g_rsPick": Array(1001, "g_rsPick"),
+        }
+        scope["g_gridSlot"].set(3, 62)          # 理发师
+        rendered: list = []
+        funcs = {
+            "BOTC_RsLayout": lambda: None,
+            "BOTC_RsSelectableRole": lambda r: True,
+            "BOTC_ActorJinxPickConflict": lambda r: False,
+            "BOTC_RoleIsCustom": lambda r: False,
+            "BOTC_RsRender": lambda p: rendered.append(p),
+        }
+        run_body("BOTC_RsToggle", scope, funcs, ["p", "slot"], [1, 3])
+        self.assertTrue(scope["g_rsPick"].get(62), "手动打勾必须照常生效")
+        self.assertEqual(rendered, [1])
+
+    def test_manual_deal_and_confirm_untouched(self) -> None:
+        for name in ("BOTC_RsToggle", "BOTC_RsApply", "BOTC_ConfirmDeal"):
+            with self.subTest(func=name):
+                self.assertNotIn("BOTC_BoardManualOnly", body(name), name)
+        confirm = body("BOTC_ConfirmDeal")
+        self.assertIn("g_dealConfirmed = true;", confirm)
+
+
+class StartCheckRuleTests(unittest.TestCase):
+    """⑦ 板 18 取消开始游戏时的全部配板检测。"""
+
+    def test_start_check_passes_immediately_on_board_18(self) -> None:
+        text = body("BOTC_StartCompCheck")
+        gate = text.index("if (BOTC_BoardManualOnly()) {")
+        self.assertIn("return true;", text[gate:gate + 200])
+        # 闸门必须排在板 7 放行、召唤师×恶魔、配比统计之前
+        self.assertLess(gate, text.index("if (g_board == 7) {"))
+        self.assertLess(gate, text.index("召唤师在场时开局不能有恶魔"))
+        self.assertLess(gate, text.index("BOTC_LmStartErr()"))
+
+    def test_summoner_demon_check_kept_for_other_boards(self) -> None:
+        self.assertIn("召唤师在场时开局不能有恶魔", RAW)
+        self.assertIn("【配板检测】无法开始游戏：", RAW)
+
+    def test_jinx_blocks_skipped_only_on_board_18(self) -> None:
+        text = body("BOTC_GameStart")
+        for guard in (
+            "if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(100) && BOTC_RoleInPlay(101)) {",
+            "if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(101) && (BOTC_RoleInPlay(20)",
+            "if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(169) && BOTC_ActorJinxConflict(169, 0)) {",
+        ):
+            self.assertIn(guard, text, guard)
+        self.assertLess(text.index("if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(100)"),
+                        text.index("if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(169)"))
+        self.assertLess(text.index("if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(169)"),
+                        text.index("BOTC_StartCdBegin();"))
+
+    def test_missing_role_notice_has_no_random_hint_on_board_18(self) -> None:
+        text = body("BOTC_GameStart")
+        gate = text.index("if (BOTC_BoardManualOnly()) {\n                BOTC_Notice(g_teller, \"还有座位没发牌，先手动指定身份再开始。\");")
+        self.assertLess(gate, text.index("先【随机配板】或手动指定身份再开始"))
+
+
 class BoardOnlyScopeTests(unittest.TestCase):
     """五条闸门都只认板号，不引入会残留的独立开关。"""
 
@@ -507,6 +590,10 @@ class BoardOnlyScopeTests(unittest.TestCase):
             "BOTC_BansheeAnnounce",
             "BOTC_PlagueDoctorDeath",
             "BOTC_PoppyDeathMark",
+            "BOTC_Deal",
+            "BOTC_RsRandom",
+            "BOTC_StartCompCheck",
+            "BOTC_GameStart",
         ]
         for name in names:
             with self.subTest(func=name):

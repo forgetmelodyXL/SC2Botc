@@ -168,6 +168,8 @@
 - 本板锁定自动胜负：`BOTC_ShowWin()` 在 `g_manualWin` 为假时只提醒说书人（`g_winLocked` 不参与，避免连说书人自己的【宣布胜负】一起挡掉）；说书人手动宣布善良胜 / 邪恶胜 / 平局照常封盘。
 - 本板夜间夜序提醒（`BOTC_WakeListHint()` 与非唤醒节点 `BOTC_WakeHintNonWakeNodes()`）整段不发说书人私聊；其他剧本照常逐条发。
 - 本板点说书人自己的座位只提示「无法使用技能」，不打开使用技能面板、不给座位 1 赋临时角色（`BOTC_TellerCastOpen()` / `BOTC_TellerCastRole()`）。
+- 本板不提供随机配板：魔典【随机配板】（`BOTC_Deal()`）与手动配板面板的【随机选择】（`BOTC_RsRandom()`）只给提示「不提供随机配板，请逐个角色打勾后【发给座位】」；手动打勾 `BOTC_RsToggle()`、`BOTC_RsApply()`、【确认发放】`BOTC_ConfirmDeal()` 必须照常可用。
+- 本板取消开始游戏时的全部配板检测：`BOTC_StartCompCheck()` 直接返回 true（召唤师×恶魔、配比、重复角色、认知偏差、提线木偶、堤丰之首、卡扎力、小怪宝都不拦），`BOTC_GameStart()` 的三段克星互斥跳过；只保留「每个座位都要有身份」（本板提示不说【随机配板】）与「必须先点【确认发放】」。其他剧本（含板 7 的小怪宝放行、召唤师×恶魔拦截）保持原样。
 - 以上限制全部由 `BOTC_BoardManualOnly()` 按 `g_board == 18` 实时判定，提醒去重表 `g_manualHint` 由 `BOTC_GrimInitData()` 清零，没有会残留的独立开关。其他板子的手动唤醒必须仍走原 `BOTC_WakeApply()` 完整分支（含内置角色面板与信息位自动统计）。
 - 召唤师（150）在场时按无恶魔局替换初始恶魔，且不得被 `BOTC_LmSetupOk()` 判成小怪宝局；小怪宝 +1 爪牙、方古 +1 外来者、亡骨魔 −1 外来者仍按既有引擎结算。
 

@@ -21899,6 +21899,12 @@ bool BOTC_StartCompCheck () {
     bool lmOn;
     bool outOk;
 
+    // 【毕业考试（18）· 取消全部配板检测】（用户 2026-12-24）：本板任何配板组合都直接允许开局 ——
+    //   配比 / 外来者数量 / 恶魔与爪牙数量 / 重复角色 / 认知偏差 / 提线木偶 / 堤丰之首 / 卡扎力 /
+    //   召唤师×恶魔 / 小怪宝等校验一律不拦；其它剧本（含板 7 的小怪宝放行）仍走下面的原分支。
+    if (BOTC_BoardManualOnly()) {
+        return true;
+    }
     // 【自定义剧本解除配板校验】（用户 2026-12-04）：自定义剧本（板子 7）本来就是说书人自由拼装，
     //   配比 / 互斥 / 认知偏差等校验一律不拦，直接放行正式开始。
     //   【小怪宝局判定】（用户 2026-12-17）：唯一例外是「场上没有恶魔」——
@@ -22226,6 +22232,11 @@ void BOTC_GameStart () {
     for (i = 0; i < g_seatN; i += 1) {
         q = g_seatList[i];
         if (g_mark[(g_teller * 14) + q] <= 0) {
+            // 【毕业考试（18）· 本板没有随机配板】（用户 2026-12-24）：只提示手动指定身份。
+            if (BOTC_BoardManualOnly()) {
+                BOTC_Notice(g_teller, "还有座位没发牌，先手动指定身份再开始。");
+                return;
+            }
             BOTC_Notice(g_teller, "还有座位没发牌，先【随机配板】或手动指定身份再开始。");
             return;
         }
@@ -22238,18 +22249,20 @@ void BOTC_GameStart () {
     // 步骤二（用户 2026-11-13）：互为克星的角色不能同时在场 —— 异端分子（101）× 痢蛭（100）。
     //   不符合就只私聊提醒说书人，不正式开始游戏（玩家那边看不到任何提示）。
     //   【2026-12-14 修订】：自定义剧本也正常校验，不再跳过。
-    if (BOTC_RoleInPlay(100) && BOTC_RoleInPlay(101)) {
+    //   【毕业考试（18）· 取消全部配板检测】（用户 2026-12-24）：本板连克星互斥也不拦。
+    if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(100) && BOTC_RoleInPlay(101)) {
         BOTC_NoticeKeep(g_teller, "【克星互斥】本局同时有「异端分子」和「痢蛭」：这两个角色互为克星，同一时间只能有其中一个在场。请把其中一个换掉，再点【游戏正式开始】。");
         return;
     }
     // 异端分子（101）× 男爵20 / 麻脸巫婆67 / 教父39 / 间谍18 / 寡妇75：互为克星不能同时在场。
     //   【2026-12-14 修订】：自定义剧本也正常校验，不再跳过。
-    if (BOTC_RoleInPlay(101) && (BOTC_RoleInPlay(20) || BOTC_RoleInPlay(67) || BOTC_RoleInPlay(39) || BOTC_RoleInPlay(18) || BOTC_RoleInPlay(75))) {
+    if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(101) && (BOTC_RoleInPlay(20) || BOTC_RoleInPlay(67) || BOTC_RoleInPlay(39) || BOTC_RoleInPlay(18) || BOTC_RoleInPlay(75))) {
         BOTC_NoticeKeep(g_teller, "【克星互斥】异端分子不能与男爵 / 麻脸巫婆 / 教父 / 间谍 / 寡妇同时在场。请换掉其中一个，再开始游戏。");
         return;
     }
     // 戏子（改）的互斥适用于所有板子（含自定义剧本），不能沿用上面的 board == 7 跳过。
-    if (BOTC_RoleInPlay(169) && BOTC_ActorJinxConflict(169, 0)) {
+    //   【毕业考试（18）】：本板不做克星互斥校验。
+    if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(169) && BOTC_ActorJinxConflict(169, 0)) {
         BOTC_NoticeKeep(g_teller, "【克星互斥】戏子（改）不能与间谍 / 镜像双子 / 寡妇 / 召唤师 / 蛊雕 / 亡魂同时在场。请换掉其中一个，再开始游戏。");
         return;
     }
@@ -41718,6 +41731,12 @@ void BOTC_RsRandom (int p) {
     int[64] pool;
     fr2 = 0;
     if (p != g_teller) {
+        return;
+    }
+    // 【毕业考试（18）· 不提供随机配板】（用户 2026-12-24）：手动配板面板里的【随机选择】同样只给提示，
+    //   说书人自己逐个角色打勾；打勾（BOTC_RsToggle）与【发给座位】（BOTC_RsApply）不受影响。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_Notice(g_teller, "【毕业考试】本剧本不提供随机配板：请逐个点角色打勾，选够人数后点【发给座位】。");
         return;
     }
     // 【清空上一次的随机提示】（用户 2026-11-04 / 2026-11-06）：反复随机不再堆满说书人私聊窗
@@ -117538,6 +117557,12 @@ void BOTC_Deal () {
     bool crAdjHead;                // 拼接多条修正时的首条标志
     bool hasCustomDeal;            // 【自定义剧本 · 配板放宽】本局剧本是否含有任意自定义角色
 
+    // 【毕业考试（18）· 不提供随机配板】（用户 2026-12-24）：本板要求说书人逐个角色手动分配，
+    //   魔典上这个【随机配板】入口只给提示；手动配板（【手动配板】→ 打勾 →【发给座位】）照常可用。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_Notice(g_teller, "【毕业考试】本剧本不提供随机配板：请点【手动配板】逐个角色打勾，选够人数后点【发给座位】。");
+        return;
+    }
     // 【已下发状态点随机配板 → 先自动取消下发】（用户 2026-11-10）
     if (g_dealConfirmed) {
         BOTC_CancelDeal();
