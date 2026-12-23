@@ -81,12 +81,12 @@
     {
       "kind": "custom",
       "id": "keyword_grant",
-      "notes": "BOTC_MezeOpen 在首夜让说书人设定关键词，BOTC_MezeOwnerGone 在灵言师离场时撤销。"
+      "notes": "BOTC_MezeOpen 在首夜让说书人设定关键词（去首尾空白、至少 2 个字符、不得纯空白 / 纯数字）；关键词与记录按实际发词的那一格隔离，BOTC_MezeOwnerGone 在能力被移除 / 换身份时撤销，死亡不再作废。"
     },
     {
       "kind": "custom",
       "id": "keyword_listen",
-      "notes": "BOTC_MezeListen 监听公聊与含说书人的私聊，首个说出关键词的善良玩家由 BOTC_MezeResolve 转为邪恶。"
+      "notes": "BOTC_MezeListen 在这一格唤醒收回之后开始监听公聊与含说书人的私聊（昼夜都算），首个说出的善良玩家由 BOTC_MezeNightStep 弹窗、说书人确认后经 BOTC_MezeResolve 转邪恶；无论选是 / 否都消耗这一格的关键词。"
     }
   ],
   "randomness": {
