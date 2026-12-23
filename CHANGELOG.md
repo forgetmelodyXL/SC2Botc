@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-24
+
+### Bug 修复
+- 【初始单位 · 巡逻（P）】F2 与攻击移动（A）恢复后，玩家反馈巡逻（P）仍无反应。根因在底图单位数据：`Base.SC2Data\GameData\UnitData.xml` 只给初始单位 `Zergling`（玩家俗称「小狗」）写了一条没有 `AbilCmd` 的 `qiehuan` 按钮（旧 mod 遗留，切换公聊私聊已改走脚本 Tab），引擎拿不到完整的指令卡布局，只按能力自动生成基础指令，于是有攻击没有巡逻。新增 `assets/game/Base.SC2Data/GameData/UnitData.xml`，按官方 `Zergling` 指令卡补齐 `Move` / `Stop` / `Hold` / `Attack` / `Patrol` / `Baneling` / `Burrow` 七个按钮（巡逻 `move,Patrol` 在 Row 0 Column 3），构建时按同名成员整份替换底图 `UnitData`；底图原有的观察者不可选 / 不可指挥 / 不可指向 / 不可探测与桥视野两条条目原样保留，武器仍然移除（狗不造成伤害）。改动只在单位数据：没有改 31 / 36 同步帧白名单、`ConsoleUIContainer` / `ArmyButton` 的 `Alpha=0` 挪屏、APM 隐藏与自绘 UI；`CommandStub` 只是控制台皮肤的占位帧，不承载指令卡（指令卡在 `ConsoleUIContainer/CommandPanel`），因此保持 0 高度不动。新增 `tools/tests/test_unit_card_patrol.py`（7 条：素材成员名与地图成员一致、武器仍移除、指令卡含 `move,Patrol` 且在 (0,3)、AbilCmd 按钮必须带 AbilCmd、旧 `qiehuan` 按钮已移除、观察者五条标记、桥视野），同步 [regression.md](docs/agents/regression.md) 回归项。本轮 `build` 无法完成（Linux 无 `ctypes.WinDLL`），未实机。
+
 ## 2026-12-23
 
 ### 新功能
