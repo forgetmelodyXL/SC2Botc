@@ -4,11 +4,12 @@
     · 18 是合法板号，旧 18 不再重映射到 101；
     · 25 个内置角色、镇民 13 / 外来者 4 / 爪牙 4 / 恶魔 4，且与 roles/ 规格阵营一致；
     · 板名 / 选板页民间剧本槽位 / 封面资源；
-    · 本板禁止自动唤醒（点自动唤醒只提示并拒绝），换板 / 新局靠 g_board 复位；
-    · 本板手动唤醒只建立私聊，不弹能力面板、不发信息、不请求目标；
+    · 本板自动唤醒与手动唤醒都禁用，只提示说书人改用【发起私聊】；
     · 召唤师（150）在场时不会被误判成小怪宝局。
 
-行为用例直接执行 ``scripts/BOTC.galaxy`` 的真实函数体（galaxy_lite）。
+五条手动模式细则（唤醒 / 死亡触发 / 白天声称 / 胜负 / 夜序提醒 / 说书人座位）
+见 ``test_graduation_manual_rules.py``。行为用例直接执行
+``scripts/BOTC.galaxy`` 的真实函数体（galaxy_lite）。
 """
 
 from __future__ import annotations
@@ -188,34 +189,55 @@ class BoardContentTests(unittest.TestCase):
 
 
 class ManualWakeOnlyTests(unittest.TestCase):
-    def test_only_board_18_disables_auto_wake(self) -> None:
-        start, end = function_span("BOTC_BoardManualWakeOnly")
+    """① 板 18 的自动唤醒与手动唤醒都禁用，统一让说书人改用【发起私聊】。"""
+
+    def test_only_board_18_turns_on_manual_mode(self) -> None:
+        start, end = function_span("BOTC_BoardManualOnly")
         for board, expected in ((18, True), (17, False), (19, False), (7, False), (0, False)):
             got = run_function_body(CLEAN[start:end], {"g_board": board}, {})
             self.assertEqual(bool(got), expected, board)
 
     def test_auto_wake_button_rejects_with_notice(self) -> None:
-        text = body("BOTC_WakeBtnPress")
-        manual = text.index("BOTC_WakeManualAt(q);")
-        gate = text.index("if (BOTC_BoardManualWakeOnly()) {")
-        auto = text.index("BOTC_AutoWakeNext();")
-        self.assertLess(manual, gate)
-        self.assertLess(gate, auto)
-        self.assertIn("本剧本需手动唤醒", text)
-        self.assertIn("自动唤醒已禁用", text)
-        self.assertIn("请点【手动唤醒】", text)
+        notices: list = []
+        run_function_body(
+            executable_body("BOTC_WakeBtnPress"),
+            {"g_teller": 1, "g_awake": Array(14, "g_awake"), "g_manualWakeSeat": 0},
+            {
+                "BOTC_BoardManualOnly": lambda: True,
+                "BOTC_Notice": lambda p, text: notices.append(text),
+            },
+        )
+        self.assertEqual(len(notices), 1, notices)
+        self.assertIn("不自动唤醒", notices[0])
+        self.assertIn("【发起私聊】", notices[0])
+        self.assertNotIn("请点【手动唤醒】", notices[0])
+
+    def test_manual_wake_button_rejected_with_notice(self) -> None:
+        scope = {"g_teller": 1, "g_isNight": True, "g_wakeMode": False}
+        notices: list = []
+        run_function_body(
+            executable_body("BOTC_WakeManualToggle"),
+            scope,
+            {
+                "BOTC_BoardManualOnly": lambda: True,
+                "BOTC_Notice": lambda p, text: notices.append(text),
+            },
+        )
+        self.assertFalse(scope["g_wakeMode"])
+        self.assertIn("【发起私聊】", notices[0])
 
     def test_setting_resets_on_new_game_and_board_change(self) -> None:
         self.assertIn("g_board = 0;", body("BOTC_GrimInitData"))
         self.assertIn("g_board = b;", body("BOTC_BoardFinish"))
-        helper = body("BOTC_BoardManualWakeOnly")
+        helper = body("BOTC_BoardManualOnly")
         self.assertIn("g_board == 18", helper)
         # 限制完全由当前板号推导，没有会残留的独立开关。
         self.assertNotIn("g_boardNoAutoWake", RAW)
+        self.assertNotIn("g_boardManualWake", RAW)
 
 
-class ManualWakeChatOnlyTests(unittest.TestCase):
-    """18 号板手动唤醒只建私聊：不弹面板、不发信息、不请求目标。"""
+class ManualWakeBlockedTests(unittest.TestCase):
+    """① 板 18 不建立任何唤醒状态：不写 g_awake、不弹面板、不发信息。"""
 
     def wake_scope(self) -> dict:
         scope = {
@@ -246,141 +268,78 @@ class ManualWakeChatOnlyTests(unittest.TestCase):
             scope["g_seatOn"].set(q, True)
         return scope
 
-    def wake_funcs(self, board_18: bool, custom: bool, calls: list, forbidden: list) -> dict:
+    def board18_funcs(self, calls: list, forbidden: list) -> dict:
         return {
-            "BOTC_RoleIsCustom": lambda r: custom,
+            "BOTC_RoleIsCustom": lambda r: False,
             "BOTC_TestSoloOn": lambda: False,
-            "BOTC_BoardManualWakeOnly": lambda: board_18,
-            "BOTC_WraithNoteWake": lambda q: calls.append(("wraith", q)),
-            "BOTC_SkillBtnRender": lambda: calls.append(("skill-btn", 0)),
-            "BOTC_NoticeKeep": lambda p, text: calls.append(("notice", text)),
-            "BOTC_NameStr": lambda q: "玩家",
-            "BOTC_SeatRoleStr": lambda q: "角色",
-            "BOTC_ActRoleOf": lambda q: 300,
-            "BOTC_RoleIdValid": lambda r: 0 <= r <= 1000,
+            "BOTC_BoardManualOnly": lambda: True,
+            "BOTC_Notice": lambda p, text: calls.append(("notice", text)),
             "BOTC_SkillOpen": lambda q: forbidden.append(("skill-open", q)),
             "BOTC_InfoSeat": lambda q, text: forbidden.append(("info", q)),
-            "BOTC_InfoSend": lambda q, text, tag: forbidden.append(("info-send", q)),
-            "BOTC_PmStore": lambda p, text: forbidden.append(("pm", p)),
-            "BOTC_AskTarget": lambda q: forbidden.append(("target", q)),
-            "BOTC_InfoPopupClosePending": lambda: forbidden.append(("info-popup", 0)),
-            "BOTC_ManInfoOpen": lambda q, role, extra: forbidden.append(("man-info", q)),
-            "BOTC_ManInfoOpenAnswer": lambda q, role, extra, answer: forbidden.append(("man-answer", q)),
-            "BOTC_ManInfoOpenSeats": lambda q, title, kind: forbidden.append(("man-seats", q)),
-            "BOTC_MiAnswerNum": lambda q, role: forbidden.append(("mi-num", q)) or 0,
-            "BOTC_MiAnswerYesNo": lambda q, role: forbidden.append(("mi-yesno", q)) or 0,
-            "BOTC_MalfInfoRole": lambda role: forbidden.append(("malf-info", role)) or False,
-            "BOTC_MalfAutoOn": lambda: forbidden.append(("malf-auto", 0)) or False,
+            "BOTC_TellerPmTo": lambda q: forbidden.append(("pm", q)),
+            "BOTC_SkillBtnRender": lambda: forbidden.append(("skill-btn", 0)),
         }
 
-    def run_wake(self, board_18: bool, custom: bool = False):
+    def test_board_18_wake_apply_never_wakes(self) -> None:
         scope = self.wake_scope()
         calls: list = []
         forbidden: list = []
         run_function_body(
             executable_body("BOTC_WakeApply"),
             scope,
-            self.wake_funcs(board_18, custom, calls, forbidden),
+            self.board18_funcs(calls, forbidden),
             ["q", "manual"],
             [5, True],
         )
-        return scope, calls, forbidden
-
-    def test_board_18_manual_wake_suppresses_all_automation(self) -> None:
-        scope, calls, forbidden = self.run_wake(True)
-        self.assertTrue(scope["g_awake"].get(5))
-        self.assertEqual(scope["g_wakeCurrentOrd"], 0)
-        self.assertTrue(scope["g_wokeTonight"].get(5))
-        self.assertEqual(forbidden, [], "18 号板手动唤醒不应开面板 / 发信息 / 请求目标 / 自动统计")
+        self.assertFalse(scope["g_awake"].get(5), "板 18 不写唤醒状态")
+        self.assertFalse(scope["g_wokeTonight"].get(5))
+        self.assertEqual(forbidden, [], "板 18 不开面板 / 不发信息 / 不建私聊")
         notices = [text for kind, text in calls if kind == "notice"]
-        self.assertTrue(any("只建立私聊" in text for text in notices), notices)
-        self.assertTrue(any("手动处理" in text for text in notices), notices)
+        self.assertTrue(any("【发起私聊】" in text for text in notices), notices)
 
-    def test_board_18_manual_wake_still_opens_teller_chat(self) -> None:
+    def test_board_18_wake_manual_at_never_wakes(self) -> None:
         scope = self.wake_scope()
-        wake_calls: list = []
-        pm_calls: list = []
-        wake_body = executable_body("BOTC_WakeApply")
-
-        def wake_apply(q: int, manual: bool) -> None:
-            run_function_body(
-                wake_body,
-                scope,
-                self.wake_funcs(True, False, wake_calls, []),
-                ["q", "manual"],
-                [q, manual],
-            )
-
-        scope.update(
-            {
-                "g_boffinActingSource": Array(14, "g_boffinActingSource"),
-                "g_boffinDoneBy": Array(196, "g_boffinDoneBy"),
-                "g_grantDoneNight": Array(14, "g_grantDoneNight"),
-                "g_bnestSource": Array(14, "g_bnestSource"),
-                "g_bnestDoneBy": Array(196, "g_bnestDoneBy"),
-                "g_insertWake": Array(14, "g_insertWake"),
-                "g_autoWoke": Array(14, "g_autoWoke"),
-                "g_autoLast": 0,
-                "g_manualWakeInsert": False,
-                "g_manualWakeSeat": 0,
-                "g_manualWakeDoneBefore": False,
-                "g_wakeDone": False,
-            }
-        )
-        run_function_body(
-            executable_body("BOTC_WakeManualApply"),
-            scope,
-            {
-                "BOTC_WakeApply": wake_apply,
-                "BOTC_TellerPmTo": lambda q: pm_calls.append(q),
-                "BOTC_WakeRender": lambda: None,
-            },
-            ["q"],
-            [5],
-        )
-        self.assertEqual(pm_calls, [5], "18 号板手动唤醒必须建立说书人私聊")
-        self.assertTrue(scope["g_awake"].get(5))
-        self.assertEqual(scope["g_manualWakeSeat"], 5)
-        self.assertTrue(any("只建立私聊" in text for kind, text in wake_calls if kind == "notice"))
-
-    def test_other_boards_keep_the_original_path(self) -> None:
-        scope, calls, forbidden = self.run_wake(False, custom=True)
-        self.assertTrue(scope["g_awake"].get(5))
-        notices = [text for kind, text in calls if kind == "notice"]
-        self.assertTrue(any("自定义角色" in text for text in notices), notices)
-        self.assertFalse(any("只建立私聊" in text for text in notices), notices)
-        self.assertEqual(forbidden, [])
-        wake_body = body("BOTC_WakeApply")
-        gate = wake_body.index("if (manual && BOTC_BoardManualWakeOnly()) {")
-        self.assertLess(gate, wake_body.index("BOTC_SkillOpen(q);"))
-        self.assertIn("BOTC_ManInfoOpenAnswer", wake_body)
-        self.assertLess(gate, wake_body.index("BOTC_ManInfoOpenAnswer"))
-
-    def test_board_18_manual_wake_entry_skips_panel_pickers(self) -> None:
-        scope = self.wake_scope()
-        applied: list = []
-        panels: list = []
+        calls: list = []
+        ran: list = []
         run_function_body(
             executable_body("BOTC_WakeManualAt"),
             scope,
             {
-                "BOTC_BoardManualWakeOnly": lambda: True,
-                "BOTC_WakeManualApply": lambda q: applied.append(q),
-                "BOTC_InfoPopupClosePending": lambda: panels.append("info-popup"),
-                "BOTC_WakeAbilityChoiceOpen": lambda q: panels.append("ability-choice"),
-                "BOTC_BoffinOpenRole": lambda q: panels.append("boffin-grid"),
-                "BOTC_RoleIsCustom": lambda r: False,
+                "BOTC_BoardManualOnly": lambda: True,
+                "BOTC_Notice": lambda p, text: calls.append(text),
+                "BOTC_WakeManualApply": lambda q: ran.append(q),
+                "BOTC_InfoPopupClosePending": lambda: ran.append("popup"),
             },
             ["q"],
             [5],
         )
-        self.assertEqual(applied, [5])
-        self.assertEqual(panels, [], "18 号板手动唤醒入口不得打开任何面板选择")
-        text = body("BOTC_WakeManualAt")
-        gate = text.index("if (BOTC_BoardManualWakeOnly()) {")
-        self.assertLess(gate, text.index("BOTC_InfoPopupClosePending();"))
-        self.assertLess(gate, text.index("BOTC_WakeAbilityChoiceOpen(q);"))
-        self.assertLess(gate, text.index("BOTC_BoffinOpenRole(q);"))
+        self.assertEqual(ran, [], "板 18 不行任何唤醒流程")
+        self.assertFalse(scope["g_awake"].get(5))
+        self.assertIn("【发起私聊】", calls[0])
+
+    def test_other_boards_keep_the_original_path(self) -> None:
+        # 空座位在板 18 之前就会被原有的「这个座位现在没有人」拦掉 —— 用它证明
+        # 板 18 的闸门只在 manual + 板号命中时生效，其它剧本照常往下走。
+        scope = self.wake_scope()
+        scope["g_seatOn"].set(5, False)
+        calls: list = []
+        run_function_body(
+            executable_body("BOTC_WakeApply"),
+            scope,
+            {
+                "BOTC_RoleIsCustom": lambda r: False,
+                "BOTC_TestSoloOn": lambda: False,
+                "BOTC_BoardManualOnly": lambda: False,
+                "BOTC_Notice": lambda p, text: calls.append(text),
+            },
+            ["q", "manual"],
+            [5, True],
+        )
+        self.assertTrue(any("这个座位现在没有人" in text for text in calls), calls)
+        wake_body = body("BOTC_WakeApply")
+        gate = wake_body.index("if (manual && BOTC_BoardManualOnly()) {")
+        self.assertLess(gate, wake_body.index("if (r == 62) {"))
+        self.assertLess(gate, wake_body.index("if (q == g_twinInfoActive) {"))
 
 
 class SummonerLilMonstaTests(unittest.TestCase):

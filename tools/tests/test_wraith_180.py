@@ -1143,6 +1143,7 @@ class WraithDisplayTests(unittest.TestCase):
             "BOTC_SeatDead": lambda q: False,
             "BOTC_NightOrder": lambda r: self.NIGHT_FIRST.get(r, 0),
             "BOTC_WakeHintSend": lambda s, n: sent.append(s),
+            "BOTC_BoardManualOnly": lambda: False,
             "IntToString": lambda v: str(v),
         }
         run_function_body(code_body("BOTC_WakeHintNonWakeNodes"), scope, funcs)
@@ -1165,6 +1166,7 @@ class WraithDisplayTests(unittest.TestCase):
             "BOTC_SeatDead": lambda q: True,
             "BOTC_NightOrder": lambda r: self.NIGHT_OTHER.get(r, 0),
             "BOTC_WakeHintSend": lambda s, n: sent.append(s),
+            "BOTC_BoardManualOnly": lambda: False,
             "IntToString": lambda v: str(v),
         }
         run_function_body(code_body("BOTC_WakeHintNonWakeNodes"), scope, funcs)
@@ -1233,8 +1235,9 @@ class WraithWiringTests(unittest.TestCase):
     def test_wake_apply_pushes_every_branch(self) -> None:
         body = self.body("BOTC_WakeApply")
         self.assertEqual(body.count("BOTC_WraithNoteWake(q);"), 4)
-        # 第 5 处是「毕业考试（18）手动唤醒只建私聊」分支：只置已唤醒，不推送亡魂（本板不走自动信息）。
-        self.assertEqual(body.count("g_awake[q] = true;"), 5)
+        # 2026-12-23：毕业考试（18）的唤醒分支改为「不写 g_awake、只提醒说书人」，
+        # 所以本函数里只剩 4 处「置已唤醒」，而且 4 处都配了亡魂推送。
+        self.assertEqual(body.count("g_awake[q] = true;"), 4)
 
     def test_wake_end_is_hooked_to_cancel_branch(self) -> None:
         body = self.body("BOTC_WakeApply")

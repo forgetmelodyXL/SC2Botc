@@ -1,0 +1,524 @@
+"""《毕业考试》（板 18）手动模式五条规则回归（2026-12-23）。
+
+用户口径（只对板 18 生效，其它剧本行为不变）：
+    ① 自动唤醒与手动唤醒按钮都禁用，两条提醒都让说书人改用【发起私聊】；
+    ② 所有角色死亡触发能力与白天声称的自动化都关掉，只提醒说书人手动处理，不弹面板；
+    ③ 锁定自动胜负结算，胜负必须由说书人手动宣布；
+    ④ 点说书人座位只提示「无法使用技能」，不允许用该座位发动技能；
+    ⑤ 夜间发到私聊频道的夜序提醒不再发给说书人。
+
+行为用例直接执行 ``scripts/BOTC.galaxy`` 的真实函数体（galaxy_lite）；
+无法整体解释的大函数（夜序清单）用"闸门必须排在自动化调用之前"的结构断言。
+"""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+
+TOOL_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = TOOL_ROOT.parent
+sys.path.insert(0, str(TOOL_ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from galaxy_check import FUNCTION_DEF, mask_galaxy_comments_and_strings, matching_brace  # noqa: E402
+from galaxy_lite import Array, run_function_body  # noqa: E402
+
+SCRIPT = PROJECT_ROOT / "scripts" / "BOTC.galaxy"
+RAW = SCRIPT.read_text(encoding="utf-8-sig")
+CLEAN = mask_galaxy_comments_and_strings(RAW)
+
+BOARD = 18
+
+
+def function_span(name: str) -> tuple[int, int]:
+    for match in FUNCTION_DEF.finditer(CLEAN):
+        if match.group(1) != name:
+            continue
+        opening = match.end() - 1
+        closing = matching_brace(CLEAN, opening)
+        if closing < 0:
+            raise AssertionError(f"{name} 括号不匹配")
+        return opening + 1, closing
+    raise AssertionError(f"找不到函数 {name}")
+
+
+def body(name: str) -> str:
+    start, end = function_span(name)
+    return RAW[start:end]
+
+
+def executable_body(name: str) -> str:
+    """函数体去掉注释但保留字符串，交给 galaxy_lite 解析执行。"""
+    text = body(name)
+    out = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == '"':
+            out.append(ch)
+            i += 1
+            while i < len(text):
+                cur = text[i]
+                out.append(cur)
+                if cur == "\\" and i + 1 < len(text):
+                    out.append(text[i + 1])
+                    i += 2
+                    continue
+                i += 1
+                if cur == '"':
+                    break
+            continue
+        if ch == "/" and i + 1 < len(text) and text[i + 1] == "/":
+            newline = text.find("\n", i)
+            if newline < 0:
+                break
+            out.append("\n")
+            i = newline + 1
+            continue
+        if ch == "/" and i + 1 < len(text) and text[i + 1] == "*":
+            closing = text.find("*/", i + 2)
+            i = len(text) if closing < 0 else closing + 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def run_body(name: str, scope: dict, funcs: dict, params=None, args=()):
+    return run_function_body(executable_body(name), scope, funcs, params, args)
+
+
+class ManualSwitchTests(unittest.TestCase):
+    def test_switch_is_board_18_only(self) -> None:
+        start, end = function_span("BOTC_BoardManualOnly")
+        for board in (18,):
+            got = run_function_body(CLEAN[start:end], {"g_board": board}, {})
+            self.assertTrue(got, board)
+        for board in (0, 1, 7, 17, 19, 20, 21, 101):
+            got = run_function_body(CLEAN[start:end], {"g_board": board}, {})
+            self.assertFalse(got, board)
+
+    def test_manual_wake_only_delegates_to_shared_switch(self) -> None:
+        text = body("BOTC_BoardManualWakeOnly")
+        self.assertIn("BOTC_BoardManualOnly()", text)
+        self.assertNotIn("g_board == 18", text)
+
+    def test_notice_helper_dedupes_same_trigger(self) -> None:
+        scope = {"g_teller": 1, "g_manualHint": Array(196, "g_manualHint")}
+        sent: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: True,
+            "BOTC_PmStore": lambda p, text: sent.append((p, text)),
+        }
+        for _ in range(3):
+            run_body("BOTC_BoardManualNotice", scope, funcs, ["seat", "kind", "what"], [5, 3, "【帽匠】测试"])
+        self.assertEqual(len(sent), 1, sent)
+        self.assertEqual(sent[0][0], 1)
+        self.assertIn("【毕业考试】", sent[0][1])
+        self.assertIn("手动结算", sent[0][1])
+        # 换一个类别 = 另一条提醒
+        run_body("BOTC_BoardManualNotice", scope, funcs, ["seat", "kind", "what"], [5, 4, "【帽匠】测试"])
+        self.assertEqual(len(sent), 2, sent)
+
+    def test_notice_helper_silent_on_other_boards(self) -> None:
+        scope = {"g_teller": 1, "g_manualHint": Array(196, "g_manualHint")}
+        sent: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: False,
+            "BOTC_PmStore": lambda p, text: sent.append((p, text)),
+        }
+        run_body("BOTC_BoardManualNotice", scope, funcs, ["seat", "kind", "what"], [5, 1, "测试"])
+        self.assertEqual(sent, [])
+
+
+class WakeRuleTests(unittest.TestCase):
+    """① 两条唤醒按钮都拒绝，并让说书人改用【发起私聊】。"""
+
+    def wake_scope(self) -> dict:
+        return {
+            "g_teller": 1,
+            "g_awake": Array(14, "g_awake"),
+            "g_manualWakeSeat": 0,
+            "g_wakeMode": False,
+            "g_wakeChoiceSeat": 0,
+            "g_wakeChoiceDlg": 0,
+            "g_isNight": True,
+        }
+
+    def test_auto_wake_button_points_to_private_chat(self) -> None:
+        notices: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: True,
+            "BOTC_Notice": lambda p, text: notices.append(text),
+        }
+        run_body("BOTC_WakeBtnPress", self.wake_scope(), funcs)
+        self.assertEqual(len(notices), 1, notices)
+        self.assertIn("不自动唤醒", notices[0])
+        self.assertIn("【发起私聊】", notices[0])
+
+    def test_manual_wake_toggle_rejected_on_board_18(self) -> None:
+        scope = self.wake_scope()
+        notices: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: True,
+            "BOTC_Notice": lambda p, text: notices.append(text),
+            "BOTC_WakeRender": lambda: self.fail("板 18 不该重画唤醒按钮"),
+        }
+        run_body("BOTC_WakeManualToggle", scope, funcs)
+        self.assertFalse(scope["g_wakeMode"], "板 18 不能进入手动唤醒模式")
+        self.assertEqual(len(notices), 1, notices)
+        self.assertIn("不提供唤醒按钮", notices[0])
+        self.assertIn("【发起私聊】", notices[0])
+
+    def test_manual_wake_pick_rejected_on_board_18(self) -> None:
+        scope = self.wake_scope()
+        notices: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: True,
+            "BOTC_Notice": lambda p, text: notices.append(text),
+        }
+        run_body("BOTC_WakeManualPick", scope, funcs, ["q"], [5])
+        self.assertFalse(scope["g_awake"].get(5), "板 18 不写唤醒状态")
+        self.assertIn("【发起私聊】", notices[0])
+
+    def test_wake_manual_at_does_not_wake(self) -> None:
+        scope = self.wake_scope()
+        notices: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: True,
+            "BOTC_Notice": lambda p, text: notices.append(text),
+        }
+        run_body("BOTC_WakeManualAt", scope, funcs, ["q"], [5])
+        self.assertFalse(scope["g_awake"].get(5))
+        self.assertEqual(len(notices), 1, notices)
+        self.assertIn("【发起私聊】", notices[0])
+
+    def test_wake_apply_still_refuses_manual_wake_on_board_18(self) -> None:
+        scope = {
+            "g_teller": 1,
+            "g_awake": Array(14, "g_awake"),
+            "g_seatOn": Array(14, "g_seatOn"),
+            "g_mark": Array(196, "g_mark"),
+            "g_wakeBackSeat": 0,
+            "g_twinInfoActive": 0,
+        }
+        scope["g_seatOn"].set(5, True)
+        notices: list = []
+        funcs = {
+            "BOTC_RoleIsCustom": lambda r: False,
+            "BOTC_TestSoloOn": lambda: False,
+            "BOTC_BoardManualOnly": lambda: True,
+            "BOTC_Notice": lambda p, text: notices.append(text),
+        }
+        run_body("BOTC_WakeApply", scope, funcs, ["q", "manual"], [5, True])
+        self.assertFalse(scope["g_awake"].get(5), "板 18 不建立唤醒状态")
+        self.assertIn("【发起私聊】", notices[0])
+
+    def test_night_order_hint_not_sent_on_board_18(self) -> None:
+        text = body("BOTC_WakeListHint")
+        gate = text.index("if (BOTC_BoardManualOnly()) {")
+        self.assertLess(gate, text.index("BOTC_WakeHintSend("))
+        self.assertLess(gate, text.index('s = "【唤醒】"'))
+        self.assertIn("return;", text[gate:text.index("BOTC_WakeHintSend(")])
+        # 非唤醒节点的夜序提示同属夜序提醒，本板也要停发
+        nodes = body("BOTC_WakeHintNonWakeNodes")
+        node_gate = nodes.index("if (BOTC_BoardManualOnly()) {")
+        self.assertLess(node_gate, nodes.index("BOTC_WakeHintSend("))
+
+    def test_other_boards_keep_original_wake_path(self) -> None:
+        scope = self.wake_scope()
+        notices: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: False,
+            "BOTC_LegionPendBlock": lambda: False,
+            "BOTC_Notice": lambda p, text: notices.append(text),
+            "BOTC_WakeRender": lambda: None,
+        }
+        run_body("BOTC_WakeManualToggle", scope, funcs)
+        self.assertTrue(scope["g_wakeMode"], "其它剧本照常进入手动唤醒模式")
+        self.assertIn("手动唤醒", notices[0])
+
+        auto: list = []
+        run_body(
+            "BOTC_WakeBtnPress",
+            self.wake_scope(),
+            {
+                "BOTC_BoardManualOnly": lambda: False,
+                "BOTC_AutoWakeNext": lambda: auto.append(1),
+            },
+        )
+        self.assertEqual(auto, [1], "其它剧本的【唤醒下一个】照常推进自动唤醒")
+
+
+class DeathTriggerRuleTests(unittest.TestCase):
+    """② 死亡触发能力：只提醒说书人，不弹面板、不自动结算。"""
+
+    CASES = [
+        ("BOTC_DeathChoiceStart", ["q", "role", "srcRole"], [5, 36, -1], "死亡触发选择"),
+        ("BOTC_SweetDeath", ["q"], [5], "【心上人】"),
+        ("BOTC_BarberDeath", ["q"], [5], "【理发师】"),
+        ("BOTC_HatDeath", ["q"], [5], "【帽匠】"),
+        ("BOTC_SageOpen", ["q", "viaLevi"], [5, False], "【贤者】"),
+        ("BOTC_FarmerOpen", ["seat", "viaLevi"], [5, False], "【农夫】"),
+        ("BOTC_BansheeAnnounce", ["q"], [5], "【报丧女妖】"),
+        ("BOTC_PlagueDoctorDeath", ["q"], [5], "【瘟疫医生】"),
+        ("BOTC_PoppyDeathMark", ["q"], [5], "【罂粟种植者】"),
+    ]
+
+    def manual_funcs(self, hints: list) -> dict:
+        return {
+            "BOTC_BoardManualOnly": lambda: True,
+            "BOTC_BoardManualNotice": lambda seat, kind, what: hints.append((seat, kind, what)),
+        }
+
+    def test_every_death_trigger_only_notifies(self) -> None:
+        for name, params, args, marker in self.CASES:
+            with self.subTest(func=name):
+                hints: list = []
+                # 只给提醒用的两个函数：闸门没生效时 galaxy_lite 会因缺函数直接报错。
+                scope = {"g_manualHint": Array(196, "g_manualHint")}
+                funcs = self.manual_funcs(hints)
+                funcs["BOTC_RoleNameSafe"] = lambda r: "月之子"
+                funcs["BOTC_NameStr"] = lambda q: "玩家"
+                run_body(name, scope, funcs, params, args)
+                self.assertEqual(len(hints), 1, (name, hints))
+                self.assertEqual(hints[0][0], 5, name)
+                self.assertIn(marker, hints[0][2], name)
+
+    def test_gate_precedes_automation_calls(self) -> None:
+        markers = {
+            "BOTC_DeathChoiceStart": "g_dcOn[q] = true;",
+            "BOTC_SweetDeath": "BOTC_SkillOpen(1);",
+            "BOTC_BarberDeath": "g_barberWait = true;",
+            "BOTC_HatDeath": "g_hatParty[q] = true;",
+            "BOTC_SageOpen": "BOTC_ManInfoOpenSeats(q,",
+            "BOTC_FarmerOpen": "DialogSetVisible(g_farmDlg",
+            "BOTC_BansheeAnnounce": "BOTC_PubAnnounce(",
+            "BOTC_PlagueDoctorDeath": "BOTC_PlagueDoctorOpenRole();",
+            "BOTC_PoppyDeathMark": "g_poppyEvilNight",
+        }
+        for name, marker in markers.items():
+            with self.subTest(func=name):
+                text = body(name)
+                gate = text.index("if (BOTC_BoardManualOnly()) {")
+                self.assertLess(gate, text.index(marker), name)
+
+    def test_other_boards_still_open_death_choice_panel(self) -> None:
+        scope = {
+            "g_dcOn": Array(14, "g_dcOn"),
+            "g_dcSt": Array(14, "g_dcSt"),
+            "g_dcRole": Array(14, "g_dcRole"),
+            "g_dcSec": Array(14, "g_dcSec"),
+            "g_klutzWaitSeat": 0,
+            "g_skillPicking": Array(14, "g_skillPicking"),
+            "g_seatOn": Array(14, "g_seatOn"),
+            "g_who": Array(14, "g_who"),
+            "g_grimOn": Array(14, "g_grimOn"),
+            "g_grimDlg": 7,
+            "g_teller": 1,
+        }
+        scope["g_seatOn"].set(5, True)
+        scope["g_skillPicking"].set(5, True)
+        opened: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: False,
+            "BOTC_DeathChoiceTicks": lambda r: 120,
+            "BOTC_DeathChoiceSecText": lambda r: "60 秒",
+            "BOTC_SkillOpen": lambda q: opened.append(q),
+            "BOTC_PmStore": lambda p, text: None,
+            "BOTC_InfoSeat": lambda q, text: None,
+            "BOTC_SeatGroup": lambda q: 1,
+            "DialogSetVisible": lambda dlg, group, flag: None,
+            "BOTC_RoleNameSafe": lambda r: "月之子",
+            "BOTC_NameStr": lambda q: "玩家",
+        }
+        run_body("BOTC_DeathChoiceStart", scope, funcs, ["q", "role", "srcRole"], [5, 36, -1])
+        self.assertEqual(opened, [5], "其它剧本照常弹死亡选择面板")
+        self.assertTrue(scope["g_dcOn"].get(5))
+
+
+class DayClaimRuleTests(unittest.TestCase):
+    """② 白天声称：不弹声称 / 死后声称面板，只提醒说书人。"""
+
+    def test_declare_button_blocked(self) -> None:
+        notices: list = []
+        hints: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: True,
+            "BOTC_Notice": lambda p, text: notices.append(text),
+            "BOTC_BoardManualNotice": lambda seat, kind, what: hints.append((seat, kind, what)),
+            "BOTC_PosOf": lambda p: p,
+            "BOTC_NameStr": lambda q: "玩家",
+            "BOTC_DeclareOpen": lambda p: self.fail("板 18 不该打开声称面板"),
+        }
+        run_body("BOTC_DeclareClick", {}, funcs, ["p"], [5])
+        self.assertEqual(notices, ["【毕业考试】本剧本不提供声称面板：请直接在公聊里声明，由说书人手动裁定。"])
+        self.assertEqual(hints, [(5, 9, "玩家 点了【声称/猜测】")])
+
+    def test_death_claim_button_blocked(self) -> None:
+        notices: list = []
+        hints: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: True,
+            "BOTC_Notice": lambda p, text: notices.append(text),
+            "BOTC_BoardManualNotice": lambda seat, kind, what: hints.append((seat, kind, what)),
+            "BOTC_PosOf": lambda p: p,
+            "BOTC_NameStr": lambda q: "玩家",
+            "BOTC_DClaimOpen": lambda p: self.fail("板 18 不该打开死后声称面板"),
+        }
+        run_body("BOTC_DClaimClick", {}, funcs, ["p"], [5])
+        self.assertIn("不提供死后声称面板", notices[0])
+        self.assertEqual(hints, [(5, 10, "玩家 点了【死后声称】")])
+
+    def test_other_boards_open_claim_panel(self) -> None:
+        scope = {
+            "g_blockPick": Array(14, "g_blockPick"),
+            "g_kickMode": 0,
+            "g_declarePick": Array(14, "g_declarePick"),
+            "g_alcChoice": Array(14, "g_alcChoice"),
+            "g_alcPick": Array(14, "g_alcPick"),
+            "g_alsaOpen": Array(14, "g_alsaOpen"),
+            "g_damselPick": Array(14, "g_damselPick"),
+            "g_pickMode": Array(14, "g_pickMode"),
+            "g_psyLockDay": Array(14, "g_psyLockDay"),
+            "g_gossipDlg": 1,
+            "g_juggDlg": 2,
+            "g_pickDlg": 3,
+            "g_started": True,
+            "g_isNight": False,
+            "g_dayNum": 2,
+        }
+        opened: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: False,
+            "BOTC_PublicDead": lambda q: False,
+            "BOTC_PosOf": lambda p: p,
+            "DialogIsVisible": lambda dlg, p: False,
+            "BOTC_DeclareOpen": lambda p: opened.append(p),
+        }
+        run_body("BOTC_DeclareClick", scope, funcs, ["p"], [5])
+        self.assertEqual(opened, [5], "其它剧本照常打开声称面板")
+
+
+class WinLockTests(unittest.TestCase):
+    """③ 锁定自动胜负：系统结果只提醒，说书人手动宣布照常。"""
+
+    def show_win_scope(self, manual: bool) -> dict:
+        return {
+            "g_gameOver": False,
+            "g_polSeat": 0,
+            "g_started": True,
+            "g_winLocked": False,
+            "g_manualWin": manual,
+        }
+
+    def test_auto_result_blocked_on_board_18(self) -> None:
+        hints: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: True,
+            "BOTC_BoardManualNotice": lambda seat, kind, what: hints.append((seat, kind, what)),
+            "BOTC_WinFinalize": lambda side, a, b: self.fail("板 18 不该自动封盘"),
+        }
+        run_body("BOTC_ShowWin", self.show_win_scope(False), funcs, ["side", "why1", "why2"], [0, "善良胜", ""])
+        self.assertEqual(len(hints), 1, hints)
+        self.assertIn("手动宣布", hints[0][2])
+
+    def test_manual_declaration_not_blocked(self) -> None:
+        text = body("BOTC_ShowWin")
+        gate = text.index("if (BOTC_BoardManualOnly() && !g_manualWin) {")
+        self.assertLess(gate, text.index("BOTC_WinFinalize("))
+        self.assertIn("!g_manualWin", text[gate:text.index("BOTC_WinFinalize(")])
+        # 说书人手动宣布时 BOTC_WinAdminClick 先置 g_manualWin，再调 BOTC_ShowWin
+        admin = body("BOTC_WinAdminClick")
+        self.assertLess(admin.index("g_manualWin = true;"), admin.index("BOTC_ShowWin("))
+
+    def test_lock_does_not_use_storyteller_lock_flag(self) -> None:
+        # 板 18 的锁定是"自动结算不许过"，不是把 g_winLocked 打开 ——
+        # 否则说书人自己的【宣布胜负】也会被同样的锁挡住。
+        self.assertNotIn("g_winLocked = true;", body("BOTC_ShowWin"))
+        self.assertIn("g_manualWin = true;", body("BOTC_WinAdminClick"))
+
+    def test_other_boards_keep_auto_settlement(self) -> None:
+        text = body("BOTC_ShowWin")
+        gate = text.index("if (BOTC_BoardManualOnly() && !g_manualWin) {")
+        self.assertIn("BOTC_BoardManualOnly()", text[gate:gate + 60])
+
+
+class TellerSeatRuleTests(unittest.TestCase):
+    """④ 点说书人座位 = 无法使用技能。"""
+
+    def test_teller_seat_click_rejected(self) -> None:
+        notices: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: True,
+            "BOTC_Notice": lambda p, text: notices.append(text),
+            "BOTC_BoardManualNotice": lambda seat, kind, what: None,
+            "BOTC_SpecClose": lambda: self.fail("板 18 不该打开使用技能面板"),
+        }
+        scope = {"g_teller": 1, "g_started": True, "g_isNight": True, "g_pickMode": Array(14, "g_pickMode")}
+        run_body("BOTC_TellerCastOpen", scope, funcs)
+        self.assertEqual(len(notices), 1, notices)
+        self.assertIn("无法使用技能", notices[0])
+        self.assertEqual(scope["g_pickMode"].get(1), 0, "不能进入使用技能选角模式")
+
+    def test_teller_cast_role_rejected(self) -> None:
+        notices: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: True,
+            "BOTC_Notice": lambda p, text: notices.append(text),
+            "BOTC_WakeApply": lambda q, manual: self.fail("板 18 不该给说书人座位赋予能力"),
+        }
+        scope = {"g_teller": 1, "g_awake": Array(14, "g_awake")}
+        run_body("BOTC_TellerCastRole", scope, funcs, ["r"], [10])
+        self.assertIn("无法使用技能", notices[0])
+
+    def test_gate_precedes_skill_panel(self) -> None:
+        text = body("BOTC_TellerCastOpen")
+        gate = text.index("if (BOTC_BoardManualOnly()) {")
+        self.assertLess(gate, text.index("g_pickMode[g_teller] = 52;"))
+        self.assertLess(gate, text.index("DialogSetVisible(g_pickDlg"))
+
+
+class BoardOnlyScopeTests(unittest.TestCase):
+    """五条闸门都只认板号，不引入会残留的独立开关。"""
+
+    def test_all_gates_use_the_shared_switch(self) -> None:
+        names = [
+            "BOTC_WakeBtnPress",
+            "BOTC_WakeManualToggle",
+            "BOTC_WakeManualPick",
+            "BOTC_WakeManualAt",
+            "BOTC_WakeApply",
+            "BOTC_WakeListHint",
+            "BOTC_DeclareClick",
+            "BOTC_DClaimClick",
+            "BOTC_ShowWin",
+            "BOTC_TellerCastOpen",
+            "BOTC_TellerCastRole",
+            "BOTC_DeathChoiceStart",
+            "BOTC_SweetDeath",
+            "BOTC_BarberDeath",
+            "BOTC_HatDeath",
+            "BOTC_SageOpen",
+            "BOTC_FarmerOpen",
+            "BOTC_BansheeAnnounce",
+            "BOTC_PlagueDoctorDeath",
+            "BOTC_PoppyDeathMark",
+        ]
+        for name in names:
+            with self.subTest(func=name):
+                self.assertIn("BOTC_BoardManualOnly()", body(name), name)
+
+    def test_board_change_and_new_game_reset(self) -> None:
+        self.assertIn("g_board = 0;", body("BOTC_GrimInitData"))
+        self.assertIn("g_board = b;", body("BOTC_BoardFinish"))
+        self.assertIn("g_manualHint[i] = false;", body("BOTC_GrimInitData"))
+        self.assertNotIn("g_boardManualOnly", RAW)
+        self.assertNotIn("g_manualMode", RAW)
+
+
+if __name__ == "__main__":
+    unittest.main()
