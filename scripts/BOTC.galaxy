@@ -2159,10 +2159,16 @@ int         g_evilA;         // 首夜邪恶情报：疯子那一步最多填四
 int         g_evilB;
 int         g_evilC;
 int         g_evilD;
-int[4]      g_lunMin;        // 疯子假爪牙已发送的爪牙座位（提线木偶不能和它们重复）
-int         g_lunFake;       // 【疯子·假疯子】告诉疯子的那名「疯子」座位（0 = 没告知）
-int         g_lunFakeTo;     // 收到「假疯子」那条信息的疯子座位
-int         g_lunFakeKillNight; // 【假疯子】已经问过「假疯子杀了谁」的夜号（同一夜只问一次）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+int[56]     g_lunMin;        // 该座位已发出的假爪牙：按座位分段 (seat * 4) + k（提线木偶不能和它们重复）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+int[14]     g_lunFake;       // 【疯子·假疯子】告诉该座位的那名「疯子」座位（0 = 没告知）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+int[14]     g_lunFakeKillNight; // 【假疯子】该座位已经问过「假疯子杀了谁」的夜号（同一夜只问一次）
+// 【认知偏差 · 按座位逐个发放】（用户 2026-12-23）：疯子本人与「以为自己是恶魔」的隐士各自一整套假身份。
+bool[14]    g_lunBiasSeat;   // 本次要发一整套假身份的座位（扫描结果，不随换座搬）
+int         g_lunBiasFakeIdx; // 假疯子 + 假爪牙链已经发到第几格（1 = 还没开始）
+int         g_lunBiasMiIdx;   // 假提线木偶链已经发到第几格（1 = 还没开始）
 int         g_lunFakeAbil;   // 【疯子·假科学怪人能力】角色索引 + 1（0 = 没有）
 int         g_lunFakeAbilTo; // 拿到假能力的疯子座位
 int         g_lunFakeNight;  // 发假能力的夜号，当作这份假能力的「首夜」
@@ -3462,7 +3468,7 @@ int         g_bluffSendAllBtn;
 // 【不在场面板·发送目标选择】（用户 2026-11-06）：剧本含告密者/疯子时，原【发送给所有恶魔】改为打开选择弹窗
 int         g_bluffTgtDlg;
 int         g_bluffTgtTitle;
-int[3]      g_bluffTgtBtn;     // 0 所有恶魔 / 1 所有爪牙（有告密者时） / 2 所有疯子（有疯子时）
+int[4]      g_bluffTgtBtn;     // 0 所有恶魔 / 1 所有爪牙（告密者）/ 2 所有疯子 / 3 所有隐士（疯子 + 隐士同剧本且隐士在场）
 int         g_bluffTgtCancelBtn;
 // 【首夜不在场身份弹窗】（用户 2026-11-04）：恶魔 / 疯子 / 告密者在场时的爪牙依次收 3 个不在场善良角色
 int         g_bluffAskDlg;
@@ -4043,7 +4049,7 @@ void   BOTC_CultChoiceAnswer (int ans);      // 1 = 左邻，2 = 右邻，0 = �
 void   BOTC_CultChoiceSettle ();             // 天亮仍未作答 → 不改变，关框
 int    BOTC_LegionMarkFor (int who, int hide1, int hide2);   // 把军团位置标进某人自己那份魔典（hide1/hide2 = 屏蔽掉的座位）
 void   BOTC_LegionLunaticApply (int hide1, int hide2);       // 假军团（疯子）：按说书人填的两个座位屏蔽
-void   BOTC_MiCancelApply ();                 // 真人说书答题框点「取消」时补的动作（军团那步要收尾）
+void   BOTC_MiCancelApply (bool userCancel);  // 说书人答题框取消 / 自动清理时补的动作（true = 真人主动点【取消】）
 void   BOTC_MiUserCancelApply ();             // 仅玩家点击【取消】/ X：首夜天使取消选人要移除天使
 void   BOTC_InfoPopupClosePending ();          // 首夜固定信息弹窗（疯子假爪牙 / 书生等人）随唤离场时按取消收掉
 void   BOTC_TestHag (int role);                // 【测试】-熬恶魔 / -熬疯子 / -熬酒鬼 / -熬双子 / -熬钟表匠
@@ -4769,7 +4775,15 @@ void   BOTC_LunPedantResolve (int p, int target);
 bool   BOTC_LunaticMarionetteAsk (int seat);
 bool   BOTC_LunaticFakeAsk (int seat);        // 【疯子·假疯子】询问是否告知一名假疯子，返回是否弹出
 bool   BOTC_LunaticMinionAsk (int seat);      // 【疯子·假爪牙】假疯子答完后弹出假爪牙框，返回是否弹出
-void   BOTC_LunaticFakeKillAsk ();            // 【疯子·假疯子】每晚询问是否告知「假疯子」杀了谁
+void   BOTC_LunaticFakeKillAsk (int seat);    // 【疯子·假疯子】每晚询问是否告知「假疯子」杀了谁
+bool   BOTC_LunHermitDemonSeat (int seat);    // 【认知偏差】该座位是不是「以为自己是恶魔」的隐士（174 + 恶魔认知）
+bool   BOTC_LunCogSeatOk (int seat);          // 【认知偏差】这个座位要不要走疯子那套假身份弹窗
+bool   BOTC_LunBiasSeatOk (int seat);         // 【认知偏差】这个座位要不要单独发一整套假身份
+int    BOTC_LunBiasScan ();                   // 【认知偏差】标记本次要逐个发一整套假身份的座位，返回个数
+bool   BOTC_LunBiasFakeNext ();               // 【认知偏差】假疯子 + 假爪牙链：给下一个座位弹窗
+void   BOTC_LunBiasFakeDone ();               // 【认知偏差】某个座位的假疯子 + 假爪牙链答完，继续下一个座位
+bool   BOTC_LunBiasMarionetteNext ();         // 【认知偏差】假提线木偶链：问下一个座位
+bool   BOTC_LunBiasSkipRest ();               // 【认知偏差】随唤离场 / 放弃：后面的座位一并跳过
 int    BOTC_LunFakeBelievedRole (int q);      // 疯子以为自己是什么恶魔
 int    BOTC_LunFakeNightOrder (int q);        // 【疯子·假能力】假能力的夜序
 bool   BOTC_LunFakeCanWakeAgain (int role);   // 【疯子·假能力】这份假能力之后还会不会再行动（与夜序同一口径）
@@ -5055,11 +5069,13 @@ void   BOTC_BluffOpenPick (int ob, int slot);
 void   BOTC_BluffSendToDemons ();       // 【发送给所有恶魔】一次发给所有恶魔（军团局省事）
 void   BOTC_BluffSendToAllMinions ();   // 【发送给所有爪牙】用当前 3 个身份统一发送（提线木偶不算）
 void   BOTC_BluffSendToAllLunatics ();  // 【发送给所有疯子】用当前 3 个身份统一发送（含哲学家疯子）
+void   BOTC_BluffSendToAllHermits ();   // 【发放给所有隐士】用当前 3 个身份统一发送（疯子 + 隐士同剧本且隐士在场）
 void   BOTC_BluffTgtOpen ();            // 打开【发送给特定玩家】选择弹窗
 void   BOTC_BluffTgtClose ();           // 关闭【发送给特定玩家】选择弹窗
 bool   BOTC_BluffLunInPlay ();          // 场上是否存在疯子（含哲学家借来的疯子）
 bool   BOTC_BluffMinBtnOn ();           // 场上存在告密者或其能力：要显示【所有爪牙】
 bool   BOTC_BluffLunBtnOn ();           // 场上存在疯子：要显示【所有疯子】
+bool   BOTC_BluffHermitBtnOn ();        // 疯子与隐士同剧本且隐士在场：要显示【所有隐士】
 bool   BOTC_BluffTgtNeed ();            // 需要打开【发送给特定玩家】目标弹窗
 bool   BOTC_BluffSummonerMode ();       // 召唤师在场且场上没有恶魔：原「发送给所有恶魔」改发召唤师
 string BOTC_BluffSendBtnText ();        // 【首夜不在场身份】按实际接收对象拼按钮文案
@@ -16566,6 +16582,13 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         }
         return true;
     }
+    if (c == g_bluffTgtBtn[3]) {
+        if (p == g_teller) {
+            BOTC_BluffTgtClose();
+            BOTC_BluffSendToAllHermits();
+        }
+        return true;
+    }
     if (c == g_bluffTgtCancelBtn) {
         if (p == g_teller) {
             BOTC_BluffTgtClose();
@@ -24190,9 +24213,6 @@ void BOTC_ResetGameVars () {
     g_marionettePendingSeat = 0;
     g_marionettePendingRole = 0;
     // 【疯子 · 假疯子 / 假科学怪人能力】（用户 2026-11-10）：换局全部清零。
-    g_lunFake = 0;
-    g_lunFakeTo = 0;
-    g_lunFakeKillNight = 0;
     g_lunFakeAbil = 0;
     g_lunFakeAbilTo = 0;
     g_lunFakeNight = 0;
@@ -24201,8 +24221,18 @@ void BOTC_ResetGameVars () {
     g_lunFakeAskNight = 0;
     g_lunFakeKeepNight = 0;
     g_lunFakeStop = false;
+    g_lunBiasFakeIdx = 0;
+    g_lunBiasMiIdx = 0;
     for (i = 1; i <= 13; i += 1) {
         g_lunFakeAct[i] = false;
+        // 【按座位记账】（用户 2026-12-23）：假疯子 / 假爪牙 / 认知偏差座位一起清零。
+        g_lunFake[i] = 0;
+        g_lunFakeKillNight[i] = 0;
+        g_lunBiasSeat[i] = false;
+        g_lunMin[(i * 4)] = 0;
+        g_lunMin[(i * 4) + 1] = 0;
+        g_lunMin[(i * 4) + 2] = 0;
+        g_lunMin[(i * 4) + 3] = 0;
     }
     BOTC_LunInfoClean();           // 丢掉上一局没发完的疯子信息残留
     g_lunInfoHold = false;
@@ -66236,8 +66266,9 @@ void BOTC_ManInfoOk () {
                 return;
             }
             // 【不能和已发的爪牙同一个座位】（用户 2026-11-06）：重复时提醒并留在弹窗里重新填。
+            //   【按座位取记录】（用户 2026-12-23）：只查这个座位自己发过的假爪牙。
             for (i = 0; i < 4; i += 1) {
-                if (g_lunMin[i] >= 2 && g_lunMin[i] == g_evilA) {
+                if (g_lunMin[(seat * 4) + i] >= 2 && g_lunMin[(seat * 4) + i] == g_evilA) {
                     BOTC_NoticeSub(g_teller, "该座位已经是刚发出的爪牙，不能再作为提线木偶，请重新填写。");
                     return;
                 }
@@ -66254,6 +66285,8 @@ void BOTC_ManInfoOk () {
             g_miSeat = 0;
             g_miRole = -1;
             g_miKind = 0;
+            // 【按座位逐个问】（用户 2026-12-23）：这一位答完再问下一个需要认知偏差的座位。
+            BOTC_LunBiasMarionetteNext();
             return;
         }
         // 【哲学家 · 多名同角色玩家选醉酒目标】（用户 2026-11-29）：
@@ -66328,15 +66361,14 @@ void BOTC_ManInfoOk () {
             // 分散发送（用户 2026-12-14）：假疯子确认后立即单独私聊发给疯子。
             BOTC_LunInfoAdd(seat, BOTC_NameStr(g_evilA) + "是疯子");
             BOTC_PmStore(g_teller, "【疯子·假疯子】已发给 " + BOTC_NameStr(seat) + "：「" + s2 + "」");
-            g_lunFake = g_evilA;
-            g_lunFakeTo = seat;
+            g_lunFake[seat] = g_evilA;
             g_miSeat = 0;
             g_miRole = -1;
             g_miKind = 0;
             // 【时序调整】（用户 2026-12-14）：假疯子先问，确认后接着弹假爪牙框；
             //   两者都答完（确认 / 取消）再统一告知所有恶魔本局真疯子是谁。
             if (!BOTC_LunaticMinionAsk(seat)) {
-                BOTC_NotifyDemonsLunatic();
+                BOTC_LunBiasFakeDone();
             }
             return;
         }
@@ -66541,11 +66573,12 @@ void BOTC_ManInfoOk () {
         }
         // 【提线木偶不能和已发的爪牙重座】（用户 2026-11-06）：先把这次发出去的爪牙座位记下来，
         //   紧接着追问提线木偶时用它拦重复。
+        //   【按座位记账】（用户 2026-12-23）：记在这个座位自己那一段，多个座位互不覆盖。
         if (kind == 0) {
-            g_lunMin[0] = g_evilA;
-            g_lunMin[1] = g_evilB;
-            g_lunMin[2] = g_evilC;
-            g_lunMin[3] = g_evilD;
+            g_lunMin[(seat * 4)] = g_evilA;
+            g_lunMin[(seat * 4) + 1] = g_evilB;
+            g_lunMin[(seat * 4) + 2] = g_evilC;
+            g_lunMin[(seat * 4) + 3] = g_evilD;
         }
         g_miSeat = 0;
         g_miRole = -1;
@@ -66553,7 +66586,7 @@ void BOTC_ManInfoOk () {
         //   假爪牙答完（确认 / 取消）即告知所有恶魔本局真疯子是谁。
         if (kind == 0) {
             g_miKind = 0;
-            BOTC_NotifyDemonsLunatic();
+            BOTC_LunBiasFakeDone();
         }
         return;
     }
@@ -70574,21 +70607,164 @@ int BOTC_PmInfoDemons (string s) {
     return n;
 }
 
-void BOTC_LunaticInfo () {
-    int lu;
+// 【认知偏差 · 以为自己是恶魔的隐士】（用户 2026-12-23）：真身仍是隐士（174），
+//   魔典上写着的那张「他以为自己是」的卡必须是恶魔（team 3）。
+//   只在座位状态上判定，内置剧本与自定义剧本同一口径，不看板子类型、也不看是谁把认知写上去的。
+bool BOTC_LunHermitDemonSeat (int seat) {
+    int r;
+    if (seat < 2 || seat > 13) {
+        return false;
+    }
+    if (!g_seatOn[seat]) {
+        return false;
+    }
+    if (BOTC_SeatTrueRole(seat) != 174) {
+        return false;                      // 悟道者 / 提线木偶的假隐士真身不是 174
+    }
+    r = g_mark[(g_teller * 14) + seat] - 1;
+    if (!BOTC_RoleIdValid(r)) {
+        return false;
+    }
+    return BOTC_RoleTeam(r) == 3;
+}
+
+// 【认知偏差 · 要不要走疯子那套弹窗】：疯子本人（含哲学家 / 食人族借来的）与
+//   「以为自己是恶魔」的隐士都要各自收一整套假身份；弹窗函数用它替代原来的 BOTC_IsLunatic()。
+bool BOTC_LunCogSeatOk (int seat) {
+    if (seat < 2 || seat > 13) {
+        return false;
+    }
+    if (!g_seatOn[seat]) {
+        return false;
+    }
+    if (BOTC_IsLunatic(seat)) {
+        return true;                       // 原口径不变：真疯子 / 借来的疯子照旧
+    }
+    return BOTC_LunHermitDemonSeat(seat);
+}
+
+// 【认知偏差 · 要不要单独发一整套】：真疯子与「以为自己是恶魔」的隐士各自一份；
+//   哲学家 / 食人族借来的疯子沿用旧口径（不单独占一份），避免改变单人场景的现有行为。
+bool BOTC_LunBiasSeatOk (int seat) {
+    if (seat < 2 || seat > 13) {
+        return false;
+    }
+    if (!g_seatOn[seat]) {
+        return false;
+    }
+    if (BOTC_LunaticRealSeat(seat)) {
+        return true;
+    }
+    return BOTC_LunHermitDemonSeat(seat);
+}
+
+// 【本局有没有真疯子】（用户 2026-12-23）：认知偏差这一整套只在有真疯子时启动 ——
+//   只有隐士（没有真疯子）的单人场景保持原有行为不变（首夜不发假爪牙 / 假提线）。
+bool BOTC_LunHasRealLunatic () {
     int i;
-    // 【多个疯子】（用户 2026-11-12）：先数一数场上有几名真疯子，填表窗只弹一次、
-    //   内容对所有人一致，确认后由 BOTC_LunInfoAdd 一次性发给全部真疯子。
-    lu = 0;
     for (i = 2; i <= 13; i += 1) {
-        if (!BOTC_LunaticRealSeat(i)) {
-            continue;
-        }
-        if (lu == 0) {
-            lu = i;
+        if (BOTC_LunaticRealSeat(i)) {
+            return true;
         }
     }
-    if (lu < 2) {
+    return false;
+}
+
+// 标记本次要逐个发一整套假身份的座位，返回座位数。
+int BOTC_LunBiasScan () {
+    int i;
+    int n;
+    n = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (BOTC_LunBiasSeatOk(i)) {
+            g_lunBiasSeat[i] = true;
+            n = n + 1;
+        }
+        else {
+            g_lunBiasSeat[i] = false;
+        }
+    }
+    return n;
+}
+
+// 【假疯子 + 假爪牙链】从上一格往后找下一个座位，找到就先清掉他自己那一份旧记录再弹「假疯子」框。
+//   返回 true = 已弹窗等说书人作答；false = 本次所有座位都发完了。
+bool BOTC_LunBiasFakeNext () {
+    int i;
+    int k;
+    for (i = g_lunBiasFakeIdx + 1; i <= 13; i += 1) {
+        if (!g_lunBiasSeat[i]) {
+            continue;
+        }
+        g_lunBiasFakeIdx = i;
+        for (k = 0; k < 4; k += 1) {
+            g_lunMin[(i * 4) + k] = 0;
+        }
+        g_lunFake[i] = 0;
+        if (BOTC_LunaticFakeAsk(i)) {
+            return true;
+        }
+    }
+    g_lunBiasFakeIdx = 13;
+    return false;
+}
+
+// 一个座位的假疯子 / 假爪牙链答完：先告诉所有恶魔本局真疯子是谁（一局一次），
+//   再接着问下一个需要认知偏差的座位；全部发完才清残留。
+void BOTC_LunBiasFakeDone () {
+    BOTC_NotifyDemonsLunatic();
+    if (!BOTC_LunBiasFakeNext()) {
+        BOTC_LunInfoClean();
+    }
+}
+
+// 【假提线木偶链】逐个座位问一次；剧本没有提线木偶（93）时由 ask 自己返回 false，这里继续下一个。
+bool BOTC_LunBiasMarionetteNext () {
+    int i;
+    for (i = g_lunBiasMiIdx + 1; i <= 13; i += 1) {
+        if (!g_lunBiasSeat[i]) {
+            continue;
+        }
+        g_lunBiasMiIdx = i;
+        if (!g_seatOn[i] || BOTC_SeatDead(i)) {
+            continue;
+        }
+        if (BOTC_LunaticMarionetteAsk(i)) {
+            return true;
+        }
+    }
+    g_lunBiasMiIdx = 13;
+    return false;
+}
+
+// 【随唤离场 / 放弃】整条假身份链就此打住，不再给后面的座位补弹窗
+//   （否则新框会盖在下一位的唤醒面板上）。返回 true = 确实还有没发完的座位。
+bool BOTC_LunBiasSkipRest () {
+    int i;
+    bool pend;
+    pend = false;
+    for (i = 1; i <= 13; i += 1) {
+        if (!g_lunBiasSeat[i]) {
+            continue;
+        }
+        if (i > g_lunBiasFakeIdx || i > g_lunBiasMiIdx) {
+            pend = true;
+        }
+        g_lunBiasSeat[i] = false;
+    }
+    g_lunBiasFakeIdx = 13;
+    g_lunBiasMiIdx = 13;
+    return pend;
+}
+
+void BOTC_LunaticInfo () {
+    // 【按座位逐个发放】（用户 2026-12-23）：场上同时有疯子和「以为自己是恶魔」的隐士时，
+    //   两名角色都要被认知为恶魔 → 各发一整套假身份（假疯子 / 假爪牙 / 假提线木偶），
+    //   逐个弹窗、逐个发送，互不覆盖、不串内容；单人场景（只有疯子 / 只有隐士）行为不变。
+    if (!BOTC_LunHasRealLunatic()) {
+        return;                            // 入口口径不变：没有真疯子就不走这一套
+    }
+    if (BOTC_LunBiasScan() <= 0) {
         return;
     }
     // 【官网夜序第 15 位】【时序调整】（用户 2026-12-14）：先问说书人「疯子是否得知一名假疯子」，
@@ -70596,7 +70772,8 @@ void BOTC_LunaticInfo () {
     //   真正的恶魔要到第 17 位恶魔信息完成之后才得知谁是疯子。
     // 【疯子信息合批】（用户 2026-11-10）：开新一条情报链前先清空上次没发完的残留。
     BOTC_LunInfoClean();
-    BOTC_LunaticFakeAsk(lu);
+    g_lunBiasFakeIdx = 1;
+    BOTC_LunBiasFakeNext();
 }
 
 // 【疯子 · 假爪牙】（kind 0）：假疯子问完（确认 / 取消）后接在这里，先清残留再弹填写框。
@@ -70604,29 +70781,18 @@ void BOTC_LunaticInfo () {
 //   也可以留空 / 掺假。
 bool BOTC_LunaticMinionAsk (int seat) {
     int n;
-    int cnt;
-    int i;
     if (seat < 2 || seat > 13) {
         return false;
     }
-    if (!BOTC_IsLunatic(seat)) {
+    if (!BOTC_LunCogSeatOk(seat)) {
         return false;
-    }
-    cnt = 0;
-    for (i = 2; i <= 13; i += 1) {
-        if (BOTC_LunaticRealSeat(i)) {
-            cnt = cnt + 1;
-        }
     }
     n = BOTC_LunaticMinionMax();
     BOTC_LunInfoClean();
     BOTC_ManInfoOpenSeats(seat, "【疯子】填爪牙1~" + IntToString(n) + "；点【取消】= 不发送（可用于罂粟局）", 0);
-    if (cnt > 1) {
-        BOTC_PmStore(g_teller, "【疯子】本局有" + IntToString(cnt) + "名疯子，这一份信息会同时发给他们所有人。给他最多" + IntToString(n) + "个「爪牙」，可以掺假，也可以留空。");
-    }
-    else {
-        BOTC_PmStore(g_teller, "【疯子】给他最多" + IntToString(n) + "个「爪牙」，可以掺假，也可以留空。");
-    }
+    // 【按座位逐个发放】（用户 2026-12-23）：这一份只发给当前座位，
+    //   不再「一份内容同时发给所有真疯子」（否则疯子与认知偏差隐士会串内容 / 互相覆盖）。
+    BOTC_PmStore(g_teller, "【疯子】给 " + BOTC_NameStr(seat) + " 最多" + IntToString(n) + "个「爪牙」，可以掺假，也可以留空。");
     return true;
 }
 
@@ -71508,23 +71674,18 @@ void BOTC_LunInfoClean () {
 }
 
 void BOTC_LunInfoAdd (int seat, string line) {
-    int i;
-    int sent;
     string body;
     if (seat < 2 || seat > 13 || StringLength(line) <= 0) {
         return;
     }
-    // 分散发送：这条疯子信息确认后立即单独发出；多个真疯子收同一份。
+    // 【按座位逐个发送】（用户 2026-12-23）：这条信息只发给这一条链的座位 ——
+    //   疯子与「以为自己是恶魔」的隐士各自一整套假身份，不能再群发给所有真疯子。
     body = "【信息】你得知" + line + "。";
-    sent = 0;
-    for (i = 2; i <= 13; i += 1) {
-        if (!BOTC_LunaticRealSeat(i)) {
-            continue;
-        }
-        BOTC_InfoSeat(i, body);
-        sent = sent + 1;
+    if (BOTC_LunaticRealSeat(seat) || BOTC_LunHermitDemonSeat(seat)) {
+        BOTC_InfoSeat(seat, body);
     }
-    if (sent == 0) {
+    else {
+        // 哲学家 / 食人族借来的疯子走的仍是原来的带标签通道（含单人局审计回执）。
         BOTC_InfoSend(seat, body, "疯子信息");
     }
     // 私货商人·疯子助手（175）：这条疯子信息同步转发给邪恶阵营。
@@ -71597,7 +71758,8 @@ bool BOTC_LunaticMarionetteAsk (int seat) {
     if (seat < 2 || seat > 13) {
         return false;
     }
-    if (!BOTC_IsLunatic(seat)) {
+    // 【认知偏差隐士】（用户 2026-12-23）：以为自己是恶魔的隐士也要收到假提线木偶。
+    if (!BOTC_LunCogSeatOk(seat)) {
         return false;
     }
     if (!BOTC_RoleOnBoard(93)) {
@@ -71614,7 +71776,8 @@ bool BOTC_LunaticFakeAsk (int seat) {
     if (seat < 2 || seat > 13) {
         return false;
     }
-    if (!BOTC_IsLunatic(seat)) {
+    // 【认知偏差隐士】（用户 2026-12-23）：以为自己是恶魔的隐士也要收一整套假身份。
+    if (!BOTC_LunCogSeatOk(seat)) {
         return false;
     }
     BOTC_ManInfoOpenSeats(seat, "【疯子】可选：填一名「疯子」的座位号（1~12），让他以为那是疯子；点【取消】跳过", 23);
@@ -71636,26 +71799,25 @@ int BOTC_LunFakeBelievedRole (int q) {
 
 // 【疯子 · 假疯子刀人】（用户 2026-11-10）：只要疯子活着，每晚都可选择是否告诉他
 //   「（那名假）疯子今晚杀了谁」。他以为自己是奥赫（134）时改填并告知一个角色名。
-void BOTC_LunaticFakeKillAsk () {
-    int lu;
-    lu = g_lunFakeTo;
-    if (lu < 2 || lu > 13) {
+//   【按座位记账】（用户 2026-12-23）：多名需要认知偏差的座位各记各的假疯子，互不覆盖。
+void BOTC_LunaticFakeKillAsk (int seat) {
+    if (seat < 2 || seat > 13) {
         return;
     }
-    if (g_lunFake < 2) {
+    if (g_lunFake[seat] < 2) {
         return;
     }
-    if (!g_seatOn[lu] || BOTC_SeatDead(lu)) {
+    if (!g_seatOn[seat] || BOTC_SeatDead(seat)) {
         return;
     }
-    if (!BOTC_IsLunatic(lu)) {
+    if (!BOTC_IsLunatic(seat)) {
         return;
     }
-    if (BOTC_LunFakeBelievedRole(lu) == 134) {
-        BOTC_ManInfoOpenSeats(lu, "【假疯子·奥赫】可选：填「假疯子」今晚杀的角色名；点【取消】跳过", 25);
+    if (BOTC_LunFakeBelievedRole(seat) == 134) {
+        BOTC_ManInfoOpenSeats(seat, "【假疯子·奥赫】可选：填「假疯子」今晚杀的角色名；点【取消】跳过", 25);
     }
     else {
-        BOTC_ManInfoOpenSeats(lu, "【假疯子】可选：填「假疯子」今晚杀了谁（1~12，多个用英文逗号隔开）；点【取消】跳过", 24);
+        BOTC_ManInfoOpenSeats(seat, "【假疯子】可选：填「假疯子」今晚杀了谁（1~12，多个用英文逗号隔开）；点【取消】跳过", 24);
     }
 }
 
@@ -73113,6 +73275,16 @@ void BOTC_SendFirstNightMarionetteInfo () {
         }
     }
     BOTC_SendMarionetteToDemons();
+    // 【按座位逐个问】（用户 2026-12-23）：疯子与「以为自己是恶魔」的隐士各问一次假提线木偶；
+    //   逐个弹窗，答完一个再问下一个，互不覆盖。没有真疯子时保持原口径（只有隐士不发这一套）。
+    if (BOTC_LunHasRealLunatic()) {
+        BOTC_LunBiasScan();
+        g_lunBiasMiIdx = 1;
+        if (BOTC_LunBiasMarionetteNext()) {
+            return;
+        }
+    }
+    // 扫描没有命中（例如场上只有哲学家 / 食人族借来的疯子）：沿用原口径再问那一名。
     lu = BOTC_RealLunaticSeat();
     if (lu >= 2 && !BOTC_SeatDead(lu) && BOTC_LunaticMarionetteAsk(lu)) {
         return;
@@ -76686,16 +76858,21 @@ void BOTC_AutoWakeNext () {
     // 【假疯子】（用户 2026-11-12）：在真疯子被唤醒**之前**单独插一个夜序 ——
     //   先给说书人弹窗填写「假疯子今晚杀了谁」，填完立刻私聊告知真疯子（让他以为恶魔已知情），
     //   下一次点【唤醒下一个】才真正唤醒他本人。
-    if (g_lunFakeKillNight != g_nightNum && g_lunFake >= 2 && g_lunFakeTo >= 2 && g_lunFakeTo <= 13) {
-        q = g_lunFakeTo;
-        if (BOTC_IsLunatic(q) && g_seatOn[q] && !BOTC_SeatDead(q) && !g_autoWoke[q] && !BOTC_WakeSkipNow(q)) {
-            ko = BOTC_NightOrderOf(q);
-            if (ko > 0 && (ko * 100) <= bestOrd) {
-                g_lunFakeKillNight = g_nightNum;
-                BOTC_LunaticFakeKillAsk();
-                BOTC_WakeRender();
-                return;
-            }
+    //   【按座位记账】（用户 2026-12-23）：每个收过假疯子的座位各问一次，互不覆盖。
+    for (i = 0; i < g_seatN; i += 1) {
+        q = g_seatList[i];
+        if (g_lunFakeKillNight[q] == g_nightNum || g_lunFake[q] < 2) {
+            continue;
+        }
+        if (!BOTC_IsLunatic(q) || !g_seatOn[q] || BOTC_SeatDead(q) || g_autoWoke[q] || BOTC_WakeSkipNow(q)) {
+            continue;
+        }
+        ko = BOTC_NightOrderOf(q);
+        if (ko > 0 && (ko * 100) <= bestOrd) {
+            g_lunFakeKillNight[q] = g_nightNum;
+            BOTC_LunaticFakeKillAsk(q);
+            BOTC_WakeRender();
+            return;
         }
     }
     // 【帽匠（120）· 白天死亡 / 夜间死亡】（用户 2026-11-04）：
@@ -77310,7 +77487,6 @@ bool BOTC_SeatIsComputer (int q) {
 //   BOTC_WakeActionPanelsClose() 收不到它们，点【唤醒下一个】后会一直盖在屏幕上。
 //   这里按【取消】口径收掉：这次不发送。
 void BOTC_InfoPopupClosePending () {
-    int k;
     // 【疯子·假能力】角色网格（模式 33）也挂在这里收：点【唤醒下一个】时默认「跳过」，
     //   否则它会盖在下一位的唤醒面板上（用户 2026-11-10）。
     if (g_pickDlg > 0 && g_pickMode[g_teller] == 33) {
@@ -77325,37 +77501,11 @@ void BOTC_InfoPopupClosePending () {
     if (g_miKind != 0 && g_miKind != 15 && g_miKind != 16 && g_miKind != 21 && g_miKind != 18 && g_miKind != 23 && g_miKind != 24 && g_miKind != 25) {
         return;
     }
-    k = g_miKind;
     DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
-    // 【疯子 · 假疯子】（用户 2026-11-10）：这里只是「随唤离场」把当前框收掉，
-    //   不能顺带再弹下一条追问（提线木偶取消会接假疯子追问，假疯子取消会接假爪牙），
-    //   否则新框会盖到下一位身上。
-    if (k == 15) {
-        BOTC_PmStore(g_teller, "【信息】已取消本次附加信息，不向该玩家发送。");
-        g_evilA = 0;
-        g_evilB = 0;
-        g_evilC = 0;
-        g_evilD = 0;
-        g_miSeat = 0;
-        g_miRole = -1;
-        g_miKind = 0;
-        return;
-    }
-    // 【疯子 · 假疯子】（用户 2026-12-14）：随唤离场 = 跳过本次首夜疯子信息，不接假爪牙框，
-    //   但仍要告诉所有恶魔本局真疯子是谁（一局一次）。
-    if (k == 23) {
-        BOTC_PmStore(g_teller, "【疯子·假疯子】已跳过本条信息。");
-        g_evilA = 0;
-        g_evilB = 0;
-        g_evilC = 0;
-        g_evilD = 0;
-        g_miSeat = 0;
-        g_miRole = -1;
-        g_miKind = 0;
-        BOTC_NotifyDemonsLunatic();
-        return;
-    }
-    BOTC_MiCancelApply();
+    // 【疯子 · 首夜假身份】（用户 2026-11-10 / 2026-12-23）：这里只是「随唤离场」把当前框收掉，
+    //   不能顺带再弹下一条追问（假疯子会接假爪牙、假提线木偶会接下一位），否则新框会盖到下一位身上。
+    //   统一交给 BOTC_MiCancelApply(false)：收尾文案与取消口径一致，但不推进「按座位逐个发放」的队列。
+    BOTC_MiCancelApply(false);
     g_miSeat = 0;
 }
 
@@ -77471,7 +77621,7 @@ void BOTC_WakeActionPanelsClose (int q) {
             g_miKind = 0;
         }
         else {
-            BOTC_MiCancelApply();
+            BOTC_MiCancelApply(false);
         }
         g_miSeat = 0;
     }
@@ -77967,9 +78117,9 @@ void BOTC_WakeApply (int q, bool manual) {
     // 【假疯子刀人】（用户 2026-11-12）：正常自动唤醒时，这一步已经作为「假疯子」夜序
     //   在唤醒他本人**之前**单独问过（见 BOTC_AutoWakeNext）；这里只补说书人手动唤醒、
     //   且今晚还没问过的情况。函数内部还会按座位 / 存活 / 是否真疯子兜一遍。
-    if (manual && g_lunFakeKillNight != g_nightNum && BOTC_IsLunatic(q) && q == g_lunFakeTo) {
-        g_lunFakeKillNight = g_nightNum;
-        BOTC_LunaticFakeKillAsk();
+    if (manual && g_lunFakeKillNight[q] != g_nightNum && BOTC_IsLunatic(q) && g_lunFake[q] >= 2) {
+        g_lunFakeKillNight[q] = g_nightNum;
+        BOTC_LunaticFakeKillAsk(q);
     }
     if (r == 102) {
         BOTC_VizierFearChat(q);
@@ -83860,9 +84010,9 @@ void BOTC_NightSkillReset () {
     g_lunPickText = "";
     g_lunPickLu = 0;
     g_lunPickCann = false;
-    g_lunFakeKillNight = 0;            // 【假疯子】每夜重新允许问一次
     for (i = 1; i <= 13; i += 1) {
         g_lunPickSent[i] = false;
+        g_lunFakeKillNight[i] = 0;     // 【假疯子】每夜重新允许问一次（按座位各记各的）
     }
     // 【小怪宝 / 军团·死亡目标】跨夜必须彻底清空，避免上一夜的已选座位残留。
     if ((g_mdOpen || g_mdAsk || g_miRole == 816) && g_miDlg > 0) {
@@ -93355,6 +93505,14 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
         if (g_lunInfoTo == y) {
             g_lunInfoTo = x;
         }
+    }
+    // 【认知偏差 · 按座位记账】（用户 2026-12-23）：假疯子 / 假爪牙记录跟着角色所在格一起搬。
+    t = g_lunFake[x]; g_lunFake[x] = g_lunFake[y]; g_lunFake[y] = t;
+    t = g_lunFakeKillNight[x]; g_lunFakeKillNight[x] = g_lunFakeKillNight[y]; g_lunFakeKillNight[y] = t;
+    for (i = 0; i < 4; i += 1) {
+        t = g_lunMin[(x * 4) + i];
+        g_lunMin[(x * 4) + i] = g_lunMin[(y * 4) + i];
+        g_lunMin[(y * 4) + i] = t;
     }
     for (i = 0; i <= 13; i += 1) {
         if (g_pedantTokenSource[i] == x) { g_pedantTokenSource[i] = y; }
@@ -120304,8 +120462,26 @@ bool BOTC_BluffLunBtnOn () {
     return BOTC_BluffLunInPlay();
 }
 
+// 【发放给所有隐士】（用户 2026-12-23）：只有「疯子（38）与隐士（174）在同一剧本」、
+//   并且场上真的有隐士（真身 174，含认知偏差的隐士）时才出现；其余情况隐藏。
+bool BOTC_BluffHermitBtnOn () {
+    int q;
+    if (!BOTC_BoardHasRole(38) || !BOTC_BoardHasRole(174)) {
+        return false;
+    }
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) {
+            continue;
+        }
+        if (BOTC_SeatTrueRole(q) == 174) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool BOTC_BluffTgtNeed () {
-    return BOTC_BluffMinBtnOn() || BOTC_BluffLunBtnOn();
+    return BOTC_BluffMinBtnOn() || BOTC_BluffLunBtnOn() || BOTC_BluffHermitBtnOn();
 }
 
 // 【首夜不在场身份 · 召唤师接收】（用户 2026-12-23）：召唤师开局占掉恶魔位、场上没有恶魔，
@@ -120342,6 +120518,10 @@ string BOTC_BluffSendBtnText () {
     }
     if (BOTC_BluffLunBtnOn()) {
         s = s + "、所有疯子";
+    }
+    // 【发放给所有隐士】（用户 2026-12-23）：疯子与隐士同剧本且隐士在场时一并列出。
+    if (BOTC_BluffHermitBtnOn()) {
+        s = s + "、所有隐士";
     }
     return s;
 }
@@ -121123,10 +121303,10 @@ void BOTC_MiUserCancelApply () {
         BOTC_LegacyPanelHide();
         return;
     }
-    BOTC_MiCancelApply();
+    BOTC_MiCancelApply(true);
 }
 
-void BOTC_MiCancelApply () {
+void BOTC_MiCancelApply (bool userCancel) {
     int seat;
     int i;
     int first;
@@ -121235,6 +121415,14 @@ void BOTC_MiCancelApply () {
         g_miRole = -1;
         g_miKind = 0;
         BOTC_PmStore(g_teller, "【信息】已取消本次附加信息，不向该玩家发送。");
+        // 【按座位逐个问】（用户 2026-12-23）：真人点【取消】才接着问下一个需要认知偏差的座位；
+        //   随唤离场 / 自动清理不能再补弹（新框会盖住下一位的唤醒面板），整条链一并跳过。
+        if (userCancel) {
+            BOTC_LunBiasMarionetteNext();
+        }
+        else {
+            BOTC_LunBiasSkipRest();
+        }
         return;
     }
     // 【国王 · 疯子假信息】：取消 = 不加入国王子句，也不影响后续书生步骤。
@@ -121318,8 +121506,17 @@ void BOTC_MiCancelApply () {
         BOTC_PmStore(g_teller, "【疯子·假疯子】已跳过本条信息。");
         // 【时序调整】（用户 2026-12-14）：假疯子先问，取消后仍继续弹假爪牙框；
         //   假爪牙答完（确认 / 取消）再统一告知所有恶魔本局真疯子是谁。
-        if (!BOTC_LunaticMinionAsk(seat)) {
+        //   【按座位逐个问】（用户 2026-12-23）：只有真人点【取消】才继续下一位；自动清理直接跳过整条链。
+        if (userCancel) {
+            if (!BOTC_LunaticMinionAsk(seat)) {
+                BOTC_LunBiasFakeDone();
+            }
+        }
+        else {
             BOTC_NotifyDemonsLunatic();
+            if (BOTC_LunBiasSkipRest()) {
+                BOTC_PmStore(g_teller, "【疯子】已跳过本次假身份发放，其余需要认知偏差的座位也一并跳过。");
+            }
         }
         return;
     }
@@ -121348,7 +121545,16 @@ void BOTC_MiCancelApply () {
         BOTC_PmStore(g_teller, "【疯子】已取消本次爪牙信息，不向疯子发送任何内容。");
         // 【时序调整】（用户 2026-12-14）：假爪牙直接取消时，后面的假疯子弹窗不会再弹出，
         //   这里兜底告知所有恶魔本局真疯子是谁，避免恶魔永远收不到疯子身份。
-        BOTC_NotifyDemonsLunatic();
+        //   【按座位逐个问】（用户 2026-12-23）：真人点【取消】才接着问下一位；自动清理直接跳过整条链。
+        if (userCancel) {
+            BOTC_LunBiasFakeDone();
+        }
+        else {
+            BOTC_NotifyDemonsLunatic();
+            if (BOTC_LunBiasSkipRest()) {
+                BOTC_PmStore(g_teller, "【疯子】已跳过本次假身份发放，其余需要认知偏差的座位也一并跳过。");
+            }
+        }
         return;
     }
     // 【二选一醉酒】（用户 2026-10-16）：点取消 = 这次谁也不醉（只有中毒/酒鬼那次才给取消键）
@@ -121554,6 +121760,34 @@ void BOTC_BluffSendToAllLunatics () {
     BOTC_PmStore(g_teller, "【不在场身份】已发给 " + IntToString(n) + " 名疯子（逐条记录见上）。");
 }
 
+// 【发放给所有隐士】（用户 2026-12-23）：疯子与隐士在同一剧本、且隐士在场时，
+//   把当前这套 3 个不在场身份发给场上每一名隐士（真身 174；悟道者 / 提线木偶的假隐士不算）。
+//   文案、去重与「最新一份覆盖旧的」完全沿用 BOTC_BluffGiveTo。
+void BOTC_BluffSendToAllHermits () {
+    int q;
+    int n;
+    if (!BOTC_BluffPickReady()) {
+        BOTC_Notice(g_teller, "请先选出不在场身份（可以点【随机 3 个】）。");
+        return;
+    }
+    n = 0;
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) {
+            continue;
+        }
+        if (BOTC_SeatTrueRole(q) != 174) {
+            continue;
+        }
+        BOTC_BluffGiveTo(q, g_bluffPick[0], g_bluffPick[1], g_bluffPick[2]);
+        n = n + 1;
+    }
+    if (n == 0) {
+        BOTC_NoticeBox(g_teller, "场上没有隐士。");
+        return;
+    }
+    BOTC_PmStore(g_teller, "【不在场身份】已发给 " + IntToString(n) + " 名隐士（逐条记录见上）。");
+}
+
 // 【打开发送目标选择】（用户 2026-11-06，2026-11-08 改为按场上判断）：只给说书人；
 //   所有恶魔始终有，爪牙看场上是否有告密者功效，疯子只看场上是否真的有疯子。
 void BOTC_BluffTgtOpen () {
@@ -121561,6 +121795,7 @@ void BOTC_BluffTgtOpen () {
     DialogControlSetVisible(g_bluffTgtBtn[0], PlayerGroupAll(), false);
     DialogControlSetVisible(g_bluffTgtBtn[1], PlayerGroupAll(), false);
     DialogControlSetVisible(g_bluffTgtBtn[2], PlayerGroupAll(), false);
+    DialogControlSetVisible(g_bluffTgtBtn[3], PlayerGroupAll(), false);
     DialogControlSetPosition(g_bluffTgtBtn[0], PlayerGroupAll(), c_anchorTopLeft, 40, 56);
     // 【召唤师局】（用户 2026-12-23）：场上没有恶魔、只有召唤师时，这一项写成「召唤师」。
     if (BOTC_BluffSummonerMode()) {
@@ -121579,6 +121814,12 @@ void BOTC_BluffTgtOpen () {
     if (BOTC_BluffLunBtnOn()) {
         DialogControlSetPosition(g_bluffTgtBtn[2], PlayerGroupAll(), c_anchorTopLeft, 40, 56 + (n * 46));
         DialogControlSetVisible(g_bluffTgtBtn[2], PlayerGroupAll(), true);
+        n = n + 1;
+    }
+    // 【发放给所有隐士】（用户 2026-12-23）：疯子与隐士在同一剧本、且隐士真的在场时才出现。
+    if (BOTC_BluffHermitBtnOn()) {
+        DialogControlSetPosition(g_bluffTgtBtn[3], PlayerGroupAll(), c_anchorTopLeft, 40, 56 + (n * 46));
+        DialogControlSetVisible(g_bluffTgtBtn[3], PlayerGroupAll(), true);
         n = n + 1;
     }
     DialogControlSetPosition(g_bluffTgtCancelBtn, PlayerGroupAll(), c_anchorTopLeft, 40, 56 + (n * 46));
@@ -121662,17 +121903,19 @@ void BOTC_BuildBluff () {
     // 【发送给特定玩家】（用户 2026-11-06）：场上有告密者功效 / 疯子时，原【发送给所有恶魔】改为打开这个弹窗；
     //   按场上实际情况决定出现哪几个目标（所有恶魔始终有，爪牙看告密者功效，疯子只看是否真有疯子），并提供【取消】。
     //   面板本身不再加高，避免遮挡魔典和日志。
-    DialogCreate(360, 260, c_anchorCenter, 0, 0, false);
+    DialogCreate(360, 306, c_anchorCenter, 0, 0, false);
     g_bluffTgtDlg = DialogLastCreated();
     DialogSetVisible(g_bluffTgtDlg, PlayerGroupAll(), false);
-    BOTC_FrameSilver(g_bluffTgtDlg, 360, 260);
+    BOTC_FrameSilver(g_bluffTgtDlg, 360, 306);
     g_bluffTgtTitle = BOTC_NewLabel(g_bluffTgtDlg, 320, 28, 20, 14, StringToText("发送不在场身份给："));
     libNtve_gf_SetDialogItemStyle(g_bluffTgtTitle, "ModLeftSize20", PlayerGroupAll());
     libNtve_gf_SetDialogItemAcceptMouse(g_bluffTgtTitle, false, PlayerGroupAll());
     g_bluffTgtBtn[0] = BOTC_NewButton(g_bluffTgtDlg, 280, 36, 40, 56, "所有恶魔");
     g_bluffTgtBtn[1] = BOTC_NewButton(g_bluffTgtDlg, 280, 36, 40, 102, "所有爪牙");
     g_bluffTgtBtn[2] = BOTC_NewButton(g_bluffTgtDlg, 280, 36, 40, 148, "所有疯子");
-    g_bluffTgtCancelBtn = BOTC_NewButton(g_bluffTgtDlg, 280, 36, 40, 194, "取消");
+    // 【发放给所有隐士】（用户 2026-12-23）：疯子与隐士在同一剧本、且隐士在场时才显示（打开时按现场判断）。
+    g_bluffTgtBtn[3] = BOTC_NewButton(g_bluffTgtDlg, 280, 36, 40, 194, "所有隐士");
+    g_bluffTgtCancelBtn = BOTC_NewButton(g_bluffTgtDlg, 280, 36, 40, 240, "取消");
 
     g_bluffSent = false;
     g_bluffTarget = 0;

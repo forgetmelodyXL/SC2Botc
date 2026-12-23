@@ -293,6 +293,7 @@ class BluffEmptySlotDownstreamTests(unittest.TestCase):
             "BOTC_BluffSendToDemons",
             "BOTC_BluffSendToAllMinions",
             "BOTC_BluffSendToAllLunatics",
+            "BOTC_BluffSendToAllHermits",
             "BOTC_BluffAskSend",
         ):
             body = self.body(name)
