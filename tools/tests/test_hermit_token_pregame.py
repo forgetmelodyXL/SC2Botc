@@ -255,8 +255,9 @@ class HermitTokenImpactTests(unittest.TestCase):
                 self.assertNotIn(symbol, block)
 
     def test_hermit_stays_out_of_fixed_board_pools(self) -> None:
-        # 隐士仍只能经自定义剧本 / Rs / 说书人赋予出现：固定板子里没有任何一跳登记 174
-        self.assertNotRegex(self.text, r"g_boardRole\[\(?\d+ \* 256\)? \+ \d+\] = 174;")
+        # 隐士只作为「翻云覆雨（21 号板）」的固定角色登记；其余固定板子不得登记 174。
+        boards = set(re.findall(r"g_boardRole\[\((\d+) \* 256\) \+ \d+\] = 174;", self.text))
+        self.assertEqual(boards, {"21"})
 
 
 if __name__ == "__main__":

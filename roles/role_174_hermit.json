@@ -18,7 +18,9 @@
     "allow_self": false,
     "allow_repeat": true
   },
-  "script": [],
+  "script": [
+    "翻云覆雨"
+  ],
   "collection": null,
   "ability_categories": [
     "获得能力",
