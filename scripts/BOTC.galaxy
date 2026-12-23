@@ -66925,7 +66925,9 @@ void BOTC_ManInfoYesNo (int yes) {
     }
     DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
     BOTC_InfoSeat(seat, "【信息】你得知" + ans);
-    BOTC_PmStore(g_teller, "占卜师：已把「" + ans + "」发给 " + BOTC_NameStr(seat) + "。");
+    // 【说书人回执带目标】（用户 2026-12-23）：只写「发给谁」看不出这次验的是哪两个座位，
+    //   g_miExtra 在 BOTC_ManInfoOpen(seat, 5, ...) 时存的就是「A / B」两名目标。
+    BOTC_PmStore(g_teller, "【占卜师】" + BOTC_NameStr(seat) + " 验了 " + who + "，已把「" + ans + "」发给他。");
     g_miSeat = 0;
     g_miRole = -1;
 }
