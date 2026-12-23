@@ -2633,6 +2633,10 @@ int         g_dreamerTarget;   // 筑梦师这次验的那个玩家（数学家�
 bool        g_hagPick;         // 麻脸巫婆正在选角色（网格模式 15）
 bool        g_hagKill;         // 麻脸巫婆造出恶魔之后：说书人正在「生死无常」面板上选死者
 bool        g_hagNoDemonKill;  // 今晚恶魔自己的刀无效（麻脸巫婆造出了恶魔，当夜死亡由说书人定）
+// 【生死无常 · 本夜幂等守卫】（用户 2026-12-23）：麻脸巫婆与召唤师共用这一轮判定。
+//   记录最近一次真正开始判定 / 弹窗的夜次（0 = 本局还没判定过）；同一夜再有人造出恶魔
+//   只记一条私聊，不再重复弹窗，也不把已经结算过的流程重新打开。
+int         g_hagJudgeNight;
 // 【麻脸巫婆 · 生死无常（改版 2026-12-11）】：
 //   造恶魔的当晚不再立刻弹窗，而是在所有恶魔行动结束后统一结算两步：
 //     ① 弹窗 1：多选原本会被恶魔杀死的目标，选择要阻止谁不死（默认不阻止）
@@ -4286,6 +4290,9 @@ bool   BOTC_SummonerLmCheck (int target, int role);
 void   BOTC_SummonerSummon (int p, int target, int role);
 bool   BOTC_SummonerCanUseRole (int role);
 void   BOTC_SummonerGridCatalog (int p);
+bool   BOTC_SummonerRoleOnField (int role);
+int    BOTC_SummonerAliveDemonN ();
+void   BOTC_SummonerDeathJudge ();
 void   BOTC_OgreResolve (int p, int target);
 void   BOTC_OgreFriendSync ();
 int    BOTC_TargetsOf (int p);                 // 这个角色这次要选几个目标（珀带标记时是 3）
@@ -5044,6 +5051,8 @@ bool   BOTC_BluffLunInPlay ();          // 场上是否存在疯子（含哲学�
 bool   BOTC_BluffMinBtnOn ();           // 场上存在告密者或其能力：要显示【所有爪牙】
 bool   BOTC_BluffLunBtnOn ();           // 场上存在疯子：要显示【所有疯子】
 bool   BOTC_BluffTgtNeed ();            // 需要打开【发送给特定玩家】目标弹窗
+bool   BOTC_BluffSummonerMode ();       // 召唤师在场且场上没有恶魔：原「发送给所有恶魔」改发召唤师
+string BOTC_BluffSendBtnText ();        // 【首夜不在场身份】按实际接收对象拼按钮文案
 int    BOTC_FindDemon ();
 
 void   BOTC_ShowReq (int p, string msg);
@@ -23888,6 +23897,7 @@ void BOTC_ResetGameVars () {
     g_cannKind = 0;
     g_cannSrc = 0;
     g_hagNoDemonKill = false;
+    g_hagJudgeNight = 0;           // 【生死无常 · 本夜幂等】换局清空
     g_dreamerTarget = 0;
     g_lunTar = 0;
     g_lunSeat = 0;
@@ -71959,6 +71969,66 @@ void BOTC_PoAskAnswer (int p, bool use) {
     BOTC_Notice(BOTC_SeatPid(p), "选择一名玩家");
 }
 
+// 【召唤师 · 该恶魔是否已在场】（用户 2026-12-23）：任一存活恶魔的真身就是所选角色
+//   → 本次召唤无事发生。只看真身与死亡口径，不看显示身份 / 认知覆盖；死亡恶魔不占名额。
+bool BOTC_SummonerRoleOnField (int role) {
+    int q;
+    if (!BOTC_RoleIdValid(role)) {
+        return false;
+    }
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) {
+            continue;
+        }
+        if (BOTC_SeatDead(q)) {
+            continue;
+        }
+        if (BOTC_SeatTrueRole(q) == role) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 【召唤师 · 场上存活恶魔数】（用户 2026-12-23）：只看真身阵营 3、只看结算意义上的存活。
+//   与召唤成功后「存活恶魔 ≥ 2 才进入生死无常」同一口径。
+int BOTC_SummonerAliveDemonN () {
+    int q;
+    int n;
+    n = 0;
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) {
+            continue;
+        }
+        if (BOTC_SeatDead(q)) {
+            continue;
+        }
+        if (BOTC_RoleTeam(BOTC_SeatTrueRole(q)) == 3) {
+            n = n + 1;
+        }
+    }
+    return n;
+}
+
+// 【召唤师 · 生死无常】（用户 2026-12-23）：召唤成功后存活恶魔 ≥ 2 → 复用麻脸巫婆的
+//   「阻止恶魔死亡」/「说书人制造死亡」两轮面板；不要求麻脸巫婆在场，判定只看存活恶魔数。
+//   与麻脸巫婆共用 g_hagNoDemonKill / g_hagPhase / g_hagJudgeNight：同一夜只判定一次、只弹一轮。
+void BOTC_SummonerDeathJudge () {
+    if (BOTC_SummonerAliveDemonN() < 2) {
+        return;
+    }
+    if (g_hagNoDemonKill || g_hagPhase) {
+        BOTC_PmStore(g_teller, "【召唤师】召唤出第二名存活恶魔：「生死无常」本夜只判定一次，本次并入已有的一轮面板，不再重复弹窗。");
+        return;
+    }
+    if (g_hagJudgeNight == g_nightNum && g_nightNum >= 1) {
+        BOTC_PmStore(g_teller, "【召唤师】召唤出第二名存活恶魔：本夜「生死无常」已经判定过一轮，不再重复弹窗。");
+        return;
+    }
+    g_hagNoDemonKill = true;
+    BOTC_PmStore(g_teller, "【召唤师】场上已有 2 名存活恶魔 → 今晚恶魔自己的刀不立即结算；所有恶魔行动结束后会插入「生死无常」步骤：先多选阻止哪些恶魔目标不死，再多选任意玩家造成额外死亡。");
+}
+
 bool BOTC_SummonerCanUseRole (int role) {
     // 【自定义角色放行】（用户 2026-12-13）：召唤师召唤恶魔面板里，旧守卫 r>174
     //   把自定义角色（301..500）恶魔全拒掉。现在按 BOTC_RoleIdValid 放行 0..1000。
@@ -72045,8 +72115,6 @@ bool BOTC_SummonerLmCheck (int target, int role) {
 void BOTC_SummonerSummon (int p, int target, int role) {
     bool targetWasDead;
     int i;
-    int j;
-    int aliveDemons;
     int absentMinion;   // 【召唤师×姑获鸟】召唤师本人变成的不在场爪牙
     if (p < 1 || p > 13 || target < 2 || target > 13 || (role < 0 || role > 174)) {
         return;
@@ -72077,6 +72145,12 @@ void BOTC_SummonerSummon (int p, int target, int role) {
         g_skillT3[p] = 0;
         g_skillRoleSel[p] = 0;
         DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), false);
+        return;
+    }
+    // 【该恶魔已在场 · 本次召唤无效】（用户 2026-12-23）：任一存活恶魔的真身就是这只恶魔时，
+    //   不写身份、不弹后续面板，只私聊说书人一条说明；与麻脸巫婆「角色已在场 → 无事发生」同口径。
+    if (BOTC_SummonerRoleOnField(role)) {
+        BOTC_PmStore(g_teller, "【召唤师】该恶魔已在场，本次召唤无效（" + g_roleName[role] + " 已由一名存活恶魔占据）。身份与后续面板都没有变化。");
         return;
     }
     targetWasDead = BOTC_SeatDead(target);
@@ -72158,16 +72232,10 @@ void BOTC_SummonerSummon (int p, int target, int role) {
         }
     }
     BOTC_SummonerLmCheck(target, role);
-    // 【相克 · 召唤师 × 帽匠/卡扎力/麻脸巫婆】（INDEX 083/084/088）：
-    //   如果召唤师创造了第二名存活的恶魔，当晚的死亡由说书人决定。
-    aliveDemons = 0;
-    for (j = 2; j <= 13; j += 1) {
-        if (!g_seatOn[j] || BOTC_SeatDead(j)) { continue; }
-        if (BOTC_RoleTeam(BOTC_SeatTrueRole(j)) == 3) { aliveDemons = aliveDemons + 1; }
-    }
-    if (aliveDemons >= 2 && (BOTC_RoleInPlay(120) || BOTC_RoleInPlay(135) || BOTC_RoleInPlay(67))) {
-        BOTC_NoticeKeep(g_teller, "【召唤师相克】召唤师创造了第二名存活恶魔 → 当晚死亡由说书人决定（请手动裁定当晚谁死）。");
-    }
+    // 【相克 · 召唤师 × 帽匠/卡扎力/麻脸巫婆】（INDEX 083/084/088）：召唤成功后只要场上
+    //   存活恶魔 ≥ 2 就进入「生死无常」，不再要求麻脸巫婆本人也在场（用户 2026-12-23）；
+    //   同一夜与麻脸巫婆共用一次判定、一轮面板。
+    BOTC_SummonerDeathJudge();
     // 【相克 · 召唤师 × 堤丰之首】（INDEX 086）：召唤堤丰之首时，必须与一名爪牙相邻，另一侧玩家变邪恶爪牙。
     if (role == 111) {
         BOTC_PmStore(g_teller, "【召唤师×堤丰之首】堤丰之首（" + BOTC_NameStr(target) + "）必须与一名爪牙相邻；另一侧玩家会变成邪恶爪牙。请说书人确认座位安排。");
@@ -83343,6 +83411,7 @@ void BOTC_NightSkillReset () {
         g_hagExtraList[i] = 0;
     }
     g_hagPhase = false;                 // 【麻脸巫婆 · 生死无常】弹窗阶段重置
+    g_hagJudgeNight = 0;                // 【生死无常 · 本夜幂等】跨夜放开，下一夜可再判定一次
     g_nwFakeBy = 0;                     // 【守夜人 × 涡流/活尸】待选假守夜人清空（用户 2026-12-13）
     g_nwFakeTo = 0;
     g_skillPicking[1] = false;          // 守夜人涡流挂起给说书人开的点座位通道，跨夜必须收掉
@@ -84738,6 +84807,16 @@ void BOTC_HagDemonCheck (int role) {
     if (BOTC_RoleTeam(role) != 3) {
         return;
     }
+    // 【本夜只判定一次】（用户 2026-12-23）：召唤师同夜也造出新恶魔时合并成同一轮；
+    //   本夜已经判定过一轮就只记账、不再重复弹窗。
+    if (g_hagJudgeNight == g_nightNum && g_nightNum >= 1) {
+        BOTC_PmStore(g_teller, "【提醒】麻脸巫婆造出了一只恶魔（" + g_roleName[role] + "），但本夜「生死无常」已经判定过一轮，本次不再重复弹窗。");
+        return;
+    }
+    if (g_hagNoDemonKill || g_hagPhase) {
+        BOTC_PmStore(g_teller, "【提醒】麻脸巫婆造出了一只恶魔（" + g_roleName[role] + "），本夜「生死无常」已由召唤师 / 麻脸巫婆开过一轮，本次合并处理、不重复弹窗。");
+        return;
+    }
     g_hagNoDemonKill = true;
     BOTC_PmStore(g_teller, "【提醒】麻脸巫婆造出了一只恶魔（" + g_roleName[role] + "）。今晚恶魔自己的刀不立即结算；等所有恶魔行动结束后，夜序会自动插入「生死无常」步骤，由你多选阻止哪些恶魔目标不死、多选任意玩家造成额外死亡。详细规则请按弹窗提示操作。");
 }
@@ -84749,6 +84828,9 @@ void BOTC_HagPhase1Open () {
     int i;
     int cp;
     string candList;
+    // 【本夜幂等】（用户 2026-12-23）：这一轮一开始就记账，之后同一夜再有人造出恶魔
+    //   （麻脸巫婆 / 召唤师）都不会把已经判定过的流程重新打开。
+    g_hagJudgeNight = g_nightNum;
     candList = "";
     // 先拼候选目标名单，供 Notice 和私聊统一使用
     for (i = 2; i <= 13; i += 1) {
@@ -119543,6 +119625,44 @@ bool BOTC_BluffTgtNeed () {
     return BOTC_BluffMinBtnOn() || BOTC_BluffLunBtnOn();
 }
 
+// 【首夜不在场身份 · 召唤师接收】（用户 2026-12-23）：召唤师开局占掉恶魔位、场上没有恶魔，
+//   原【发送给所有恶魔】改为发给场上的召唤师。只看真身阵营，不看显示身份。
+bool BOTC_BluffSummonerMode () {
+    int q;
+    if (BOTC_SummonerSeat() < 2) {
+        return false;
+    }
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) {
+            continue;
+        }
+        if (BOTC_RoleTeam(BOTC_SeatTrueRole(q)) == 3) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// 【首夜不在场身份 · 按钮文案】（用户 2026-12-23）：按本局实际接收对象拼文案，
+//   召唤师在场且无恶魔时写「召唤师」而不是「所有恶魔」；同时有疯子 / 告密者时一并列出。
+string BOTC_BluffSendBtnText () {
+    string s;
+    s = "发送给";
+    if (BOTC_BluffSummonerMode()) {
+        s = s + "召唤师";
+    }
+    else {
+        s = s + "所有恶魔";
+    }
+    if (BOTC_BluffMinBtnOn()) {
+        s = s + "、所有爪牙";
+    }
+    if (BOTC_BluffLunBtnOn()) {
+        s = s + "、所有疯子";
+    }
+    return s;
+}
+
 // 【首夜不在场身份 · 说书人提醒】（用户 2026-12-11）：游戏正式进入第 1 夜时，
 //   在说书人私聊频道按本局实际在场情况汇总一条系统提醒：
 //     · 场上有真恶魔（含自定义恶魔 301..500）→ 提醒「给所有恶魔发 3 个不在场身份」；
@@ -119577,6 +119697,10 @@ void BOTC_BluffFirstNightReminder () {
         any = true;
         line = line + "给所有恶魔玩家发放 3 个不在场善良身份；";
     }
+    else if (BOTC_BluffSummonerMode()) {
+        any = true;
+        line = line + "给召唤师玩家发放 3 个不在场善良身份；";
+    }
     if (lu >= 2) {
         any = true;
         line = line + "给疯子玩家发放 3 个善良身份；";
@@ -119592,17 +119716,12 @@ void BOTC_BluffFirstNightReminder () {
 }
 
 void BOTC_BluffRender () {
-    bool need;
     BOTC_BluffRowRender(g_teller);
     // 【发送目标按钮】（用户 2026-11-08）：游戏正式开始后才对说书人显示这个按钮；
-    //   场上有疯子 / 告密者功效时改为打开目标选择弹窗，否则仍是一键【发送给所有恶魔】。
-    need = BOTC_BluffTgtNeed();
-    if (need) {
-        libNtve_gf_SetDialogItemText(g_bluffSendAllBtn, StringToText("发送给特定玩家"), PlayerGroupAll());
-    }
-    else {
-        libNtve_gf_SetDialogItemText(g_bluffSendAllBtn, StringToText("发送给所有恶魔"), PlayerGroupAll());
-    }
+    //   场上有疯子 / 告密者功效时改为打开目标选择弹窗，否则一键发送。
+    //   【文案按实际接收对象】（用户 2026-12-23）：召唤师局把「所有恶魔」换成「召唤师」，
+    //   同时有疯子 / 告密者时逐一列出，避免按钮写着「恶魔」却发给召唤师的歧义。
+    libNtve_gf_SetDialogItemText(g_bluffSendAllBtn, StringToText(BOTC_BluffSendBtnText()), PlayerGroupAll());
     DialogControlSetVisible(g_bluffSendAllBtn, PlayerGroupAll(), false);
     if (g_started) {
         DialogControlSetVisible(g_bluffSendAllBtn, PlayerGroupSingle(g_teller), true);
@@ -120601,6 +120720,15 @@ void BOTC_BluffSendToDemons () {
     int q;
     int r;
     int n;
+    bool smnMode;
+    string tgtName;
+    smnMode = BOTC_BluffSummonerMode();
+    if (smnMode) {
+        tgtName = "召唤师";
+    }
+    else {
+        tgtName = "恶魔";
+    }
     for (i = 0; i < 3; i += 1) {
         if (g_bluffPick[i] == 0) {
             continue;                  // 空位：本剧本不在场身份不足 3 个，跳过这一格
@@ -120609,12 +120737,34 @@ void BOTC_BluffSendToDemons () {
         // 【索引口径修正】（用户 2026-12-04）：g_bluffPick 存的是 1-based（角色索引 + 1），
         //   BOTC_RoleInPlay / BOTC_RoleCogSeenInPlay 期望 0-based，必须先减 1，否则检查的是"下一个角色"。
         if (!BOTC_AtheistOn() && (BOTC_RoleCogSeenInPlay(g_bluffPick[i] - 1) || BOTC_RoleInPlay(g_bluffPick[i] - 1))) {
-            BOTC_Notice(g_teller, "第 " + IntToString(i + 1) + " 个身份已在场，或属于认知偏差玩家看到的身份，不能发送给恶魔，请重新选择。");
+            BOTC_Notice(g_teller, "第 " + IntToString(i + 1) + " 个身份已在场，或属于认知偏差玩家看到的身份，不能发送给" + tgtName + "，请重新选择。");
             return;
         }
     }
     if (!BOTC_BluffPickReady()) {
         BOTC_Notice(g_teller, "请先选出不在场身份（可以点【随机 3 个】）。");
+        return;
+    }
+    // 【召唤师局 · 接收对象切换】（用户 2026-12-23）：场上没有恶魔时，这一键发给召唤师本人；
+    //   发送内容、回执与「不在场身份」校验和恶魔那一键完全一致，只换接收对象。
+    if (smnMode) {
+        n = 0;
+        for (q = 2; q <= 13; q += 1) {
+            if (!g_seatOn[q]) {
+                continue;
+            }
+            if (!BOTC_HasAbility(q, 150)) {
+                continue;
+            }
+            BOTC_BluffGiveTo(q, g_bluffPick[0], g_bluffPick[1], g_bluffPick[2]);
+            n = n + 1;
+        }
+        if (n == 0) {
+            BOTC_NoticeBox(g_teller, "场上没有可接收的召唤师。");
+        }
+        else {
+            BOTC_PmStore(g_teller, "【不在场身份】已发给 " + IntToString(n) + " 名召唤师（逐条记录见上）。");
+        }
         return;
     }
     n = 0;
@@ -120729,6 +120879,13 @@ void BOTC_BluffTgtOpen () {
     DialogControlSetVisible(g_bluffTgtBtn[1], PlayerGroupAll(), false);
     DialogControlSetVisible(g_bluffTgtBtn[2], PlayerGroupAll(), false);
     DialogControlSetPosition(g_bluffTgtBtn[0], PlayerGroupAll(), c_anchorTopLeft, 40, 56);
+    // 【召唤师局】（用户 2026-12-23）：场上没有恶魔、只有召唤师时，这一项写成「召唤师」。
+    if (BOTC_BluffSummonerMode()) {
+        libNtve_gf_SetDialogItemText(g_bluffTgtBtn[0], StringToText("召唤师"), PlayerGroupAll());
+    }
+    else {
+        libNtve_gf_SetDialogItemText(g_bluffTgtBtn[0], StringToText("所有恶魔"), PlayerGroupAll());
+    }
     DialogControlSetVisible(g_bluffTgtBtn[0], PlayerGroupAll(), true);
     n = 1;
     if (BOTC_BluffMinBtnOn()) {
