@@ -2156,6 +2156,7 @@ bool[14]    g_insertWake;    // 夜里刚变成更早夜序时，下一次唤醒
 int         g_wakeCurrentOrd;// 当前正在处理的夜序位次（判断新能力是否更早）
 int         g_nightCursorOrd;// 本夜已经推进到的最高夜序；中途获得更早能力时不得补动
 int         g_evilStep;      // 首夜邪恶情报：已经发到第几步（0 = 还没发）
+bool        g_evilInfoDone;  // 首夜固定信息：本局已经发过（跨「游戏正式开始」也不再重复互认）
 int         g_evilA;         // 首夜邪恶情报：疯子那一步最多填四个座位号
 int         g_evilB;
 int         g_evilC;
@@ -24225,6 +24226,10 @@ void BOTC_ResetGameVars () {
     g_princessSettled = 0;
     BOTC_PsyRpsClear();          // 新局 / 取消开局：猜拳状态和面板一起清掉
     BOTC_WraithReset();          // 【亡魂（180）】新局清空实时推送 / 入聊状态
+    // 【首夜固定信息】新一局重新允许发首夜互认：先清「本局已发」和进度，
+    //   再让 BOTC_AutoWakeReset() 正常归零（否则它会保留上一局的进度）。
+    g_evilInfoDone = false;
+    g_evilStep = 0;
     BOTC_AutoWakeReset();
 }
 
@@ -35626,6 +35631,7 @@ g_roleAct[90] = 6;   // 赏金猎人：首夜报一名邪恶；之后「得知�
     g_wakeCurrentOrd = 0;
     g_nightCursorOrd = 0;
     g_evilStep = 0;
+    g_evilInfoDone = false;        // 【首夜固定信息】整份初始化 = 本局还没发过
     BOTC_NightSkillReset();
     g_promoteOpen = false;
     for (i = 0; i <= 13; i += 1) {
@@ -71337,7 +71343,13 @@ void BOTC_AutoWakeReset () {
     g_wakeCd = 0;
     g_wakeCurrentOrd = 0;
     g_nightCursorOrd = 0;
-    g_evilStep = 0;
+    // 【首夜固定信息 · 进度保留】（用户 2026-12-22）：准备阶段入夜和「游戏正式开始」都会调
+    //   本函数。正走到一半的首夜互认不能被重置回「爪牙信息」，否则正式开局后会把爪牙互认
+    //   重发一遍；已经发完（g_evilInfoDone）或本来就没开始时照常归零。
+    //   新开一局的清零由 BOTC_ResetGameVars() / BOTC_GrimInitData() 显式做。
+    if (g_evilInfoDone || g_evilStep <= 0) {
+        g_evilStep = 0;
+    }
     g_lgPend = false;
     // 【首夜不在场身份弹窗】（用户 2026-11-04）：换夜 / 重新开始时一并收掉
     g_bluffAskOn = false;
@@ -72184,6 +72196,7 @@ void BOTC_SendFirstNightMinionInfo () {
     int mag;
     int dn;
     int n;
+    int sent;
     string s;
     string s2;
     string sd;
@@ -72193,6 +72206,7 @@ void BOTC_SendFirstNightMinionInfo () {
         return;
     }
     mag = BOTC_MagicianSeatNow();
+    sent = 0;
     for (q = 2; q <= 13; q += 1) {
         if (!g_seatOn[q] || BOTC_RoleTeam(BOTC_SeatTrueRole(q)) != 2 || BOTC_IsMarionette(q)) {
             continue;
@@ -72234,6 +72248,12 @@ void BOTC_SendFirstNightMinionInfo () {
             s = s + "本局没有其他爪牙。";
         }
         BOTC_InfoSend(q, s, "邪恶信息");
+        sent = sent + 1;
+    }
+    // 【说书人提示 · 没有可通知的爪牙】（用户 2026-12-22）：剧本没有爪牙、爪牙全都没入座时，
+    //   这一段原来一条消息都不产生，说书人看不到任何痕迹，无法判断互认到底发没发。
+    if (sent <= 0) {
+        BOTC_PmStore(g_teller, "【邪恶信息】首夜爪牙互认：本局没有可通知的爪牙（没有爪牙 / 未入座）。");
     }
 }
 
@@ -72242,8 +72262,10 @@ void BOTC_SendFirstNightDemonInfo () {
     int q;
     int n;
     int mag;
+    int sent;
     string s2;
     mag = BOTC_MagicianSeatNow();
+    sent = 0;
     for (q = 2; q <= 13; q += 1) {
         if (!g_seatOn[q] || BOTC_RoleTeam(BOTC_SeatTrueRole(q)) != 3) {
             continue;
@@ -72279,6 +72301,12 @@ void BOTC_SendFirstNightDemonInfo () {
             s2 = "没有爪牙";
         }
         BOTC_DemonInfoAdd(q, s2);
+        sent = sent + 1;
+    }
+    // 【说书人提示 · 没有可通知的恶魔】（用户 2026-12-22）：恶魔没有入座 / 剧本里没有恶魔时，
+    //   这一段原来一条消息都不产生，说书人看不到互认到底发没发。
+    if (sent <= 0) {
+        BOTC_PmStore(g_teller, "【邪恶信息】首夜恶魔互认：场上没有可通知的恶魔（没有恶魔 / 未入座）。");
     }
 }
 
@@ -72429,10 +72457,16 @@ void BOTC_PoppyRecognize () {
 //               2 = 疯子假爪牙（第 15 位）、3 = 恶魔信息（第 17 位）、
 //               4 = 提线木偶信息（第 19 位）。
 //   每一步先看有没有更早的角色该行动，没有才执行本步；所以不会再把整套邪恶信息抢到开局。
+//   【阶段判断】（用户 2026-12-22 报「首个夜晚互认整段没有发生」）：第一夜入夜时夜号
+//     还可能是 0 ---- 准备阶段点【进入夜晚】就是这条路（同 BOTC_NightGo 里镜像双子 64 的
+//     同一处坑）。原来写 g_nightNum == 1，准备阶段入夜时整段固定信息被**静默**跳过：
+//     说书人没有任何提示，恶魔 / 爪牙也收不到互认私聊。改为「本局还没发过 + 夜号不超过 1」，
+//     并用 g_evilInfoDone 一局一次收口：正式开始会把 g_evilStep 归零，发过之后不得重发，
+//     第二个夜晚起也不再走这一套。
 bool BOTC_AutoWakeEvilStep () {
     int ord;
     int q;
-    if (g_nightNum != 1) {
+    if (g_evilInfoDone || g_nightNum > 1) {
         return false;
     }
     while (g_evilStep < 5) {
@@ -72550,6 +72584,9 @@ bool BOTC_AutoWakeEvilStep () {
     BOTC_WakeRender();
     return true;
     }
+    // 状态机走完 = 本局首夜固定信息已经全部发过：正式开始会重置 g_evilStep，
+    //   这里记一局一次，之后不再重复互认，第二个夜晚起也不会再走。
+    g_evilInfoDone = true;
     return false;
 }
 
