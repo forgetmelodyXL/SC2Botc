@@ -13,12 +13,12 @@
 - 中途退出 / 说书人退出：`BOTC_LeftCheck()`、`BOTC_TellerLeftHandover()`、`BOTC_ClearLeftSeats()`。
 - 身份能力：`BOTC_SeatTrueRole()`、`BOTC_SetSeatRole()`、`BOTC_HasAbility()`、`BOTC_AbilityWorks()`、`BOTC_AbilitySeat()`、`BOTC_AbilityInPlay()`、`BOTC_SeatImpaired()`、`BOTC_SourceGoneCleanup()`。
 - 角色数据：`BOTC_GrimInitData()`、`BOTC_InitRoleTexts()`、`BOTC_BoardHasRole()`、`BOTC_RoleOnBoard()`。
-- 板子：`BOTC_BoardOpen()`、`BOTC_BoardRender()`、`BOTC_BoardPick()`、`BOTC_BoardFinish()`、`BOTC_BoardSwitch()`、`BOTC_BoardManualWakeOnly()`。
+- 板子：`BOTC_BoardOpen()`、`BOTC_BoardRender()`、`BOTC_BoardPick()`、`BOTC_BoardFinish()`、`BOTC_BoardSwitch()`、`BOTC_BoardManualWakeOnly()`、`BOTC_BoardManualOnly()`、`BOTC_BoardManualNotice()`。
 - 自定义板：`BOTC_CustomOpenSlot()`、`BOTC_CustomSection()`、`BOTC_CustomSaveBank()`、`BOTC_CustomLoadBank()`、`BOTC_CustomBankApply()`。
 - 自定义剧本分享码：`BOTC_BuildShare()`、`BOTC_ShareOpen()`、`BOTC_ShareClose()`、`BOTC_ShareExport()`、`BOTC_ShareImport()`、`BOTC_ShareDecode()`、`BOTC_ShareCheck()`、`BOTC_ShareBuild()`、`BOTC_ShareApply()`。
 - 私货商人：`BOTC_BootleggerCapture()`、`BOTC_BootleggerEditRefresh()`、`BOTC_BootleggerEffectiveText()`、`BOTC_BootleggerSyncText()`、`BOTC_BootleggerAnnounce()`。
 - 积分商店：`BOTC_BuildShop()`、`BOTC_ShopRender()`、`BOTC_ShopBuyColor()`、`BOTC_ShopHasColor()`、`BOTC_ShopBuyIntro()`、`BOTC_ShopHasIntro()`、`BOTC_ShopIntroText()`、`BOTC_ShopIntroCharOk()`、`BOTC_ShopIntroColorClosed()`、`BOTC_ShopIntroCheck()`、`BOTC_ShopIntroBody()`、`BOTC_ShopIntroAnnounce()`、`BOTC_ShopIntroSave()`、`BOTC_ShopIntroPreview()`、`BOTC_ShopIntroClear()`、`BOTC_ShopIntroTick()`。
-- 发牌：`BOTC_Deal()`、`BOTC_ConfirmDeal()`、`BOTC_RsOpen()`、`BOTC_RsRender()`、`BOTC_RsApply()`、`BOTC_ResetGameVars()`。
+- 发牌：`BOTC_Deal()`、`BOTC_ConfirmDeal()`、`BOTC_RsOpen()`、`BOTC_RsRender()`、`BOTC_RsToggle()`、`BOTC_RsRandom()`、`BOTC_RsApply()`、`BOTC_StartCompCheck()`、`BOTC_GameStart()`、`BOTC_ResetGameVars()`。
 - 认知偏差自动发放：`BOTC_HermitCogSync()`（隐士 174，剧本含酒鬼 / 疯子时打 179）、`BOTC_WudaoCogHermitOk()`（悟道者 118 的认知候选是否允许隐士）、`BOTC_PutCogCover()`、`BOTC_CogTokOf()`。
 - 魔典和技能：`BOTC_GrimRender()`、`BOTC_GrimRelayout()`、`BOTC_PickOpen()`、`BOTC_PickChoose()`、`BOTC_PickFilter()`、`BOTC_SkillOpen()`、`BOTC_SkillRender()`、`BOTC_SkillConfirm()`、`BOTC_SkillBtnRender()`。
 - 局内测试模式：`BOTC_TestSoloAvailable()`、`BOTC_TestModeToggle()`、`BOTC_TestProxyArm()`、`BOTC_TestSeatSink()`、`BOTC_InfoSeat()`、`BOTC_SeatGroup()`、`BOTC_SeatPid()`。

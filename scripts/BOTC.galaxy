@@ -3104,6 +3104,9 @@ int         g_boardTabHuadeng;     // 【华灯初上】分类按钮
 int         g_boardTabDlc;         // 【DLC剧本】分类按钮（2026-12-12：分类使用非官方剧本角色，角色编号从 300 起）
 int         g_seatInfoLbl;         // 当前参与人数（只读，按实际在场人数自动刷新）
 int         g_board;
+// 【毕业考试（18）· 手动处理提醒去重】（用户 2026-12-23）：同一次死亡 / 同一条声称只提醒说书人一次；
+//   索引 = 座位 * 14 + 类别（类别 1..13，见各 BOTC_BoardManualNotice() 调用点）。
+bool[196]   g_manualHint;
 int[15]     g_boardVote;
 timer       g_tBoard;
 trigger     g_tBoardTrig;
@@ -4948,6 +4951,8 @@ void   BOTC_BoardLegacyAddAll (int role);
 string BOTC_BoardName (int b);
 string BOTC_BoardPic (int b);
 bool   BOTC_BoardManualWakeOnly ();
+bool   BOTC_BoardManualOnly ();
+void   BOTC_BoardManualNotice (int seat, int kind, string what);
 string BOTC_BoardLightName ();
 void   BOTC_BuildBoard ();
 void   BOTC_PmVisRender ();
@@ -21894,6 +21899,12 @@ bool BOTC_StartCompCheck () {
     bool lmOn;
     bool outOk;
 
+    // 【毕业考试（18）· 取消全部配板检测】（用户 2026-12-24）：本板任何配板组合都直接允许开局 ——
+    //   配比 / 外来者数量 / 恶魔与爪牙数量 / 重复角色 / 认知偏差 / 提线木偶 / 堤丰之首 / 卡扎力 /
+    //   召唤师×恶魔 / 小怪宝等校验一律不拦；其它剧本（含板 7 的小怪宝放行）仍走下面的原分支。
+    if (BOTC_BoardManualOnly()) {
+        return true;
+    }
     // 【自定义剧本解除配板校验】（用户 2026-12-04）：自定义剧本（板子 7）本来就是说书人自由拼装，
     //   配比 / 互斥 / 认知偏差等校验一律不拦，直接放行正式开始。
     //   【小怪宝局判定】（用户 2026-12-17）：唯一例外是「场上没有恶魔」——
@@ -22221,6 +22232,11 @@ void BOTC_GameStart () {
     for (i = 0; i < g_seatN; i += 1) {
         q = g_seatList[i];
         if (g_mark[(g_teller * 14) + q] <= 0) {
+            // 【毕业考试（18）· 本板没有随机配板】（用户 2026-12-24）：只提示手动指定身份。
+            if (BOTC_BoardManualOnly()) {
+                BOTC_Notice(g_teller, "还有座位没发牌，先手动指定身份再开始。");
+                return;
+            }
             BOTC_Notice(g_teller, "还有座位没发牌，先【随机配板】或手动指定身份再开始。");
             return;
         }
@@ -22233,18 +22249,20 @@ void BOTC_GameStart () {
     // 步骤二（用户 2026-11-13）：互为克星的角色不能同时在场 —— 异端分子（101）× 痢蛭（100）。
     //   不符合就只私聊提醒说书人，不正式开始游戏（玩家那边看不到任何提示）。
     //   【2026-12-14 修订】：自定义剧本也正常校验，不再跳过。
-    if (BOTC_RoleInPlay(100) && BOTC_RoleInPlay(101)) {
+    //   【毕业考试（18）· 取消全部配板检测】（用户 2026-12-24）：本板连克星互斥也不拦。
+    if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(100) && BOTC_RoleInPlay(101)) {
         BOTC_NoticeKeep(g_teller, "【克星互斥】本局同时有「异端分子」和「痢蛭」：这两个角色互为克星，同一时间只能有其中一个在场。请把其中一个换掉，再点【游戏正式开始】。");
         return;
     }
     // 异端分子（101）× 男爵20 / 麻脸巫婆67 / 教父39 / 间谍18 / 寡妇75：互为克星不能同时在场。
     //   【2026-12-14 修订】：自定义剧本也正常校验，不再跳过。
-    if (BOTC_RoleInPlay(101) && (BOTC_RoleInPlay(20) || BOTC_RoleInPlay(67) || BOTC_RoleInPlay(39) || BOTC_RoleInPlay(18) || BOTC_RoleInPlay(75))) {
+    if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(101) && (BOTC_RoleInPlay(20) || BOTC_RoleInPlay(67) || BOTC_RoleInPlay(39) || BOTC_RoleInPlay(18) || BOTC_RoleInPlay(75))) {
         BOTC_NoticeKeep(g_teller, "【克星互斥】异端分子不能与男爵 / 麻脸巫婆 / 教父 / 间谍 / 寡妇同时在场。请换掉其中一个，再开始游戏。");
         return;
     }
     // 戏子（改）的互斥适用于所有板子（含自定义剧本），不能沿用上面的 board == 7 跳过。
-    if (BOTC_RoleInPlay(169) && BOTC_ActorJinxConflict(169, 0)) {
+    //   【毕业考试（18）】：本板不做克星互斥校验。
+    if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(169) && BOTC_ActorJinxConflict(169, 0)) {
         BOTC_NoticeKeep(g_teller, "【克星互斥】戏子（改）不能与间谍 / 镜像双子 / 寡妇 / 召唤师 / 蛊雕 / 亡魂同时在场。请换掉其中一个，再开始游戏。");
         return;
     }
@@ -23199,6 +23217,11 @@ void BOTC_HatGroupChat () {
 
 void BOTC_HatDeath (int q) {
     int ord;
+    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：帽匠死了不再自动插入茶会 / 换角节点。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_BoardManualNotice(q, 4, "【帽匠】" + BOTC_NameStr(q) + " 的死亡触发能力（茶会 / 交换角色）");
+        return;
+    }
     if (q < 2 || q > 13 || !g_started || g_hatDone[q] || g_hatParty[q]) {
         return;
     }
@@ -35309,6 +35332,10 @@ g_tcTab[6] = 3;   g_ocTab[6] = 1;   g_mcTab[6] = 1;
     // 板子：默认没有板子，开局由 BoardOpen 重置
     g_boardOpen = false;
     g_board = 0;
+    // 【毕业考试（18）· 手动处理提醒去重】（用户 2026-12-23）：新的一局重新开始提醒
+    for (i = 0; i < 196; i += 1) {
+        g_manualHint[i] = false;
+    }
     g_boardCount = BOTC_BoardMax();      // 编号上限：1..50 官方 / 51..100 半原创 DLC / 101..150 完全原创 DLC
     g_boardFade = 0;
     g_boardLastSec = -1;
@@ -41704,6 +41731,12 @@ void BOTC_RsRandom (int p) {
     int[64] pool;
     fr2 = 0;
     if (p != g_teller) {
+        return;
+    }
+    // 【毕业考试（18）· 不提供随机配板】（用户 2026-12-24）：手动配板面板里的【随机选择】同样只给提示，
+    //   说书人自己逐个角色打勾；打勾（BOTC_RsToggle）与【发给座位】（BOTC_RsApply）不受影响。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_Notice(g_teller, "【毕业考试】本剧本不提供随机配板：请逐个点角色打勾，选够人数后点【发给座位】。");
         return;
     }
     // 【清空上一次的随机提示】（用户 2026-11-04 / 2026-11-06）：反复随机不再堆满说书人私聊窗
@@ -48611,6 +48644,12 @@ void BOTC_BansheeAnnounce (int q) {
     bool hasReal;
     bool hasBorrow;
     bool works;
+    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：报丧女妖被恶魔杀死后
+    //   不再自动公屏播报、也不自动打「具有能力」token。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_BoardManualNotice(q, 7, "【报丧女妖】" + BOTC_NameStr(q) + " 的死亡触发能力（死亡后能力）");
+        return;
+    }
     if (q < 2 || q > 13 || g_bansheeSaid[q] || !BOTC_PublicDead(q)) {
         return;
     }
@@ -52519,6 +52558,11 @@ void BOTC_PlagueDoctorDeath (int q) {
     if (q < 2 || q > 13) {
         return;
     }
+    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：瘟疫医生死了不再自动弹「选一个爪牙能力」面板。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_BoardManualNotice(q, 8, "【瘟疫医生】" + BOTC_NameStr(q) + " 的死亡触发能力（说书人获得爪牙能力）");
+        return;
+    }
     if (!g_started) {
         return;
     }
@@ -53445,6 +53489,11 @@ bool BOTC_PoppyActive () {
 // 若罂粟能力正在生效，给他打「唤醒邪恶」token；中毒 / 醉酒死亡时不打。
 void BOTC_PoppyDeathMark (int q) {
     if (q < 2 || q > 13) {
+        return;
+    }
+    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：罂粟种植者死了不再自动插入邪恶互认。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_BoardManualNotice(q, 13, "【罂粟种植者】" + BOTC_NameStr(q) + " 的死亡触发能力（邪恶互认）");
         return;
     }
     if (!BOTC_AbilityWorks(q, 86)) {
@@ -57071,6 +57120,11 @@ void BOTC_WakeHintNonWakeNodes () {
     int q;
     int r;
     int o;
+    // 【毕业考试（18）· 夜序提醒不再发到私聊频道】（用户 2026-12-23）：非唤醒节点这几条提示同属夜序提醒，
+    //   本板一并停发；其它剧本照常。
+    if (BOTC_BoardManualOnly()) {
+        return;
+    }
     for (i = 0; i <= 11; i += 1) {
         r = BOTC_NonWakeNodeRole(i);
         q = BOTC_NonWakeNodeSeat(r);
@@ -57115,6 +57169,11 @@ void BOTC_WakeListHint () {
     string item;
     string base;
     bool[14] done;
+    // 【毕业考试（18）· 夜序提醒不再发到私聊频道】（用户 2026-12-23）：本板整段夜序清单都不发给说书人，
+    //   让他按当前板子自己排；其它剧本照常逐条发。
+    if (BOTC_BoardManualOnly()) {
+        return;
+    }
     for (i = 0; i <= 13; i += 1) {
         done[i] = false;
     }
@@ -58501,6 +58560,13 @@ void BOTC_DClaimClick (int p) {
     if (p < 1 || p > 13) {
         return;
     }
+    // 【毕业考试（18）· 死后声称同样不自动处理】（用户 2026-12-23）：本板不弹死后声称面板，
+    //   死亡的玩家在公聊里声明，月之子 / 呆瓜的选人由说书人手动结算。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_Notice(p, "【毕业考试】本剧本不提供死后声称面板：请直接在公聊里声明，由说书人手动裁定。");
+        BOTC_BoardManualNotice(BOTC_PosOf(p), 10, BOTC_NameStr(BOTC_PosOf(p)) + " 点了【死后声称】");
+        return;
+    }
     // 【再点一次 = 取消选座】（用户 2026-11-10）：见 BOTC_DeclareClick，死后声称面板同样处理。
     if (g_blockPick[p]) {
         BOTC_BlockEnd(p);
@@ -58750,6 +58816,13 @@ void BOTC_DeclareOpen (int p) {
 // 点【声称】按钮：白天才能用；已经在选目标时再点一次 = 取消
 void BOTC_DeclareClick (int p) {
     if (p < 1 || p > 13) {
+        return;
+    }
+    // 【毕业考试（18）· 白天声称不再自动处理】（用户 2026-12-23）：本板不弹声称 / 猜测面板，
+    //   玩家直接在公聊里声明，由说书人手动裁定；这里只给玩家一句提示、给说书人一条系统提醒。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_Notice(p, "【毕业考试】本剧本不提供声称面板：请直接在公聊里声明，由说书人手动裁定。");
+        BOTC_BoardManualNotice(BOTC_PosOf(p), 9, BOTC_NameStr(BOTC_PosOf(p)) + " 点了【声称/猜测】");
         return;
     }
     // 【再点一次 = 取消选座】（用户 2026-11-10）：从声称/猜测面板点了【屏蔽】或【踢出玩家】之后，
@@ -65640,6 +65713,11 @@ void BOTC_FarmerOpen (int seat, bool viaLevi) {
     if (seat < 2 || seat > 13) {
         return;
     }
+    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：农夫死了不再自动开「换一名农夫」面板。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_BoardManualNotice(seat, 6, "【农夫】" + BOTC_NameStr(seat) + " 的死亡触发能力（换一名农夫）");
+        return;
+    }
     BOTC_TellerFocus();
     if (!viaLevi) {
         g_farmPending[seat] = false;
@@ -69481,6 +69559,12 @@ void BOTC_DeathChoiceStart (int q, int role, int srcRole) {
     if (q < 2 || q > 13) {
         return;
     }
+    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：月之子 / 呆瓜的死亡选择面板
+    //   在本板不再自动弹出、也不计时，改成一条说书人提醒，回报按说书人口径手动处理。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_BoardManualNotice(q, 1, "【" + BOTC_RoleNameSafe(role) + "】" + BOTC_NameStr(q) + " 的死亡触发选择");
+        return;
+    }
     if (!g_seatOn[q]) {
         return;
     }
@@ -69836,6 +69920,11 @@ void BOTC_SageOpen (int q, bool viaLevi) {
     if (q < 2 || q > 13) {
         return;
     }
+    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：贤者被恶魔杀死后不再自动开选人面板。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_BoardManualNotice(q, 5, "【贤者】" + BOTC_NameStr(q) + " 的死亡触发能力（得知两名玩家）");
+        return;
+    }
     // 【暴乱×贤者】（2026-12-18）：相克触发时正确答案必须指向暴乱本人。
     if (g_sageViaRiot == q) {
         riotVia = true;
@@ -69903,6 +69992,11 @@ void BOTC_SageOpen (int q, bool viaLevi) {
 //   官方提示标记 = 醉酒：放置时机「他死时」、移除时机「他离场时」→ 普通死亡不撤，换身份（离场）才撤。
 void BOTC_SweetDeath (int q) {
     if (q < 2 || q > 13) {
+        return;
+    }
+    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：心上人死了不再自动弹说书人面板。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_BoardManualNotice(q, 2, "【心上人】" + BOTC_NameStr(q) + " 的死亡触发能力");
         return;
     }
     // 【方古转化】（用户 2026-11-15）：他没死、只是变成邪恶的方古 → 死亡能力不触发。
@@ -70094,6 +70188,12 @@ void BOTC_PutCogCover (int q, int card, int tok) {
 //   官方提示标记「今晚理发」：放置时机 = 他死时（未醉/中毒）；移除时机 = 恶魔交换或放弃之后。
 void BOTC_BarberDeath (int q) {
     if (q < 2 || q > 13) {
+        return;
+    }
+    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：理发师死了不再自动打「今晚理发」，
+    //   也不在夜序里插入恶魔交换这一步。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_BoardManualNotice(q, 3, "【理发师】" + BOTC_NameStr(q) + " 的死亡触发能力（当晚理发换角）");
         return;
     }
     // 【方古转化】（用户 2026-11-15）：他没死、只是变成邪恶的方古 → 死亡能力不触发。
@@ -70838,6 +70938,12 @@ void BOTC_WakeRender () {
 }
 
 void BOTC_WakeManualToggle () {
+    // 【毕业考试（18）· 手动唤醒按钮同样禁用】（用户 2026-12-23）：本板不提供任何唤醒按钮，
+    //   说书人改用【发起私聊】自己选人。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_Notice(g_teller, "【毕业考试】本剧本不提供唤醒按钮：请点【发起私聊】选择要唤醒的玩家，在私聊里手动处理他的行动。");
+        return;
+    }
     if (!g_isNight) {
         BOTC_Notice(g_teller, "白天不能唤醒：先点【进入夜晚】，夜里才唤醒。");
         return;
@@ -71107,6 +71213,12 @@ void BOTC_WakeManualApply (int q) {
 void BOTC_WakeManualPick (int q) {
     int i;
     bool busy;
+    // 【毕业考试（18）· 手动唤醒按钮同样禁用】（用户 2026-12-23）：手动唤醒模式在本板开不起来，
+    //   这里再挡一次，避免其它入口把座位直接唤醒。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_Notice(g_teller, "【毕业考试】本剧本不提供唤醒按钮：请点【发起私聊】选择要唤醒的玩家，在私聊里手动处理他的行动。");
+        return;
+    }
     if (q < 2 || q > 13) {
         return;
     }
@@ -71143,10 +71255,10 @@ void BOTC_WakeManualAt (int q) {
     if (q < 2 || q > 13) {
         return;
     }
-    // 【毕业考试（18）· 手动唤醒只建私聊】（用户 2026-12-23）：直接走 BOTC_WakeManualApply，
-    //   跳过下面的首夜信息弹窗、多重能力菜单、科学怪人选能力网格等一切面板。
-    if (BOTC_BoardManualWakeOnly()) {
-        BOTC_WakeManualApply(q);
+    // 【毕业考试（18）· 手动唤醒同样禁用】（用户 2026-12-23）：本板不再建立唤醒状态（不写 g_awake、
+    //   不开面板、不发信息），只提醒说书人改用【发起私聊】自己处理这名玩家的行动。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_Notice(g_teller, "【毕业考试】本剧本不提供唤醒：请点【发起私聊】选择要唤醒的玩家，在私聊里手动处理他的行动。");
         return;
     }
     was = g_awake[q];
@@ -76345,9 +76457,10 @@ void BOTC_WakeBtnPress () {
         BOTC_WakeRender();
         return;
     }
-    // 【毕业考试（18）· 仅手动唤醒】（用户 2026-12-23）：自动唤醒推进整段拒绝，手动唤醒 / 结束手动唤醒照常。
-    if (BOTC_BoardManualWakeOnly()) {
-        BOTC_Notice(g_teller, "【毕业考试】本剧本需手动唤醒：自动唤醒已禁用，请点【手动唤醒】选择要唤醒的玩家。");
+    // 【毕业考试（18）· 唤醒全部改由【发起私聊】】（用户 2026-12-23）：自动唤醒与手动唤醒在本板都禁用，
+    //   说书人点【发起私聊】自己选玩家、在私聊里手动处理他的行动。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_Notice(g_teller, "【毕业考试】本剧本不自动唤醒：请点【发起私聊】选择要唤醒的玩家，在私聊里手动处理他的行动。");
         return;
     }
     g_manualWakeSeat = 0;
@@ -77640,19 +77753,11 @@ void BOTC_WakeApply (int q, bool manual) {
         g_proxySeat = q;
     }
     g_wakeBackSeat = 0;   // 普通唤醒开始 / 收回时都清掉；由「多重能力」菜单进入的会在点击后重新记下
-    // 【毕业考试（18）· 手动唤醒只建私聊】（用户 2026-12-23）：本剧本要求说书人在私聊里自行处理角色能力，
-    //   这里只记录「已唤醒」并写说书人日志，随后由 BOTC_WakeManualApply() 统一建立私聊；
-    //   不进入下面的能力面板 / 信息推送 / 目标选择 / 自动结算分支。收回唤醒仍走上面的通用分支。
-    if (manual && BOTC_BoardManualWakeOnly()) {
-        g_awake[q] = true;
-        g_wakeCurrentOrd = 0;
-        g_wokeTonight[q] = true;
-        g_skillT1[q] = 0;
-        g_skillT2[q] = 0;
-        g_skillT3[q] = 0;
-        g_skillPicking[q] = false;
-        BOTC_SkillBtnRender();
-        BOTC_NoticeKeep(g_teller, "【夜间】唤醒 " + BOTC_NameStr(q) + "（" + BOTC_SeatRoleStr(q) + "）：【毕业考试】只建立私聊，请在私聊中手动处理该角色的能力。");
+    // 【毕业考试（18）· 本板不建立唤醒状态】（用户 2026-12-23）：唤醒入口已全部禁用，这里再兜一层 ——
+    //   manual 唤醒调用在本板不写 g_awake、不开面板、不发信息、不做自动结算，只留一条说书人提醒；
+    //   收回唤醒仍走上面的通用分支。
+    if (manual && BOTC_BoardManualOnly()) {
+        BOTC_Notice(g_teller, "【毕业考试】本剧本不提供唤醒：请点【发起私聊】选择要唤醒的玩家，在私聊里手动处理他的行动。");
         return;
     }
     // 【对立双子·额外信息唤醒】：只发镜像双子能力带来的信息，不进入他自己的角色技能。
@@ -78251,6 +78356,13 @@ bool BOTC_TellerCastCan (int r) {
 }
 
 void BOTC_TellerCastOpen () {
+    // 【毕业考试（18）· 说书人座位不能用技能】（用户 2026-12-23）：本板点说书人那一格只提示
+    //   「无法使用技能」，不打开使用技能面板，也不允许用这个座位发动任何夜间能力。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_Notice(g_teller, "无法使用技能：本剧本不支持在说书人座位上发动技能，请用【发起私聊】手动处理。");
+        BOTC_BoardManualNotice(1, 12, "说书人点了自己的座位【使用技能】");
+        return;
+    }
     if (!g_started || !g_isNight) {
         BOTC_Notice(g_teller, "【使用技能】只能在夜间使用。");
         return;
@@ -78271,6 +78383,12 @@ void BOTC_TellerCastOpen () {
 }
 
 void BOTC_TellerCastRole (int r) {
+    // 【毕业考试（18）· 说书人座位不能用技能】（用户 2026-12-23）：同 BOTC_TellerCastOpen()，
+    //   本板任何入口都不给说书人座位赋予临时角色。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_Notice(g_teller, "无法使用技能：本剧本不支持在说书人座位上发动技能，请用【发起私聊】手动处理。");
+        return;
+    }
     if (!g_started || !g_isNight) {
         BOTC_Notice(g_teller, "【使用技能】只能在夜间使用。");
         return;
@@ -89326,6 +89444,13 @@ void BOTC_ShowWin (int side, string why1, string why2) {
         BOTC_PmStore(g_teller, "【胜负】当前处于锁定状态，本次胜利被阻止。");
         return;
     }
+    // 【毕业考试（18）· 胜负只由说书人宣布】（用户 2026-12-23）：本板锁定一切自动胜负结算，
+    //   系统算出的结果在这里拦下，只提醒说书人；说书人自己点【宣布胜负】时 g_manualWin 已置真，
+    //   走的是手动宣布那条路，不受这条影响。
+    if (BOTC_BoardManualOnly() && !g_manualWin) {
+        BOTC_BoardManualNotice(1, 11, "系统判出了胜负结果，但本剧本要你手动宣布");
+        return;
+    }
     // 【双方同时达成胜利条件 → 优先善良胜】（用户 2026-10-10）：全图胜负只有这一个出口，所以规则挂在这里 ——
     //   只要这一次判的不是善良胜，而此刻**善良的胜利条件也成立**（场上没有活着的恶魔；
     //   小怪宝那局 = 照看他的人已死），一律改判**善良胜**。
@@ -90759,10 +90884,33 @@ string BOTC_BoardPic (int b) {
     return "botc_blank.dds";       // ⚠ 同上：兜底 return 放最后
 }
 
-// 【毕业考试（18）· 禁止自动唤醒】（用户 2026-12-23）：本剧本要求说书人手动唤醒；
-//   只按当前板号判定：换板由 BOTC_BoardFinish() 改写 g_board，新开一局由 BOTC_GrimInitData() 清零，自动复位。
-bool BOTC_BoardManualWakeOnly () {
+// 【毕业考试（18）· 手工处理总开关】（用户 2026-12-23）：本板把「夜晚唤醒 / 死亡触发能力 / 白天声称 /
+//   胜负结算」全部交回说书人手动处理，系统只提醒、不弹面板、不自动结算。其它剧本一律 false。
+//   只按当前板号判定：换板由 BOTC_BoardFinish() 改写 g_board，新开一局由 BOTC_GrimInitData() 清零。
+bool BOTC_BoardManualOnly () {
     return (g_board == 18);
+}
+
+// 【毕业考试（18）· 禁止自动唤醒】（用户 2026-12-23）：本剧本要求说书人手动唤醒；
+//   只按当前板号判定，换板 / 新局自动复位。
+bool BOTC_BoardManualWakeOnly () {
+    return BOTC_BoardManualOnly();
+}
+
+// 【毕业考试（18）· 手动处理提醒】（用户 2026-12-23）：所有被关掉的自动化在这里只留一条说书人提醒；
+//   同一次触发只提醒一次（索引 = 座位 * 14 + 类别，类别 1..13 见各调用点）。
+void BOTC_BoardManualNotice (int seat, int kind, string what) {
+    if (!BOTC_BoardManualOnly()) {
+        return;
+    }
+    if (seat < 1 || seat > 13 || kind < 1 || kind > 13) {
+        return;
+    }
+    if (g_manualHint[(seat * 14) + kind]) {
+        return;
+    }
+    g_manualHint[(seat * 14) + kind] = true;
+    BOTC_PmStore(g_teller, "【毕业考试】" + what + "：本剧本不自动处理，请你自己在私聊 / 公聊里手动结算。");
 }
 
 
@@ -117409,6 +117557,12 @@ void BOTC_Deal () {
     bool crAdjHead;                // 拼接多条修正时的首条标志
     bool hasCustomDeal;            // 【自定义剧本 · 配板放宽】本局剧本是否含有任意自定义角色
 
+    // 【毕业考试（18）· 不提供随机配板】（用户 2026-12-24）：本板要求说书人逐个角色手动分配，
+    //   魔典上这个【随机配板】入口只给提示；手动配板（【手动配板】→ 打勾 →【发给座位】）照常可用。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_Notice(g_teller, "【毕业考试】本剧本不提供随机配板：请点【手动配板】逐个角色打勾，选够人数后点【发给座位】。");
+        return;
+    }
     // 【已下发状态点随机配板 → 先自动取消下发】（用户 2026-11-10）
     if (g_dealConfirmed) {
         BOTC_CancelDeal();
