@@ -30,7 +30,7 @@
 
 **【事实】** 除 `tools/vendor/` 的官方库外，仓库内 `.SC2Layout` 只剩一份：
 
-1. [BotcChatHide.SC2Layout](assets/game/Base.SC2Data/UI/Layout/BotcChatHide.SC2Layout) —— 只保留不对应同步帧类型的覆写（聊天区、日志面板、盟友/资源对话框本体、小地图 Ping 标记、控制台 Stub 尺寸与 3D Model）。MenuBar、盟友/资源按钮、PingPanel、底部控制台、Idle/Pylon/Army 按钮、资源栏等同步帧已由脚本 `BOTC_LeaderPanelSuppress()` 遍历 0..39 一次性全关，不再逐帧兜底。
+1. [BotcChatHide.SC2Layout](assets/game/Base.SC2Data/UI/Layout/BotcChatHide.SC2Layout) —— 只保留不对应同步帧类型的覆写（聊天区、日志面板、盟友/资源对话框本体、小地图 Ping 标记、控制台 Stub 尺寸与 3D Model）。MenuBar、盟友/资源按钮、PingPanel、Idle/Pylon 按钮、资源栏等同步帧由脚本 `BOTC_LeaderPanelSuppress()` 在初始化时按白名单关闭，不再逐帧兜底：**31 ConsolePanel（指令卡，巡逻 P）与 36 ArmyButton（F2 选择全部军队）自 2026-12-23 起显式放开**，其余帧（含 32 IdleWorkerButton、35 StatusUI）仍全关。
 
 **【事实】** 游戏内所有业务面板（魔典、技能、日志、笔记、身份网格等）都不是 XML 自定义 Frame，而是在 Galaxy 里用 `DialogCreate` + `DialogControlCreate` 运行时创建（例如 [37611-37617](scripts/BOTC.galaxy#L37611-L37617) 建魔典）。【推断】这套工程把 XML 层限定为"改原生界面"，业务 UI 全部走脚本，因此改 UI 基本等于改 `BOTC.galaxy`，不存在独立的 UI 描述文件。
 

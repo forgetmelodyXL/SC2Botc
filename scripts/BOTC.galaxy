@@ -125168,18 +125168,24 @@ bool BOTC_PlayerAdminClick (int p, int c) {
     return false;
 }
 
-// 【隐藏原生对战 UI · 底部 APM】（用户 2026-12-19）：APM 数字挂在游戏内底部原生操作界面
-//   （ConsolePanel / StatusUI 等同步帧区域），引擎在大厅多人环境运行时会重新生成这些原生
-//   同步帧，layout 覆写（Visible/Alpha/挪屏）压不住运行时重生成。这里用引擎原生同步帧 API
-//   把整个原生同步帧区间（c_syncFrameTypeFirst=0 .. c_syncFrameTypeLast=39）全部关闭，
-//   BOTC 图全用自制对话框 UI，不依赖任何原生对战 UI。在初始化时一次性调用即可，
-//   已验证原生同步帧 API 一次设置即持久生效，无需每拍重扫。
+// 【原生同步帧 · 按白名单隐藏】（用户 2026-12-19 首版全关；2026-12-23 放开 31/36）：
+//   APM 数字挂在游戏内底部原生操作界面（StatusUI 等同步帧区域），引擎在大厅多人环境运行时
+//   会重新生成这些原生同步帧，layout 覆写（Visible/Alpha/挪屏）压不住运行时重生成，所以用
+//   引擎原生同步帧 API 逐个设置。0..39 只保留 31 ConsolePanel（指令卡，巡逻 P 的热键）和
+//   36 ArmyButton（F2 选择全部军队）可见，其余帧（含 32 IdleWorkerButton）继续隐藏；
+//   31 / 36 用显式 true：旧版全关已经下发过，重开一局时也要把这两帧放回来。
+//   在初始化时一次性调用即可，已验证原生同步帧 API 一次设置即持久生效，无需每拍重扫。
 void BOTC_LeaderPanelSuppress () {
     int p;
     int f;
     f = c_syncFrameTypeFirst;
     for ( ; f <= c_syncFrameTypeLast ; f += 1 ) {
-        UISetFrameVisible(PlayerGroupAll(), f, false);
+        if (f == c_syncFrameTypeConsolePanel || f == c_syncFrameTypeArmyButton) {
+            UISetFrameVisible(PlayerGroupAll(), f, true);
+        }
+        else {
+            UISetFrameVisible(PlayerGroupAll(), f, false);
+        }
     }
     for (p = 0; p <= 15; p += 1) {
         PlayerSetState(p, c_playerStateDisplayInLeaderPanel, false);
@@ -125870,9 +125876,9 @@ void BOTC_Init () {
         g_shopPtWarnedI[p] = false;
         g_banKicked[p] = false;
     }
-    // 【隐藏原生对战 UI · 底部 APM】（用户 2026-12-19）：BOTC 图完全不使用星际原生对战 UI，
-    //   在初始化时一次性把整个原生同步帧区间（0..39）和 LeaderPanel 显示状态全部关闭。
-    //   已验证引擎原生同步帧 API（UISetFrameVisible）一次设置即可持久生效，无需每拍重扫。
+    // 【原生同步帧 · 按白名单隐藏】（用户 2026-12-19 首版全关；2026-12-23 放开 31/36）：
+    //   初始化时一次性设置 0..39，只保留 31 ConsolePanel（巡逻 P）与 36 ArmyButton（F2），
+    //   其余帧与 LeaderPanel 显示状态继续关闭；UISetFrameVisible 一次设置即持久生效。
     BOTC_LeaderPanelSuppress();
     for (i = 0; i < 196; i += 1) {
         g_member[i] = false;

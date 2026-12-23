@@ -17,6 +17,9 @@
 ### 行为变更
 - 【板号 18 · 解除废弃语义】18 不再是「历史遗留 / 废弃号」：`BOTC_BoardValid()` 改为 `1..150` 全部合法；`BOTC_BoardRemapLegacy()` 只保留 `200 → 101`，**旧 18（2026-12-12～16 的西西里街）不再映射到 101**；`BOTC_BoardLegacyAddAll()` 的跳过表只保留自定义剧本 7。影响：旧存档 / 旧参数里写 18 的场合现在按「毕业考试」读取，不再回落到西西里街；这是用户 2026-12-23 明确接受的行为变更。
 
+### 界面与操作
+- 【原生 F2 / 巡逻 · 放开 31 / 36 两个同步帧】玩家反馈自己的初始单位（小狗）按 F2 选不中、按 P 没有巡逻。根因是 2026-12-19 为隐藏底部 APM 把原生同步帧 0..39 全关，连带关掉了 31 ConsolePanel（指令卡，巡逻 P 的热键）与 36 ArmyButton（F2 选择全部军队）；主脚本本身没有任何单位 / 选择 / 指令 API，不存在别的拦截。`BOTC_LeaderPanelSuppress()` 改为白名单：只对 31 / 36 显式 `UISetFrameVisible(..., true)`，其余帧（含 32 IdleWorkerButton、35 StatusUI）继续关闭，APM 隐藏口径不变。F2 仍选不中时属于底图单位数据问题（缺 `Army Select` 标记或巡逻指令），不在本次改动范围。新增 `tools/tests/test_native_ui_frames.py`（6 条：循环仍覆盖 0..39、白名单只含 31/36、31/36 显式 true、其余帧不放开、初始化只调用一次、帧号与官方 natives 常量一致），同步 [ui-interaction-conventions.md](ui-interaction-conventions.md) 与 [regression.md](docs/agents/regression.md) 的 UI 回归项。本轮 `build` 无法完成（基础图与 StormLib 仍是 LFS 指针，Linux 也没有 `ctypes.WinDLL`），未实机。
+
 ### 调整
 - 【毕业考试（18）· 禁止自动唤醒】本板点【唤醒下一个】时只提示「【毕业考试】本剧本需手动唤醒：自动唤醒已禁用，请点【手动唤醒】选择要唤醒的玩家。」并拒绝推进；【手动唤醒】与【结束手动唤醒】照常。限制由新增 `BOTC_BoardManualWakeOnly()` 按当前 `g_board == 18` 实时判定，换板（`BOTC_BoardFinish()` 改写 `g_board`）或新开一局（`BOTC_GrimInitData()` 把 `g_board` 清零）自动复位，没有独立开关会残留；其他板子行为不变。
 - 【毕业考试（18）· 手动唤醒只建私聊】本板点【手动唤醒】选中玩家后，`BOTC_WakeApply()` 在设置 `g_awake` / `g_wokeTonight`、写说书人日志后立即返回，**不弹角色能力面板、不发角色信息、不请求目标、不做任何自动结算**；随后仍由 `BOTC_WakeManualApply()` 调用 `BOTC_TellerPmTo()` 建立说书人与该玩家的私聊。日志写明「本剧本只建立私聊，请在私聊中手动处理该角色的能力」，说书人需要自己在私聊里询问 / 记录该角色的行动；**信息位自动统计、正确信息展示等自动化内容在本板也不出现（设计如此，不是缺陷）**。收回唤醒仍走原来的通用分支，会解散本次私聊；其他板子的手动唤醒（含内置角色面板与信息位自动统计）保持原样。限制同样只按 `g_board == 18` 判定。
