@@ -2348,6 +2348,7 @@ int         g_pixiePickRole;  // 小精灵选中的镇民角色（索引 + 1，0
 int[14]     g_philoRoleBy;    // 哲学家选的那个角色 + 1（按座位；之后给在场那个人醉酒。用 +1 区分「洗衣妇 = 0」）
 int[14]     g_philoDrunkChosen; // 【哲学家 · 多名同角色玩家】（用户 2026-11-29）：说书人为该哲学家选定的醉酒目标座位；0 = 未选定，按座位号取第一个。
 int         g_philoDrunkPickSeat; // 正在让说书人选醉酒目标的哲学家座位（弹窗上下文，0 = 无）
+int         g_bountyAskSeat;   // 【失忆者 / 哲学家 × 赏金猎人】正在让说书人选「转为邪恶」目标的借能力者座位（0 = 无）
 int         g_pickTeam;       // 身份网格的额外过滤：-1 = 不过滤 / 0 镇民 / 1 外来者 / 2 爪牙 / 3 恶魔（用户 2026-09-21）
 int         g_philoSeat;      // 哲学家选酒鬼/疯子时，说书人还要再选一次「他以为自己是哪个角色」
 int         g_philoKind;      // 14 = 酒鬼 / 38 = 疯子
@@ -4678,7 +4679,10 @@ void   BOTC_LmMarionetteOnce ();            // 【小怪宝 × 提线木偶】�
 // 【赏金猎人 · 配板阶段转邪恶】（用户 2026-12-14）：只在随机配板时自动转一次，之后不再补放
 int    BOTC_BountyEvilSeat ();
 void   BOTC_BountySetupEvil ();
-void   BOTC_BountySetupEvilBorrow (int seat);   // 【赏金猎人 × 哲学家 / 失忆者 · 相克】借到赏金猎人能力时也可能有镇民转邪恶
+void   BOTC_BountyEvilAsk (int seat);           // 【失忆者 / 哲学家 × 赏金猎人】弹窗让说书人亲手选一名镇民转邪恶（可取消）
+bool   BOTC_BountyEvilSeatAllowed (int seat, int pick);   // 【失忆者 / 哲学家 × 赏金猎人】弹窗候选校验：在场镇民且不是借能力者本人
+void   BOTC_BountyEvilApply (int seat, int pick);         // 【失忆者 / 哲学家 × 赏金猎人】确认后挂「邪恶」token 并清「善良」
+void   BOTC_BountyEvilCancel (int seat);                  // 【失忆者 / 哲学家 × 赏金猎人】取消弹窗：不挂任何 token
 bool   BOTC_IsDemonSeat (int q);              // 【恶人频道用】（2026-10-11）：这一格现在算不算恶魔（定义在 29665）
 void   BOTC_ChoirboyCheck (int victim);       // 唱诗男孩（108）：恶魔夜里杀死国王 → 准备告知一名玩家的座位号
 void   BOTC_ChoirboyHook (int victim, int row);   // 唱诗男孩的触发入口（从 BOTC_MarkDeathRowTok 里调）
@@ -23689,6 +23693,7 @@ void BOTC_ResetGameVars () {
     g_rateTeller = 0;                  // 【说书人评分】新一局重新绑定被评分的说书人
     // 【哲学家醉酒目标选择弹窗】（用户 2026-11-29）：新一局清空上下文
     g_philoDrunkPickSeat = 0;
+    g_bountyAskSeat = 0;               // 【失忆者 / 哲学家 × 赏金猎人】新一局清空转阵营弹窗上下文
     // 【间谍 / 寡妇】（用户 2026-11-20）：新一局清空「伪造魔典看完接下毒」状态
     g_peekFakeWidow = 0;
     // 【店小二】（用户 2026-11-21）：新一局清空延迟生效的店小二座位与手动面板模式
@@ -38475,14 +38480,15 @@ void BOTC_AttachGrant (int q, int role, bool useNow) {
     if (cann && (role == 110 || role == 13)) {
         BOTC_InfoSend(q, "你得知：你获得了「" + g_roleName[role] + "」能力。", "食人族");
     }
-    // 【赏金猎人 × 失忆者 · 相克】失忆者获得了赏金猎人的能力，
-    //   可能会有一名镇民玩家转变为邪恶。含失忆者借到哲学家能力后再选赏金猎人的情况
-    //   （那条路径最终也走 BOTC_AttachGrant，且真身仍为 73）。
+    // 【赏金猎人 × 失忆者 · 相克】失忆者获得了赏金猎人的能力时，不再自动随机挑人：
+    //   改为弹窗让说书人亲手选一名镇民转为邪恶（可点取消，取消则不挂 token）。
+    //   含失忆者借到哲学家能力后再选赏金猎人的情况（那条路径最终也走 BOTC_AttachGrant，且真身仍为 73）。
     if (role == 90 && BOTC_SeatTrueRole(q) == 73) {
-        BOTC_BountySetupEvilBorrow(q);
+        BOTC_BountyEvilAsk(q);
     }
-    // 【戏子（改）（169）】哲学家 / 食人族 / 失忆者等获得戏子能力后，
+    // 【戏子（改）（169）】哲学家 / 食人族等获得戏子能力后，
     //   立刻同步善良醉酒，并按官网补发一次互认信息（同一夜只发一次）。
+    //   失忆者已在 BOTC_AmneCanPickRole 里排除 169，不会走到这里。
     if (role == 169) {
         BOTC_ActorSync();
         BOTC_ActorRecognize();
@@ -55511,7 +55517,8 @@ bool BOTC_WudHasOutsideTownsfolk () {
 //   排除：认知偏差 / 无能力 / 自指（酒鬼 14 / 疯子 38 / 悟道者 118 / 提线木偶 93 / 失忆者 73）；
 //   身份与胜负条件类（陌客 15 / 圣徒 16 / 主谋 42 / 政客 97 / 异端分子 101）；
 //   规则依赖全场（无神论者 83 / 巡山人 77）；开局设置类（男爵 20 / 教父 39 / 店小二 115 / 召唤师 150）；
-//   依赖专属信息结构（间谍 18 / 寡妇 75）；以及其他不适合借用的角色。
+//   依赖专属信息结构（间谍 18 / 寡妇 75）；以及戏子（改）169（全场醉酒 / 互认 / 对调胜负，借用会破坏本局）；
+//   其他不适合借用的角色。
 bool BOTC_AmneCanPickRole (int r) {
     // 【自定义角色放行】（用户 2026-12-13）：失忆者首夜选能力面板里，旧守卫 r>174 把
     //   301..500 自定义角色全拒掉。现在按 BOTC_RoleIdValid 放行 0..1000（自定义角色不在黑名单里）。
@@ -55543,6 +55550,11 @@ bool BOTC_AmneCanPickRole (int r) {
         return false;
     }
     if (r == 152 || r == 157 || r == 160) {
+        return false;
+    }
+    if (r == 169) {
+        // 【戏子（改）】（用户 2026-12-23）：全场善良醉酒 + 互认 + 对调胜负，属于整局规则型能力，
+        //   失忆者借用后会同时改写所有玩家的状态，因此不列入可选能力。
         return false;
     }
     return true;
@@ -64821,11 +64833,12 @@ void BOTC_PhiloPick (int p, int role) {
         }
         BOTC_AmnePickOpen(p);
     }
-    // 【赏金猎人 × 哲学家 · 相克】（用户 2026-11-29）：哲学家获得了赏金猎人的能力，
+    // 【赏金猎人 × 哲学家 · 相克】（用户 2026-11-29 / 2026-12-24）：哲学家获得了赏金猎人的能力时，
     //   可能会有一名镇民玩家转变为邪恶。前面的中毒/醉酒浪费、真身酒鬼/提线木偶、
     //   借来哲学家能力的分支都已提前 return，走到这里即为真正获得能力的情况。
+    //   【改说书人弹窗】（用户 2026-12-24）：与失忆者共用 BOTC_BountyEvilAsk，不再自动随机挑人。
     if (role == 90 && p >= 2 && p <= 13) {
-        BOTC_BountySetupEvilBorrow(p);
+        BOTC_BountyEvilAsk(p);
     }
 }
 // 【哲学家让人醉：谁该带「醉酒（哲学家）」】（用户 2026-09-21）
@@ -66418,6 +66431,28 @@ void BOTC_ManInfoOk () {
             BOTC_CourtierApply(seat, g_evilA, g_courtRole);
             BOTC_GrimRender(g_teller);
             BOTC_SkillBtnRender();
+            return;
+        }
+        // 【失忆者 / 哲学家 × 赏金猎人】（30）：说书人点选 / 填写一名镇民转为邪恶。
+        //   非法输入只提示并保留弹窗；确认后由 BOTC_BountyEvilApply 统一挂 token。
+        if (kind == 30) {
+            if (seat < 2 || seat > 13 || g_bountyAskSeat != seat) {
+                DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+                g_bountyAskSeat = 0;
+                g_miSeat = 0;
+                g_miRole = -1;
+                g_miKind = 0;
+                return;
+            }
+            if (!BOTC_BountyEvilSeatAllowed(seat, g_evilA)) {
+                BOTC_NoticeSub(g_teller, "请填写一名在场且仍未转为邪恶的镇民（不能是失忆者本人），请重新填写。");
+                return;
+            }
+            DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+            g_miSeat = 0;
+            g_miRole = -1;
+            g_miKind = 0;
+            BOTC_BountyEvilApply(seat, g_evilA);
             return;
         }
         // 【疯子 · 假疯子】（用户 2026-11-10）：告诉疯子「某人是疯子」，用来维持他以为自己是恶魔的认知。
@@ -71433,10 +71468,11 @@ void BOTC_ManInfoOpenSeats (int seat, string title, int kind) {
     libNtve_gf_SetDialogItemEditorValue(g_miEdit2, "", PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemEditorValue(g_miEdit3, "", PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemEditorValue(g_miEdit4, "", PlayerGroupSingle(g_teller));
-    if (kind == 14 || kind == 15 || kind == 17 || kind == 21 || kind == 23 || kind == 24 || kind == 26 || kind == 27 || kind == 28 || kind == 29) {
+    if (kind == 14 || kind == 15 || kind == 17 || kind == 21 || kind == 23 || kind == 24 || kind == 26 || kind == 27 || kind == 28 || kind == 29 || kind == 30) {
         // 事务官（14）/ 疯子提线木偶追问（15）/ 寡妇在场告知（17）/ 国王假信息（21）/
         // 疯子假疯子（23）/ 疯子假疯子刀人（24）/ 瘟疫医生相克选座位（26）/
-        // 店小二改选熟客（27）/ 哲学家（28）与侍臣（29）多名同角色玩家选醉酒目标：只填一个座位号。
+        // 店小二改选熟客（27）/ 哲学家（28）与侍臣（29）多名同角色玩家选醉酒目标 /
+        // 失忆者 / 哲学家 × 赏金猎人（30）指定转邪恶的镇民：只填一个座位号。
         DialogControlSetSize(g_miEdit, PlayerGroupSingle(g_teller), 220, 41);
         DialogControlSetPosition(g_miEdit, PlayerGroupSingle(g_teller), c_anchorTopLeft, 232, 83);
         DialogControlSetVisible(g_miEdit, PlayerGroupSingle(g_teller), true);
@@ -71509,7 +71545,7 @@ void BOTC_ManInfoOpenSeats (int seat, string title, int kind) {
     //   疯子提线木偶（15）/ 书生 × 疯子（16）/ 寡妇在场告知（17）/ 疯子 × 国王（18）/
     //   假军团手动善良名单（19）同样允许跳过。
     libNtve_gf_SetDialogItemText(g_miCancel, StringToText("取消"), PlayerGroupSingle(g_teller));
-    if (kind == 0 || kind == 15 || kind == 16 || kind == 17 || kind == 18 || kind == 19 || kind == 21 || kind == 22 || kind == 23 || kind == 24 || kind == 25 || kind == 26 || kind == 28) {
+    if (kind == 0 || kind == 15 || kind == 16 || kind == 17 || kind == 18 || kind == 19 || kind == 21 || kind == 22 || kind == 23 || kind == 24 || kind == 25 || kind == 26 || kind == 28 || kind == 30) {
         libNtve_gf_SetDialogItemText(g_miCancel, StringToText("取消"), PlayerGroupSingle(g_teller));
         DialogControlSetVisible(g_miCancel, PlayerGroupSingle(g_teller), true);
     }
@@ -71603,7 +71639,7 @@ bool BOTC_TellerSeatFormClick (int q) {
         if (g_miKind == 2 || g_miKind == 12 || g_miKind == 13) {
             count = 2;
         }
-        if (g_miKind == 14 || g_miKind == 17 || g_miKind == 27 || g_miKind == 28 || g_miKind == 29) {
+        if (g_miKind == 14 || g_miKind == 17 || g_miKind == 27 || g_miKind == 28 || g_miKind == 29 || g_miKind == 30) {
             count = 1;
         }
     }
@@ -120453,27 +120489,58 @@ void BOTC_BountySetupEvil () {
     BOTC_PmStore(g_teller, "【赏金猎人】配板阶段：" + BOTC_NameStr(pick) + " 已转为邪恶阵营；首夜会自动私聊提醒他。");
 }
 
-// 【赏金猎人 × 哲学家 / 失忆者 · 相克】（用户 2026-11-29）：
-//   哲学家或失忆者获得了赏金猎人的能力时，可能会有一名镇民玩家转变为邪恶。
-//   随机挑人规则与配板阶段一致，统一使用 60% / 30% / 10% 分类概率。
-//   已经有镇民被转为邪恶（例如真赏金猎人在场、配板阶段已经触发过）时跳过，不重复转。
-void BOTC_BountySetupEvilBorrow (int seat) {
-    int pick;
+// 【失忆者 / 哲学家 × 赏金猎人 · 相克】（用户 2026-12-23 / 2026-12-24）：借到赏金猎人的能力后，
+//   不再自动随机挑人，改为弹窗让说书人亲手指定一名镇民转为邪恶；点【取消】则不转阵营、
+//   不挂任何 token。已有镇民被转为邪恶（真赏金猎人 / 配板阶段）时保持原来的跳过口径。
+void BOTC_BountyEvilAsk (int seat) {
     if (seat < 2 || seat > 13) {
         return;
     }
     if (BOTC_BountyEvilSeat() >= 2) {
+        BOTC_PmStore(g_teller, "【赏金猎人】场上已有镇民被转为邪恶，本次获得赏金猎人能力不再重复转阵营。");
         return;
     }
-    pick = BOTC_BountyPickEvilSeat(seat);
-    if (pick < 2) {
-        BOTC_PmStore(g_teller, "【赏金猎人】相克：场上没有可转为邪恶的镇民，本次获得赏金猎人能力不产生转阵营。");
+    g_bountyAskSeat = seat;
+    BOTC_ManInfoOpenSeats(seat, "【赏金猎人】" + BOTC_NameStr(seat) + " 获得了赏金猎人的能力：\n请点选魔典或填写一名要转为邪恶的镇民（1~12，不能是他本人）；点【取消】= 不转阵营、不挂 token。", 30);
+}
+
+// 【失忆者 / 哲学家 × 赏金猎人】弹窗候选：在场、镇民（善良阵营）、不是借能力者本人、不是革命者同伴。
+bool BOTC_BountyEvilSeatAllowed (int seat, int pick) {
+    if (pick < 2 || pick > 13 || !g_seatOn[pick]) {
+        return false;
+    }
+    if (pick == seat) {
+        return false;
+    }
+    if (BOTC_SeatTeam(pick) != 0) {
+        return false;
+    }
+    if (BOTC_RevIsPair(pick)) {
+        return false;
+    }
+    return true;
+}
+
+// 【失忆者 / 哲学家 × 赏金猎人】说书人确认目标：挂「邪恶」token、清「善良」token，
+//   与随机配板时的转阵营结算保持一致（首夜会自动私聊提醒他）。
+void BOTC_BountyEvilApply (int seat, int pick) {
+    if (!BOTC_BountyEvilSeatAllowed(seat, pick)) {
         return;
     }
+    g_bountyAskSeat = 0;
     g_tokOn[(((g_teller * 14) + pick) * 256) + 15] = true;
     g_tokOn[(((g_teller * 14) + pick) * 256) + 14] = false;
     BOTC_PairClearSeat(pick);
+    BOTC_GrimRender(g_teller);
     BOTC_PmStore(g_teller, "【赏金猎人】相克：" + BOTC_NameStr(seat) + " 获得了赏金猎人能力，" + BOTC_NameStr(pick) + " 已转为邪恶阵营；首夜会自动私聊提醒他。");
+}
+
+// 【失忆者 / 哲学家 × 赏金猎人】说书人点取消 / X / 收回唤醒：不挂 token，也不做任何转阵营结算。
+void BOTC_BountyEvilCancel (int seat) {
+    g_bountyAskSeat = 0;
+    if (seat >= 2 && seat <= 13) {
+        BOTC_PmStore(g_teller, "【赏金猎人】相克：" + BOTC_NameStr(seat) + " 获得了赏金猎人能力，说书人取消了转阵营，本次不挂任何 token。");
+    }
 }
 
 // 确认发放：其他玩家自己的魔典里，只会自动填上"自己座位"的身份（token 不发）
@@ -121613,6 +121680,19 @@ void BOTC_MiCancelApply () {
         BOTC_PmStore(g_teller, "【哲学家】未手动指定醉酒目标，按座位号最小的同角色玩家处理。");
         BOTC_PhiloDrunkSync();
         BOTC_GrimRender(g_teller);
+        return;
+    }
+    // 【失忆者 / 哲学家 × 赏金猎人】（30）：点取消 / X / 收回唤醒 = 不转阵营，不挂任何 token。
+    if (g_miRole == 41 && g_miKind == 30) {
+        seat = g_miSeat;
+        g_evilA = 0;
+        g_evilB = 0;
+        g_evilC = 0;
+        g_evilD = 0;
+        g_miSeat = 0;
+        g_miRole = -1;
+        g_miKind = 0;
+        BOTC_BountyEvilCancel(seat);
         return;
     }
     // 【侍臣 · 多名同角色玩家】（29）：取消时与哲学家一致，回退到座位号最小的候选。

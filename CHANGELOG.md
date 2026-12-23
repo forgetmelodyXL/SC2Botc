@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-24
+
+### 行为变更
+- 【哲学家（56）× 赏金猎人（90）· 转邪恶改说书人弹窗】哲学家借到赏金猎人能力时不再自动随机挑人，与失忆者（73）共用 `BOTC_BountyEvilAsk()` 弹窗（`BOTC_ManInfoOpenSeats()` 的 kind 30）：说书人点选 / 填写一名在场镇民（候选排除哲学家本人、非镇民与革命者同伴），确认后 `BOTC_BountyEvilApply()` 挂「邪恶」15、清「善良」14；点【取消】/ X / 收回唤醒走 `BOTC_BountyEvilCancel()`，不挂任何 token。原 `BOTC_BountySetupEvilBorrow()` 自动挑人函数已删除，配板阶段 `BOTC_BountySetupEvil()` 保持不变。`tools/tests/test_amnesiac_actor_bounty.py` 增加 3 条哲学家断言（弹窗接线、确认挂 token、取消不挂），该文件共 24 条；同步 `docs/agents/regression.md`。本轮未 build、未实机。
+
 ## 2026-12-23
 
 ### 新功能
@@ -18,6 +23,8 @@
 - 【选剧本页 · 开始说书后锁定换说书人与翻页】（2026-12-23）：点过【开始说书】后，【换说书人】按钮立即收起，`BOTC_SwapApply`（按钮 / 玩家申请）、`BOTC_SwapAnswer`（说书人应答）、说书人主动选人列表与正式开局后的 `BOTC_TellerHandover` 全部走 `BOTC_BoardStartLocked()` 硬拒绝，不再只靠隐藏按钮；`BOTC_BoardStart()` 同时调用 `BOTC_SwapRejectAll()` 清空队列 / 正在应答的队首 / 弹窗并公聊提示，取消说书或开局失败后恢复按钮与分页。锁定期点击【上一页】/【下一页】由 `BOTC_BoardStartNavBlocked()` 提示「已经开始说书，不能再翻页；如需更换剧本请先点【取消说书】。」，不再毫无反应。说书人退出自动交接仍只在 `!g_started` 时发生。新增 `tools/tests/test_board_start_lock.py`（22 条），同步 `docs/agents/game-flow.md`、`ui-and-sessions.md` 与 `regression.md`。本轮未 build、未实机。
 - 【提线木偶 · 召唤师局 / 小怪宝局暂不落位】配板抽到提线木偶、并且本局是召唤师局（召唤师真身 / 能力 150 在场）或小怪宝局（`g_lmOn`）时，`BOTC_MarionetteSync()` 先走新增的 `BOTC_MarionetteHoldNow()`：把「是提线木偶」118 从抽到的那一格收回来（不落位），只留 `BOTC_MarionetteRoleSync()` 选好的那张「以为自己是」的善良卡，并给说书人一条 `BOTC_NoticeKeep` 系统提醒，说明木偶暂不落位、恶魔首次出现时会落到邻座。恶魔首次出现（召唤师成功召唤 / 带宝者确定）时由 `BOTC_MarionetteSeatAlign()` 沿用原有「先 +1 再 -1」的 `BOTC_MarionetteTakerOk()` / `BOTC_MarionetteMove()` 规则落到邻座善良玩家身上（抽到木偶那一格本来就在恶魔旁边就直接落在原位），两侧都没有可接手座位时只私聊说书人手动处理；待落位状态记在新增的 `g_marionettePending` / `g_marionettePendingSeat` / `g_marionettePendingRole`，换局由 `BOTC_ResetGameVars()` 清零，说书人改了那一格的牌会自动放弃待落位。开局配板检测那圈统计把待落位座位按一名爪牙计入 `mn` / `evilN`（否则小怪宝局爪牙数 ⑫ 会少一名），`BOTC_MarionetteFakeIs()` 也把这一格当木偶读假身份；首夜第 19 位 `BOTC_SendMarionetteToDemons()` 在待落位时改说「暂不落位」，不再谎报「本局没有提线木偶」；`BOTC_LmMarionetteOnce()` 的首夜限制只作用于已落位的常规路径，带宝者晚到第二夜以后也会补一次落位。其他局（有真恶魔的普通局）配板行为完全不变。新增 `tools/tests/test_marionette_defer.py`（24 条：延后开关、收回 118 与提醒、恶魔未出现时继续等、邻座落位 / 原位 / 反向邻座 / 无接手座位、说书人改牌放弃、Sync 调用顺序、换局清零、开局配比口径、首夜告知文案），同步 `docs/agents/regression.md`、`roles/role_093_marionette.json` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
 - 【板号 18 · 解除废弃语义】18 不再是「历史遗留 / 废弃号」：`BOTC_BoardValid()` 改为 `1..150` 全部合法；`BOTC_BoardRemapLegacy()` 只保留 `200 → 101`，**旧 18（2026-12-12～16 的西西里街）不再映射到 101**；`BOTC_BoardLegacyAddAll()` 的跳过表只保留自定义剧本 7。影响：旧存档 / 旧参数里写 18 的场合现在按「毕业考试」读取，不再回落到西西里街；这是用户 2026-12-23 明确接受的行为变更。
+- 【失忆者（73）· 戏子（改）169 不进可选能力】`BOTC_AmneCanPickRole()` 黑名单新增 169：戏子（改）是全场善良醉酒 + 互认 + 对调胜负的整局规则型能力，失忆者借用会同时改写所有玩家状态，因此首夜选择网格与【失忆角色表】都不再列出；其余角色（含 301..500 自定义）可选性不变。
+- 【失忆者（73）× 赏金猎人（90）· 转邪恶改说书人弹窗】失忆者获得赏金猎人能力时不再自动随机挑人：`BOTC_AttachGrant()` 改调 `BOTC_BountyEvilAsk()`，弹窗（`BOTC_ManInfoOpenSeats()` 的 kind 30）让说书人点选 / 填写一名在场镇民转为邪恶，确认后 `BOTC_BountyEvilApply()` 挂「邪恶」15、清「善良」14；点【取消】/ X / 收回唤醒走 `BOTC_BountyEvilCancel()`，不挂任何 token。候选校验 `BOTC_BountyEvilSeatAllowed()` 只接受在场镇民、排除失忆者本人与革命者同伴；哲学家借到赏金猎人仍保持原来的自动挑人。新增 `tools/tests/test_amnesiac_actor_bounty.py`（21 条），同步 `docs/agents/regression.md`。本轮未 build、未实机。
 
 ### 界面与操作
 - 【说书人工具 · 删除测试模式按钮，改为按人数自动常驻】按用户要求移除【说书人工具】里的【测试模式】开关与 `g_testSolo` 手动状态：测试模式改为按**当前在场人数（含说书人）**自动判定——不足 6 人常驻开启、6 人及以上自动关闭，原有作用（假座位情报镜像进说书人私聊【测试·座位N】、代理座位操作技能面板）不变。删除 `g_specTestBtn` 控件、按钮创建与点击分支、`BOTC_TestModeToggle()`、`BOTC_TestSoloAvailable()`；`BOTC_TestSoloOn()` 改为只读 `BOTC_HumanN() < 6`，不缓存开关状态；新增 `BOTC_TestModeSync()` 在 0.5 秒 tick（紧跟 `BOTC_LeftCheck()`）、正式开局 `BOTC_GameStartGo()` 和重开一局 `BOTC_ResetGameVars()` 各重算一次，人数补到 6 人时收起代理面板并清空 `g_proxySeat` / `g_proxyPick`，镜像计数 `g_testSendN` / `g_testSinkN` 改由换局重置。说书人工具第三行保留【代理座位】（x=885、y=266），显隐跟自动判定走，正常多人局仍无入口。同步修改 `tools/tests/test_info_channel.py` 与 `tools/tests/test_tools.py` 的旧入口断言；更新 `docs/agents/ui-and-sessions.md`、`game-flow.md`、`regression.md`、`function-navigation.md`、`storyteller-notice-plan.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
