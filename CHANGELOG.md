@@ -6,6 +6,7 @@
 
 ### 行为变更
 - 【哲学家（56）× 赏金猎人（90）· 转邪恶改说书人弹窗】哲学家借到赏金猎人能力时不再自动随机挑人，与失忆者（73）共用 `BOTC_BountyEvilAsk()` 弹窗（`BOTC_ManInfoOpenSeats()` 的 kind 30）：说书人点选 / 填写一名在场镇民（候选排除哲学家本人、非镇民与革命者同伴），确认后 `BOTC_BountyEvilApply()` 挂「邪恶」15、清「善良」14；点【取消】/ X / 收回唤醒走 `BOTC_BountyEvilCancel()`，不挂任何 token。原 `BOTC_BountySetupEvilBorrow()` 自动挑人函数已删除，配板阶段 `BOTC_BountySetupEvil()` 保持不变。`tools/tests/test_amnesiac_actor_bounty.py` 增加 3 条哲学家断言（弹窗接线、确认挂 token、取消不挂），该文件共 24 条；同步 `docs/agents/regression.md`。本轮未 build、未实机。
+- 【灵言师（85）· 关键词按格隔离 + 说书人确认】关键词与记录改为按实际发词的那一格隔离（`g_mezeWord / g_mezeSay / g_mezeSayNight / g_mezeDone / g_mezeUsed[14]`），唤醒闸门、记录、结算与 token 104 全部跟着这一格走，不再用 `BOTC_AbilitySeat(85)` 反查，多名持有者（理发师换身份 / 赋予能力 / 哲学家借用）互不串、互不覆盖。发词弹窗新增校验：去首尾空白后至少 2 个字符、不得纯空白 / 纯数字；匹配前对关键词与消息都去颜色标签和半角 / 全角空白，「苹 果」这类拆词照常命中，公聊用去色后的文本。同一格已有人说出（`g_mezeSay >= 2`）或关键词已经由说书人确认过（`g_mezeUsed`）时重发不生效并提示说书人，同一夜换词也会提示，不再静默清掉旧记录。检测窗口固定为「这一格拿到关键词、并且这一格夜序的唤醒收回之后」，此后白天和夜晚都持续检测（公聊 + 含说书人的私聊）；不含说书人的私聊房间一律不检测；未开局 / 已封盘（`g_started` / `g_gameOver`）不再检测、不发提示；私聊路径与公聊同一套禁言口径（`g_muteP`，私聊内容仍照发）。到灵言师夜序不再自动转邪恶：`BOTC_MezeNightStep()` 弹「是 / 否」确认框（`BOTC_BuildMezeAsk`），是 = 照常转邪恶并落原有 token 15 / 103 / 104，否 = 无事发生；无论选什么都消耗这一格的关键词、之后不再检测，确认框没答完不得推进夜序。结算前灵言师死亡不再让记录失效（说出即成立），能力被移除 / 换身份仍然作废。新增 `tools/tests/test_meze_keyword.py`（26 条：去空白 / 校验 / 匹配、按格隔离、确认框、禁言与房间口径、死亡口径、换局清理、回归条目），同步 `docs/agents/regression.md`、`roles/role_085_mezepheles.json` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
 
 ## 2026-12-23
 

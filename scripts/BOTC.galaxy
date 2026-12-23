@@ -2564,14 +2564,23 @@ int         g_klutzBy;         // 是哪个座位的呆瓜在等结算（0 = 没
 bool        g_barberWait;      // 今晚有一次「理发师交换」要处理
 int         g_barberSeat;      // 死了的理发师坐在哪（0 = 没有）
 int         g_barberFrom;      // 正在替理发师做交换的那只恶魔坐在哪（0 = 没有；用户 2026-09-21）
-// 【灵言师（85）关键词监听】（用户 2026-11-11 / 2026-11-11 改版）：首夜发词并收回夜间唤醒后
-//   开始监听公聊，记下第一个说出该词的善良玩家；该玩家不在当下转阵营，而是在下一个夜晚
-//   灵言师的夜序位次才被告知并转为邪恶。灵言师那时中毒 / 醉酒则保持记录、顺延到其清醒的夜晚。
-string      g_mezeWord;        // 已经发给灵言师的关键词（空 = 没有）
-int         g_mezeSeat;        // 发词时灵言师所在逻辑格（换座位后以 BOTC_AbilitySeat 为准）
-int         g_mezeSay;         // 已经说出关键词的善良玩家（0 = 还没人说出）
-int         g_mezeSayNight;    // 说出关键词时的夜号：只在之后的夜晚结算
-bool        g_mezeDone;        // 本局已经结算完成（转阵营成功 / 已有其他邪恶来源）
+// 【灵言师（85）关键词监听】（用户 2026-11-11 改版；2026-12-24 按格隔离 + 说书人确认）：
+//   首夜发词、并且这一格的夜间唤醒收回之后开始检测（公聊 + 含说书人的私聊，白天夜晚都算）；
+//   记下第一个说出该词的善良玩家（死亡也算）。到下一个灵言师夜序不再自动转阵营，
+//   改为弹窗让说书人选「是 / 否」：选是照常转邪恶并落原有 token，选否无事发生；
+//   无论选什么都消耗这一格的关键词，之后不再检测。
+//   关键词与记录都挂在实际发词的那一格（g_mezeWord[q] 等），多名持有者互不串。
+string[14]  g_mezeWord;        // 这一格拿到的关键词（空 = 没有）
+int[14]     g_mezeSay;         // 这一格关键词的第一个说出者（0 = 还没人说出）
+int[14]     g_mezeSayNight;    // 说出关键词时的夜号：只在之后的夜晚结算
+bool[14]    g_mezeDone;        // 这一格的关键词已消耗 / 作废（不再检测、不再询问）
+bool[14]    g_mezeUsed;        // 这一格的关键词已经过说书人「是 / 否」结算：之后不再发新词
+int         g_mezeAskSeat;     // 正在等说书人确认的格子（0 = 没有）
+int         g_mezeAskSayer;    // 这次确认对应的说出者
+int         g_mezeAskDlg;      // 说书人确认框
+int         g_mezeAskTitle;
+int         g_mezeAskYes;
+int         g_mezeAskNo;
 // 【牙噶巴卜（133）· 秘密短语监听】（用户 2026-11-11）：首夜拿到短语后，每个白天监听他本人在
 //   公聊里说出短语的次数（单独说或夹在句子里都算，同一条消息里说几次就记几次）；次数只在夜晚
 //   他的夜序位次告知说书人，杀谁仍由说书人手动决定。说出时的中毒 / 醉酒不影响计数，
@@ -4054,6 +4063,8 @@ bool   BOTC_CultChoiceStep (int beforeOrd);  // 到夜序时弹窗：选择相�
 void   BOTC_CultChoiceAsk (int q);           // 打开弹窗
 void   BOTC_CultChoiceAnswer (int ans);      // 1 = 左邻，2 = 右邻，0 = 不改变
 void   BOTC_CultChoiceSettle ();             // 天亮仍未作答 → 不改变，关框
+void   BOTC_BuildMezeAsk ();                 // 【灵言师（85）】关键词结算确认框（用户 2026-12-24）
+void   BOTC_MezeAnswer (int yes);            // 1 = 转邪恶，0 = 不转（两者都消耗这一格的关键词）
 int    BOTC_LegionMarkFor (int who, int hide1, int hide2);   // 把军团位置标进某人自己那份魔典（hide1/hide2 = 屏蔽掉的座位）
 void   BOTC_LegionLunaticApply (int hide1, int hide2);       // 假军团（疯子）：按说书人填的两个座位屏蔽
 void   BOTC_MiCancelApply (bool userCancel);  // 说书人答题框取消 / 自动清理时补的动作（true = 真人主动点【取消】）
@@ -10887,8 +10898,10 @@ void BOTC_SendPm (int p) {
     }
     line = tag + BOTC_SayToken(p) + "：" + msg;
     pg = PlayerGroupEmpty();
-    // 【灵言师（85）· 含说书人的私聊】（用户 2026-11-17）：在说书人所在的私聊里说出关键词也算。
-    if (g_member[(s * 14) + g_teller]) {
+    // 【灵言师（85）· 含说书人的私聊】（用户 2026-11-17；2026-12-24 禁言同口径）：
+    //   只在含说书人的房间里检测；不含说书人的私聊房间一律不检测。私聊内容照发（禁言只针对公聊发言），
+    //   但被禁言玩家的关键词不计入，与公聊「禁言期间不检测」保持一致。
+    if (g_member[(s * 14) + g_teller] && (p == g_teller || g_muteP[p] <= 0)) {
         BOTC_MezeListen(p, msg);
     }
     g_chatWhoNow = BOTC_PosOf(p);      // 这一行是谁说的（私聊窗 / 私聊记录里名字按他的颜色显示）
@@ -10944,8 +10957,10 @@ void BOTC_SayPmText (int p, string msg) {
     tag = "[私聊] ";
     line = tag + BOTC_SayToken(p) + "：" + msg;
     pg = PlayerGroupEmpty();
-    // 【灵言师（85）· 含说书人的私聊】（用户 2026-11-17）：在说书人所在的私聊里说出关键词也算。
-    if (g_member[(s * 14) + g_teller]) {
+    // 【灵言师（85）· 含说书人的私聊】（用户 2026-11-17；2026-12-24 禁言同口径）：
+    //   只在含说书人的房间里检测；不含说书人的私聊房间一律不检测。私聊内容照发（禁言只针对公聊发言），
+    //   但被禁言玩家的关键词不计入，与公聊「禁言期间不检测」保持一致。
+    if (g_member[(s * 14) + g_teller] && (p == g_teller || g_muteP[p] <= 0)) {
         BOTC_MezeListen(p, msg);
     }
     g_chatWhoNow = BOTC_PosOf(p);
@@ -14821,6 +14836,19 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             }
             return true;
         }
+        // 【灵言师（85）· 关键词确认】（用户 2026-12-24）：是 = 转邪恶 / 否 = 不转；两者都消耗关键词。
+        if (c == g_mezeAskYes) {
+            if (p == g_teller) {
+                BOTC_MezeAnswer(1);
+            }
+            return true;
+        }
+        if (c == g_mezeAskNo) {
+            if (p == g_teller) {
+                BOTC_MezeAnswer(0);
+            }
+            return true;
+        }
         // 【教父×陌客】（用户 2026-11-05）：是 = 算作外来者 / 否、X = 不算
         if (c == g_gfRecYes) {
             if (p == g_teller) {
@@ -16900,17 +16928,132 @@ void BOTC_TestBoardAt (int p, string arg) {
 }
 
 //--------------------------------------------------------------------------------------------------
-// 【灵言师（85）· 关键词监听】（用户 2026-11-11 改版；2026-11-17 允许死亡玩家 / 含说书人的私聊）
-//   首夜说书人把关键词发给灵言师、并且收回夜间唤醒之后，开始监听公聊和说书人所在的私聊：
-//   记下第一个说出该词的善良玩家（死亡也算）。不立刻转阵营，等下一个夜晚走到灵言师的夜序位次
-//   再结算（见 BOTC_MezeResolve）。
-//   【2026-11-21】关键词只跟随拿到它的那一格：灵言师死亡 / 中途退出 / 被理发师（或其它换身份）换走后，
-//   立刻停止监听并作废待结算，不再把说过关键词的玩家转为邪恶。
+// 【灵言师（85）· 关键词监听】（用户 2026-11-11 改版；2026-12-24 按格隔离 + 说书人确认）
+//   · 检测窗口：这一格拿到关键词、并且这一格的夜间唤醒收回（g_awake 脱落）之后开始；
+//     此后白天和夜晚都持续检测（公聊 + 含说书人的私聊），不再只限白天。
+//   · 匹配：关键词与消息两边都先去掉颜色标签 / 首尾与中间空白，再按子串包含判断。
+//   · 记下第一个说出该词的善良玩家（死亡也算）；到下一个灵言师夜序弹窗让说书人选「是 / 否」。
+//   · 关键词与记录只跟随实际发词的那一格，多人持有互不干扰。
+//   · 死亡不再作废记录（说出即成立）；被换身份 / 失去 85 能力仍然作废。
 //--------------------------------------------------------------------------------------------------
-bool BOTC_MezeOwnerGone () {
-    int q;
+
+// 一位空白的字节长度（半角空格 1 字节 / 全角空格 3 字节）；0 = 不是空白
+int BOTC_MezeSpaceLen (string s, int i) {
+    int n;
+    n = StringLength(s);
+    if (i < 1 || i > n) {
+        return 0;
+    }
+    if (StringSub(s, i, i) == " ") {
+        return 1;
+    }
+    if (i + 2 <= n && StringSub(s, i, i + 2) == "　") {
+        return 3;
+    }
+    return 0;
+}
+
+// 去掉首尾空白（说书人填词校验与消息匹配共用）
+string BOTC_MezeTrim (string s) {
+    int n;
+    int sp;
+    n = StringLength(s);
+    sp = BOTC_MezeSpaceLen(s, 1);
+    while (n > 0 && sp > 0) {
+        s = StringSub(s, sp + 1, n);
+        n = StringLength(s);
+        sp = BOTC_MezeSpaceLen(s, 1);
+    }
+    while (n > 0) {
+        if (StringSub(s, n, n) == " ") {
+            n = n - 1;
+            continue;
+        }
+        if (n >= 3 && StringSub(s, n - 2, n) == "　") {
+            n = n - 3;
+            continue;
+        }
+        break;
+    }
+    if (n <= 0) {
+        return "";
+    }
+    return StringSub(s, 1, n);
+}
+
+// 去掉文本里所有空白（半角 / 全角），避免「苹 果」这类拆词漏判
+string BOTC_MezeNoSpace (string s) {
+    string out;
+    int n;
+    int i;
+    int sp;
+    out = "";
+    n = StringLength(s);
+    i = 1;
+    while (i <= n) {
+        sp = BOTC_MezeSpaceLen(s, i);
+        if (sp > 0) {
+            i = i + sp;
+            continue;
+        }
+        out = out + StringSub(s, i, i);
+        i = i + 1;
+    }
+    return out;
+}
+
+// 字符数（按显示单元计：一个汉字 / 一个半角字符都算 1 个）
+int BOTC_MezeCharCount (string s) {
+    int n;
+    int i;
+    int end;
+    int c;
+    n = StringLength(s);
+    i = 1;
+    c = 0;
+    while (i <= n) {
+        end = BOTC_TextUnitEnd(s, i, n);
+        if (end < i) {
+            end = i;
+        }
+        c = c + 1;
+        i = end + 1;
+    }
+    return c;
+}
+
+// 发词校验：去首尾空白后至少 2 个字符，且不得是纯空白 / 纯数字
+bool BOTC_MezeWordOk (string s) {
+    string t;
+    t = BOTC_MezeTrim(s);
+    if (BOTC_MezeCharCount(t) < 2) {
+        return false;
+    }
+    if (BOTC_AllDigits(t, 1, StringLength(t))) {
+        return false;
+    }
+    return true;
+}
+
+// 关键词匹配：两边都去掉颜色标签与空白后按子串包含判断（第三参数 false = 不区分大小写）
+bool BOTC_MezeMatch (string msg, string word) {
+    string m;
+    string w;
+    w = BOTC_MezeNoSpace(BOTC_ChatNoColor(word));
+    if (StringLength(w) <= 0) {
+        return false;
+    }
+    m = BOTC_MezeNoSpace(BOTC_ChatNoColor(msg));
+    if (StringFind(m, w, false) < 0) {
+        return false;
+    }
+    return true;
+}
+
+// 这一格还算不算「关键词持有者」：能力被移除 / 换身份 / 座位离场 = 作废。
+// 【2026-12-24】死亡不再算作废（说出即成立），只由 BOTC_MezeListenGone 额外挡「继续检测」。
+bool BOTC_MezeOwnerGone (int q) {
     int w;
-    q = g_mezeSeat;
     if (q < 2 || q > 13) {
         return true;
     }
@@ -16924,114 +17067,200 @@ bool BOTC_MezeOwnerGone () {
     if (g_leftKeepP[w]) {
         return true;                       // 中途退出：座位还保留着，但人已经离场
     }
-    if (BOTC_SeatDead(q)) {
+    return !BOTC_HasAbility(q, 85);        // 真身被换走（理发师等）后这一格不再拥有灵言师能力
+}
+
+// 监听闸门：持有者死亡后不再记录新说出的词（已有记录照常走说书人确认）
+bool BOTC_MezeListenGone (int q) {
+    if (BOTC_MezeOwnerGone(q)) {
         return true;
     }
-    return !BOTC_HasAbility(q, 85);        // 真身被换走（理发师等）后这一格不再拥有灵言师能力
+    return BOTC_SeatDead(q);
 }
 
 void BOTC_MezeListen (int p, string msg) {
     int q;
-    int mz;
-    if (g_mezeDone) {
-        return;
-    }
-    if (g_mezeSay >= 2) {
-        return;
-    }
-    if (StringLength(g_mezeWord) <= 0) {
-        return;
-    }
-    // 【灵言师离场 / 被换身份】（用户 2026-11-21）：关键词跟的那一格已经没有灵言师，监听永久作废。
-    if (BOTC_MezeOwnerGone()) {
-        g_mezeSay = 0;
-        g_mezeDone = true;
-        return;
+    int said;
+    if (!g_started || g_gameOver) {
+        return;                            // 未开局 / 已封盘：不发无效提示
     }
     if (p < 1 || p > 13 || p == g_teller) {
         return;
     }
-    mz = BOTC_AbilitySeat(85);
-    if (mz < 2 || mz > 13) {
-        mz = g_mezeSeat;
-    }
-    if (mz < 2 || mz > 13) {
-        return;
-    }
-    // 关键词还挂在夜间唤醒里时先不记录；收回唤醒之后才开始监听（公聊 / 含说书人的私聊）。
-    if (g_awake[mz]) {
-        return;
-    }
-    q = BOTC_PosOf(p);
-    if (q < 2 || q > 13) {
+    said = BOTC_PosOf(p);
+    if (said < 2 || said > 13) {
         return;
     }
     // 【死亡玩家也算】（用户 2026-11-17）：不再要求存活，死亡的善良玩家说出关键词同样记录。
-    if (BOTC_SeatAlign(q) != 0) {
+    if (BOTC_SeatAlign(said) != 0) {
         return;
     }
-    if (StringFind(msg, g_mezeWord, false) < 0) {
-        return;
+    for (q = 2; q <= 13; q += 1) {
+        if (StringLength(g_mezeWord[q]) <= 0) {
+            continue;
+        }
+        if (g_mezeDone[q]) {
+            continue;
+        }
+        if (g_mezeSay[q] >= 2) {
+            continue;                      // 这一格已经记下第一个说出者
+        }
+        // 能力被移除 / 换身份 / 离场 / 死亡：这一格不再检测新词（已有记录不清）。
+        if (BOTC_MezeListenGone(q)) {
+            g_mezeDone[q] = true;
+            g_mezeWord[q] = "";
+            continue;
+        }
+        // 关键词还挂在夜间唤醒里时先不记录；这一格收回唤醒之后才开始检测。
+        if (g_awake[q]) {
+            continue;
+        }
+        if (!BOTC_MezeMatch(msg, g_mezeWord[q])) {
+            continue;
+        }
+        g_mezeSay[q] = said;
+        g_mezeSayNight[q] = g_nightNum;
+        BOTC_NoticeKeep(g_teller, "【灵言师】" + BOTC_NameStr(said) + " 说出了关键词「" + g_mezeWord[q] + "」，到灵言师夜序时确认是否转为邪恶。");
     }
-    g_mezeSay = q;
-    g_mezeSayNight = g_nightNum;
-    BOTC_NoticeKeep(g_teller, "【灵言师】" + BOTC_NameStr(q) + " 说出了关键词「" + g_mezeWord + "」，将在下一个夜晚的灵言师夜序转为邪恶。");
 }
 
-// 【灵言师（85）· 夜晚结算】（用户 2026-11-11 改版）：在灵言师的夜序位次执行。
-//   能力生效 → 记下的玩家转邪恶、灵言师失去能力；中毒 / 醉酒 → 不转，记录保留到下一个清醒的夜晚。
-void BOTC_MezeResolve () {
-    int q;
-    int mz;
-    q = g_mezeSay;
-    // 【灵言师离场 / 被换身份】（用户 2026-11-21）：人已经不在拿到关键词的那一格，关键词作废，不再转阵营。
-    if (BOTC_MezeOwnerGone()) {
-        g_mezeSay = 0;
-        g_mezeDone = true;
-        if (q >= 2 && q <= 13) {
-            BOTC_PmStore(g_teller, "【灵言师】灵言师已离场或被换走身份，" + BOTC_NameStr(q) + " 不会因关键词转为邪恶。");
-        }
+// 把「关键词已被说出」的确认框弹给说书人（是 / 否）
+void BOTC_MezeAskOpen (int seat, int sayer) {
+    string t;
+    if (g_mezeAskDlg == 0) {
         return;
     }
-    mz = BOTC_AbilitySeat(85);
-    if (mz < 2 || mz > 13) {
-        mz = g_mezeSeat;
-    }
-    if (q < 2 || q > 13) {
-        g_mezeSay = 0;
-        g_mezeDone = true;
+    if (seat < 2 || seat > 13 || sayer < 2 || sayer > 13) {
         return;
     }
-    if (mz < 2 || mz > 13) {
+    g_mezeAskSeat = seat;
+    g_mezeAskSayer = sayer;
+    t = "【灵言师】" + BOTC_NameStr(sayer) + " 说出了关键词「" + g_mezeWord[seat] + "」：是否把他转为邪恶？";
+    libNtve_gf_SetDialogItemText(g_mezeAskTitle, StringToText(t), PlayerGroupSingle(g_teller));
+    DialogSetVisible(g_mezeAskDlg, PlayerGroupSingle(g_teller), true);
+    BOTC_PmStore(g_teller, "【灵言师】" + BOTC_NameStr(sayer) + " 说出了关键词：请选「是 / 否」；无论选什么，这一格的关键词都会消耗。");
+}
+
+// 【灵言师（85）· 夜晚结算】（用户 2026-11-11 改版；2026-12-24 改为说书人确认后结算）
+//   只在这一格说书人点了「是」时调用；任何分支都先消耗这一格的关键词。
+void BOTC_MezeResolve (int seat, int sayer) {
+    g_mezeSay[seat] = 0;
+    g_mezeDone[seat] = true;
+    g_mezeUsed[seat] = true;
+    g_mezeWord[seat] = "";
+    // 【2026-12-24】只有能力被移除 / 换身份才作废；死亡不再让记录失效（说出即成立）。
+    if (BOTC_MezeOwnerGone(seat)) {
+        BOTC_PmStore(g_teller, "【灵言师】灵言师已离场或被换走身份，" + BOTC_NameStr(sayer) + " 不会因关键词转为邪恶。");
         return;
     }
-    if (!BOTC_AbilityWorks(mz, 85)) {
-        BOTC_PmStore(g_teller, "【灵言师】" + BOTC_NameStr(q) + " 已说出关键词，但灵言师当前不生效，顺延到他清醒的夜晚再转阵营。");
+    if (!BOTC_AbilityWorks(seat, 85)) {
+        BOTC_PmStore(g_teller, "【灵言师】" + BOTC_NameStr(sayer) + " 已说出关键词，但灵言师当前不生效，本次不转阵营。");
         return;
     }
-    if (BOTC_SeatAlign(q) != 0) {
-        g_mezeSay = 0;
-        g_mezeDone = true;
-        BOTC_PmStore(g_teller, "【灵言师】" + BOTC_NameStr(q) + " 已经属于邪恶阵营，本次关键词不再改阵营。");
+    if (BOTC_SeatAlign(sayer) != 0) {
+        BOTC_PmStore(g_teller, "【灵言师】" + BOTC_NameStr(sayer) + " 已经属于邪恶阵营，本次关键词不再改阵营。");
         return;
     }
-    if (BOTC_HolySoulBlocks(q)) {
-        BOTC_PmStore(g_teller, "【灵言师×圣洁之魂】邪恶玩家已达上限，" + BOTC_NameStr(q) + " 保持善良阵营。");
+    if (BOTC_HolySoulBlocks(sayer)) {
+        BOTC_PmStore(g_teller, "【灵言师×圣洁之魂】邪恶玩家已达上限，" + BOTC_NameStr(sayer) + " 保持善良阵营。");
         return;
     }
     // 【戏子（改）（169）】在场时善良玩家无法转变阵营。
-    if (BOTC_ActorBlocksAlign(q)) {
-        BOTC_PmStore(g_teller, "【戏子（改）】" + BOTC_NameStr(q) + " 是善良玩家，本局无法转变为邪恶。");
+    if (BOTC_ActorBlocksAlign(sayer)) {
+        BOTC_PmStore(g_teller, "【戏子（改）】" + BOTC_NameStr(sayer) + " 是善良玩家，本局无法转变为邪恶。");
         return;
     }
-    g_mezeSay = 0;
-    g_mezeDone = true;
-    g_tokOn[(((g_teller * 14) + q) * 256) + 15] = true;      // 「邪恶」token：真身也算邪恶
-    g_tokOn[(((g_teller * 14) + q) * 256) + 103] = true;     // 备忘：说出过灵言师的关键词
-    g_tokOn[(((g_teller * 14) + mz) * 256) + 104] = true;    // 灵言师失去能力
-    BOTC_TellAlignChange(q, 1);
+    g_tokOn[(((g_teller * 14) + sayer) * 256) + 15] = true;     // 「邪恶」token：真身也算邪恶
+    g_tokOn[(((g_teller * 14) + sayer) * 256) + 103] = true;    // 备忘：说出过灵言师的关键词
+    g_tokOn[(((g_teller * 14) + seat) * 256) + 104] = true;     // 灵言师失去能力（发词的那一格）
+    BOTC_TellAlignChange(sayer, 1);
     BOTC_SeatStateSync();
     BOTC_GrimRender(g_teller);
+}
+
+// 说书人点「是 / 否」：无论选什么，这一格的关键词都消耗掉（之后不再检测）
+void BOTC_MezeAnswer (int yes) {
+    int seat;
+    int sayer;
+    seat = g_mezeAskSeat;
+    sayer = g_mezeAskSayer;
+    g_mezeAskSeat = 0;
+    g_mezeAskSayer = 0;
+    if (g_mezeAskDlg != 0) {
+        DialogSetVisible(g_mezeAskDlg, PlayerGroupAll(), false);
+    }
+    if (seat < 2 || seat > 13 || sayer < 2 || sayer > 13) {
+        return;
+    }
+    if (g_gameOver) {
+        // 封盘后确认作废：这一格的关键词直接消耗，不再改阵营、也不再提示。
+        g_mezeSay[seat] = 0;
+        g_mezeDone[seat] = true;
+        g_mezeWord[seat] = "";
+        return;
+    }
+    g_mezeUsed[seat] = true;               // 无论选是 / 否，这一格的关键词都消耗掉
+    if (yes == 0) {
+        g_mezeSay[seat] = 0;
+        g_mezeDone[seat] = true;
+        g_mezeWord[seat] = "";
+        BOTC_PmStore(g_teller, "【灵言师】说书人选择不转换：" + BOTC_NameStr(sayer) + " 保持善良；这一格的关键词已消耗。");
+        BOTC_GrimRender(g_teller);
+        return;
+    }
+    BOTC_MezeResolve(seat, sayer);
+}
+
+// 【灵言师（85）· 夜序步骤】到灵言师夜序时，为每一格有待结算记录的关键词弹确认框。
+//   返回 true = 本拍已经处理（调用方 WakeRender + return）。
+bool BOTC_MezeNightStep (int best, int bestOrd) {
+    int q;
+    int ord;
+    int sayer;
+    if (!g_started || !g_isNight || g_gameOver) {
+        return false;
+    }
+    for (q = 2; q <= 13; q += 1) {
+        if (StringLength(g_mezeWord[q]) <= 0) {
+            continue;
+        }
+        if (g_mezeDone[q]) {
+            continue;
+        }
+        if (g_mezeSay[q] < 2) {
+            continue;
+        }
+        if (g_mezeSayNight[q] >= g_nightNum) {
+            continue;                      // 同一夜说出的下一夜再结算
+        }
+        ord = BOTC_NightOrder(85);
+        if (ord <= 0) {
+            ord = 34;                      // 部分剧本没有灵言师的次夜位次：按另一张表的同一位次结算
+        }
+        if (best > 0 && (ord * 100) > bestOrd) {
+            continue;                      // 还没到他的夜序，先让别人行动
+        }
+        sayer = g_mezeSay[q];
+        g_mezeSayNight[q] = g_nightNum;    // 每晚只问一次：没答完或被收掉都顺延到下一夜
+        // 能力被移除 / 换身份：记录作废（死亡不作废，说出即成立）。
+        if (BOTC_MezeOwnerGone(q)) {
+            g_mezeSay[q] = 0;
+            g_mezeDone[q] = true;
+            g_mezeWord[q] = "";
+            BOTC_PmStore(g_teller, "【灵言师】灵言师已离场或被换走身份，" + BOTC_NameStr(sayer) + " 不会因关键词转为邪恶。");
+            continue;
+        }
+        if (!BOTC_AbilityWorks(q, 85)) {
+            BOTC_PmStore(g_teller, "【灵言师】" + BOTC_NameStr(sayer) + " 已说出关键词，但灵言师当前不生效，顺延到他清醒的夜晚再确认。");
+            continue;
+        }
+        BOTC_MezeAskOpen(q, sayer);
+        if (g_mezeAskSeat < 2) {
+            continue;                      // 确认框没建好：本夜跳过，下一夜重试
+        }
+        return true;
+    }
+    return false;
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -23825,12 +24054,20 @@ void BOTC_ResetGameVars () {
         g_pedantGainState[i] = 0;
         g_pedantAfterWakeNight[i] = 0;
     }
-    // 【灵言师（85）】新一局重新等首夜发词，监听与待结算状态归零
-    g_mezeWord = "";
-    g_mezeSeat = 0;
-    g_mezeSay = 0;
-    g_mezeSayNight = 0;
-    g_mezeDone = false;
+    // 【灵言师（85）】新一局重新等首夜发词：每一格的关键词 / 说者 / 夜号 / 消耗标记全部归零，
+    //   并收掉还没回答的确认框（用户 2026-12-24 按格隔离）。
+    for (i = 0; i <= 13; i += 1) {
+        g_mezeWord[i] = "";
+        g_mezeSay[i] = 0;
+        g_mezeSayNight[i] = 0;
+        g_mezeDone[i] = false;
+        g_mezeUsed[i] = false;
+    }
+    g_mezeAskSeat = 0;
+    g_mezeAskSayer = 0;
+    if (g_mezeAskDlg != 0) {
+        DialogSetVisible(g_mezeAskDlg, PlayerGroupAll(), false);
+    }
     // 【牙噶巴卜（133）】新一局重新等首夜发短语，白天计数归零
     g_yaggaWord = "";
     g_yaggaSay = 0;
@@ -36705,6 +36942,13 @@ void BOTC_PhaseUiForceClose (bool keepPanels) {
     g_barAskA = 0;
     g_barAskB = 0;
     DialogSetVisible(g_barAskDlg, PlayerGroupAll(), false);
+    // 【灵言师（85）· 关键词确认框】（用户 2026-12-24）：收掉待确认；记录里的夜号不回退，
+    //   下一夜到灵言师夜序会重新弹。
+    g_mezeAskSeat = 0;
+    g_mezeAskSayer = 0;
+    if (g_mezeAskDlg != 0) {
+        DialogSetVisible(g_mezeAskDlg, PlayerGroupAll(), false);
+    }
     // 【奥赫（134）/ 心上人（61）】说书人那一格的单目标面板标志：面板被统一收掉后必须一起清，
     //   否则跨阶段后说书人格的下一次技能会被误判成奥赫补杀 / 心上人选人（目标槽被限成 1、确认被吞）。
     g_ojoAskSt = false;
@@ -44569,7 +44813,8 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
         firstOnly = false;
         // 【灵言师（85）· 理发师换身份】（用户 2026-11-21）：85 的「其他夜晚」位次 34 是关键词结算的
         //   占位，不是真正的其他夜行动，不能按 NoOtherOf <= 0 把它排除在外；换来的灵言师当晚也算首夜，
-        //   补一次唤醒并发放新关键词（原灵言师的旧关键词已由 BOTC_MezeOwnerGone 作废）。
+        //   补一次唤醒并发放新关键词（原灵言师那一格的旧关键词由 BOTC_MezeOwnerGone 作废，
+        //   两格的关键词与记录互相隔离，不会互相覆盖）。
         //   已经用掉能力（token 104）的座位换回灵言师时不再发词。
         // 【自定义角色放行】（用户 2026-12-16）：中途变成自定义角色时，同样按它的首夜位次补一次唤醒；
         //   BOTC_NoFirstOf / BOTC_NoOtherOf 已经按 BOTC_RoleIdValid 支持 0..1000。
@@ -57132,11 +57377,19 @@ int BOTC_NonWakeNodeSeat (int r) {
         return BOTC_XaanAutoSeat();
     }
     if (r == 85) {
-        q = BOTC_AbilitySeat(85);
-        if (q >= 2) {
-            return q;
+        // 【按格隔离】（用户 2026-12-24）：优先返回手里还有关键词、还没结算的那一格；
+        //   都结束了再退回第一个还拥有 85 能力的座位（这里只给说书人夜序提示用）。
+        for (q = 2; q <= 13; q += 1) {
+            if (StringLength(g_mezeWord[q]) > 0 && !g_mezeDone[q]) {
+                return q;
+            }
         }
-        return g_mezeSeat;
+        for (q = 2; q <= 13; q += 1) {
+            if (BOTC_HasAbility(q, 85)) {
+                return q;
+            }
+        }
+        return 0;
     }
     return BOTC_AbilitySeat(r);
 }
@@ -57150,7 +57403,7 @@ string BOTC_NonWakeNodeDesc (int r) {
     if (r == 80) { return "换一名农夫面板"; }
     if (r == 147) { return "所有镇民上毒"; }
     if (r == 86) { return "逐个唤醒爪牙选照看者"; }
-    if (r == 85) { return "结算阵营转变"; }
+    if (r == 85) { return "弹窗确认是否转邪恶"; }
     if (r == 106) { return "选相邻存活玩家阵营"; }
     if (r == 73) { return "首夜选能力"; }
     if (r == 152) { return "告知未得知的恶魔"; }
@@ -59511,6 +59764,27 @@ void BOTC_BuildBarberAsk () {
     DialogControlSetVisible(g_barAskYes, PlayerGroupSingle(g_teller), true);
     DialogControlSetVisible(g_barAskNo, PlayerGroupSingle(g_teller), true);
     DialogControlSetVisible(g_barAskX, PlayerGroupSingle(g_teller), true);
+}
+
+//--------------------------------------------------------------------------------------------------
+// 【灵言师（85）· 关键词确认框】（用户 2026-12-24）：
+//   白天 / 夜里说出关键词的善良玩家不再自动转邪恶，到灵言师夜序由说书人选「是 / 否」。
+//   是 = 照常转邪恶并落原有 token（15 / 103 / 104）；否 = 无事发生；两者都消耗这一格的关键词。
+//   尺寸与位置跟理发师判定框一致，固定在魔典中央，避免互相遮挡。
+//--------------------------------------------------------------------------------------------------
+void BOTC_BuildMezeAsk () {
+    DialogCreate(684, 183, c_anchorRight, 185, -70, false);
+    g_mezeAskDlg = DialogLastCreated();
+    DialogSetVisible(g_mezeAskDlg, PlayerGroupAll(), false);
+    g_mezeAskTitle = BOTC_NewLabel(g_mezeAskDlg, 666, 80, 18, 10, StringToText("【灵言师】关键词已被说出：是否把他转为邪恶？"));
+    libNtve_gf_SetDialogItemStyle(g_mezeAskTitle, g_nomBigStyle, PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_mezeAskTitle, false, PlayerGroupAll());
+    g_mezeAskYes = BOTC_NewButton(g_mezeAskDlg, 306, 50, 27, 105, "是：转为邪恶");
+    g_mezeAskNo = BOTC_NewButton(g_mezeAskDlg, 306, 50, 351, 105, "否：不转换");
+    DialogControlSetVisible(g_mezeAskYes, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_mezeAskNo, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_mezeAskYes, PlayerGroupSingle(g_teller), true);
+    DialogControlSetVisible(g_mezeAskNo, PlayerGroupSingle(g_teller), true);
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -65188,7 +65462,7 @@ void BOTC_MezeOpen (int seat) {
     BOTC_MiSeatFieldsReset();
     g_miSeat = seat;
     g_miRole = 85;
-    libNtve_gf_SetDialogItemText(g_miTitle, StringToText("【灵言师】打一段短语发给他（别人说出这段短语时他会转阵营）"), PlayerGroupSingle(g_teller));
+    libNtve_gf_SetDialogItemText(g_miTitle, StringToText("【灵言师】打一段短语发给他（至少 2 个字符；别人说出这段短语后，到夜序由你确认是否转邪恶）"), PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemEditorValue(g_miEdit, "", PlayerGroupSingle(g_teller));
     DialogControlSetPosition(g_miEdit, PlayerGroupSingle(g_teller), c_anchorTopLeft, 252, 83);
     DialogControlSetVisible(g_miEdit, PlayerGroupSingle(g_teller), true);
@@ -66174,19 +66448,35 @@ void BOTC_ManInfoOk () {
     if (g_miRole == 85) {
         seat = g_miSeat;
         s = libNtve_gf_DialogItemEditValue(g_miEdit, g_teller);
-        if (StringLength(s) <= 0) {
-            BOTC_NoticeSub(g_teller, "先打一段短语再点【确定】。");
+        // 【发词校验】（用户 2026-12-24）：去首尾空白后至少 2 个字符，不得纯空白 / 纯数字，
+        //   否则单字或空格会让几乎所有消息命中。
+        s = BOTC_MezeTrim(s);
+        if (!BOTC_MezeWordOk(s)) {
+            BOTC_NoticeSub(g_teller, "关键词去掉首尾空格后至少要 2 个字符，且不能是纯数字 / 纯空白。");
             return;
+        }
+        // 【重复发词不静默抹掉记录】（用户 2026-12-24）：已经有人说出（或关键词已用掉）时拒绝覆盖，
+        //   只提示说书人；旧记录保留在原格，不会因为补唤醒 / 重开弹窗被悄悄清掉。
+        if (g_mezeSay[seat] >= 2) {
+            BOTC_NoticeSub(g_teller, "【灵言师】这一格的关键词已经有说出记录：本次重发不生效，原记录保留。");
+            return;
+        }
+        if (g_mezeUsed[seat]) {
+            BOTC_NoticeSub(g_teller, "【灵言师】这一格的关键词已经由你确认过（是 / 否），之后不再发新词。");
+            return;
+        }
+        if (StringLength(g_mezeWord[seat]) > 0 && g_mezeWord[seat] != s) {
+            BOTC_NoticeSub(g_teller, "【灵言师】关键词已从「" + g_mezeWord[seat] + "」改为「" + s + "」（旧词还没人说出）。");
         }
         s2 = "【信息】你得知" + s;
         BOTC_InfoSend(seat, s2, "灵言师");
-        // 【灵言师 · 关键词监听】（用户 2026-11-11 改版）：只记下关键词；收回夜间唤醒后
-        //   才开始监听公聊，说出关键词的善良玩家要等到下一个夜晚灵言师夜序才转邪恶。
-        g_mezeWord = s;
-        g_mezeSeat = seat;
-        g_mezeSay = 0;
-        g_mezeSayNight = 0;
-        g_mezeDone = false;
+        // 【灵言师 · 关键词监听】（用户 2026-11-11 改版；2026-12-24 按格隔离）：只记下关键词；
+        //   这一格收回夜间唤醒后才开始检测（昼夜都算），说出者等到下一个夜序由说书人确认。
+        g_mezeWord[seat] = s;
+        g_mezeSay[seat] = 0;
+        g_mezeSayNight[seat] = 0;
+        g_mezeDone[seat] = false;
+        g_mezeUsed[seat] = false;
         BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
@@ -76826,8 +77116,6 @@ void BOTC_AutoWakeNext () {
     bool hatWake;
     int poppyOrd2;
     int bs;
-    int mezSeat;
-    int mezOrd;
     int twinB;
     if (!g_isNight) {
         BOTC_Notice(g_teller, "白天不能唤醒：先点【进入夜晚】，夜里才唤醒。");
@@ -76846,6 +77134,12 @@ void BOTC_AutoWakeNext () {
     }
     if (g_dwLegAsk) {
         BOTC_Notice(g_teller, "先在【军团 · 是否全部一同死亡】弹窗中选择确认或取消；两种选择都会解散军团私聊。");
+        return;
+    }
+    // 【灵言师（85）· 关键词确认】（用户 2026-12-24）：确认框没答完不能推进夜序，
+    //   否则后面的死亡 / 换身份会让这次确认错位。
+    if (g_mezeAskSeat >= 2) {
+        BOTC_Notice(g_teller, "先在【灵言师】关键词确认框里选「是 / 否」，再继续唤醒。");
         return;
     }
     if (g_dwVoteOpen) {
@@ -77411,23 +77705,12 @@ void BOTC_AutoWakeNext () {
             BOTC_LunInfoFlush();
         }
     }
-    // 【灵言师（85）· 关键词结算】（用户 2026-11-11 改版）：白天说出关键词的玩家不立刻转阵营，
-    //   到下一个夜晚的灵言师夜序位次才结算；灵言师那时中毒 / 醉酒则保持记录，顺延到清醒的夜晚。
-    if (g_mezeSay >= 2 && !g_mezeDone && g_mezeSayNight < g_nightNum) {
-        mezSeat = BOTC_AbilitySeat(85);
-        if (mezSeat < 2 || mezSeat > 13) {
-            mezSeat = g_mezeSeat;
-        }
-        mezOrd = BOTC_NightOrder(85);
-        if (mezOrd <= 0) {
-            mezOrd = 34;      // 部分剧本没有灵言师的次夜位次：按另一张表的同一位次结算
-        }
-        if (mezSeat >= 2 && mezSeat <= 13 && (best < 2 || (mezOrd * 100) <= bestOrd)) {
-            g_mezeSayNight = g_nightNum;   // 同一夜不重复结算；能力不生效时下一夜继续
-            BOTC_MezeResolve();
-            BOTC_WakeRender();
-            return;
-        }
+    // 【灵言师（85）· 关键词结算】（用户 2026-11-11 改版；2026-12-24 改说书人确认）：
+    //   白天 / 夜里说出关键词的玩家都不自动转阵营，到灵言师夜序弹「是 / 否」确认框；
+    //   灵言师那时中毒 / 醉酒则保持记录，顺延到清醒的夜晚再问。
+    if (BOTC_MezeNightStep(best, bestOrd)) {
+        BOTC_WakeRender();
+        return;
     }
     // 【限（147）】被动结算：不唤醒本人、不进私聊；到夜序位置时直接给所有镇民上毒。
     xs = BOTC_XaanAutoSeat();
@@ -92752,6 +93035,12 @@ void BOTC_SeatChangeUiCancel () {
     g_barAskA = 0;
     g_barAskB = 0;
     DialogSetVisible(g_barAskDlg, PlayerGroupAll(), false);
+    // 【灵言师（85）· 关键词确认框】（用户 2026-12-24）：收掉待确认（换座位路径）。
+    g_mezeAskSeat = 0;
+    g_mezeAskSayer = 0;
+    if (g_mezeAskDlg != 0) {
+        DialogSetVisible(g_mezeAskDlg, PlayerGroupAll(), false);
+    }
     g_ojoAskSt = false;
     g_ojoFrom = 0;
     g_ojoRole = -1;
@@ -126697,7 +126986,9 @@ void BOTC_Init () {
     //   BOTC_RealPlayerNameText / BOTC_RealSeatNameText、聊天走 BOTC_MezeListen / BOTC_YaggaListen，
     //   都会对它们调 StringLength，未初始化即抛「无法从参数获取 str（值 0）」中断触发器
     //   （倒计时定住、聊天发不出去）。这里开局统一初始化为空串。
-    g_mezeWord = "";
+    for (i = 0; i < 14; i += 1) {
+        g_mezeWord[i] = "";
+    }
     g_yaggaWord = "";
     for (i = 0; i < 14; i += 1) {
         g_rpSeatName[i] = "";
@@ -126865,6 +127156,7 @@ void BOTC_Init () {
     BOTC_BuildPacifistAsk();    // 【和平主义者（33）】处决弹窗（用户 2026-11-06）
     BOTC_BuildBarberAsk();      // 【理发师】恶魔与死者互换确认框（用户 2026-11-10）
     BOTC_BuildCultChoice();     // 【异教领袖（106）】夜间改阵营弹窗（用户 2026-11-07）
+    BOTC_BuildMezeAsk();        // 【灵言师（85）】关键词是 / 否确认框（用户 2026-12-24）
     BOTC_BuildHagAsk();         // 【麻脸巫婆】跨阵营改造二次确认框（用户 2026-11-03）
     BOTC_BuildLleechSelfAsk();  // 【痢蛭】把自己选为宿主 → 说书人二次确认框（用户 2026-12-16）
     BOTC_BuildPsyRps();         // 【精神病患者】处决猜拳：石头 / 剪刀 / 布（用户 2026-11-03）
