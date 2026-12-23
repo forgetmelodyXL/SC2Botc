@@ -201,7 +201,10 @@ class FanyunLegacyBoundaryTests(unittest.TestCase):
 
     def test_midgame_panel_never_offers_djinn(self) -> None:
         body = function_body(self.text, "BOTC_LegacyPanelRender")
-        self.assertIn("r = 177 + idx;", body)   # 中途添加只开 177 / 178
+        # 2026-12-24：中途添加改为白名单（177 天使 + 183 小提琴手），灯神 176 不在其中。
+        self.assertIn("r = BOTC_LegMidRole(idx);", body)
+        self.assertNotIn("n = 177 + idx;", body)
+        self.assertNotIn("176", body)
 
 
 class AtheistRandomDealTests(unittest.TestCase):

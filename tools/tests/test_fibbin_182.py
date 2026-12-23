@@ -21,12 +21,28 @@ def array_length(script: str, name: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def latest_role_index(script: str) -> int:
+    """已定义的最大角色索引：容量断言按它推导，不写死 182 / 183 / 5673。"""
+    indices = [
+        int(index)
+        for index in re.findall(r'g_roleName\s*\[\s*(\d+)\s*\]\s*=\s*"', script)
+    ]
+    if not indices:
+        raise AssertionError("脚本里没有 g_roleName 初始化")
+    return max(indices)
+
+
 class FibbinCapacityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.script = load_script()
+        cls.latest = latest_role_index(cls.script)
+        cls.capacity = array_length(cls.script, "g_tipAbility")
+        if cls.capacity is None:
+            raise AssertionError("没有找到 g_tipAbility 声明")
 
-    def test_tip_arrays_expanded_to_183(self) -> None:
+    def test_tip_arrays_share_one_capacity_covering_every_role(self) -> None:
+        self.assertGreaterEqual(self.capacity, self.latest + 1)
         for name in (
             "g_tipP1At",
             "g_tipP1N",
@@ -44,20 +60,32 @@ class FibbinCapacityTests(unittest.TestCase):
             "g_tipAbilityC",
             "g_tipAbilityCDone",
         ):
-            self.assertEqual(array_length(self.script, name), 183, name)
+            self.assertEqual(array_length(self.script, name), self.capacity, name)
 
-    def test_role_key_expanded_to_183(self) -> None:
-        self.assertEqual(array_length(self.script, "g_roleKey"), 183)
-        self.assertIn("for (i = 0; i < 183; i += 1) {", self.script)
+    def test_role_key_covers_every_defined_role(self) -> None:
+        self.assertEqual(array_length(self.script, "g_roleKey"), self.capacity)
+        self.assertIn(
+            f"for (i = 0; i < {self.capacity}; i += 1) {{",
+            self.script,
+        )
 
-    def test_ability_category_table_expanded(self) -> None:
-        self.assertEqual(array_length(self.script, "g_roleAbilCat"), 183 * 31)
-        self.assertIn("if ((r < 0 || r > 182)) { return; }", self.script)
+    def test_ability_category_table_covers_every_defined_role(self) -> None:
+        self.assertEqual(
+            array_length(self.script, "g_roleAbilCat"),
+            self.capacity * 31,
+        )
+        self.assertIn(
+            f"if ((r < 0 || r > {self.capacity - 1})) {{ return; }}", self.script
+        )
 
     def test_index_182_fits_all_scanned_tables(self) -> None:
         self.assertGreaterEqual(array_length(self.script, "g_roleName"), 183)
-        self.assertGreaterEqual(array_length(self.script, "g_tipAbility"), 183)
-        self.assertGreaterEqual(array_length(self.script, "g_roleAbilCat"), 183 * 31)
+        self.assertGreater(self.capacity, 182)
+        self.assertGreaterEqual(
+            array_length(self.script, "g_roleAbilCat"),
+            self.capacity * 31,
+        )
+
 
 
 class FibbinRoleTests(unittest.TestCase):
