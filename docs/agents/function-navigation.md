@@ -27,6 +27,7 @@
 - 私聊加入两阶段：`BOTC_RequestJoinSessTo()`、`BOTC_JoinAskClearPlayer()`、`BOTC_JoinMemberYes()`、`BOTC_JoinMemberNo()`、`BOTC_JoinAskOwner()`、`BOTC_JoinVoid()`。
 - 昼夜死亡：`BOTC_NightGo()`、`BOTC_DawnResolve()`、`BOTC_DawnReveal()`、`BOTC_DeathToggle()`、`BOTC_MarkDeath()`、`BOTC_MarkDeadPlain()`、`BOTC_DeathBlocker()`、`BOTC_CheckWin()`，以及其他 `MarkDeath` / `MarkDead` 系列函数。
 - 夜间行动：`BOTC_WakeApply()`、`BOTC_WakeToggle()`、`BOTC_AutoWakeNext()`、`BOTC_WakeManualAt()`、`BOTC_WakeManualApply()`、`BOTC_NightOrder()`、`BOTC_TellerPmTo()`。
+- 首夜互认：`BOTC_AutoWakeEvilStep()`、`BOTC_EvilMinionInfoSend()`、`BOTC_EvilDemonInfoSend()`、`BOTC_EvilInfoManualTopUp()`、`BOTC_SendFirstNightMinionInfo()`、`BOTC_SendFirstNightDemonInfo()`。
 - 酿酒师预写信息：`BOTC_BrewerSubmit()`、`BOTC_BrewerOffer()`、`BOTC_BrewerRecApply()`、`BOTC_BrewerAskClick()`、`BOTC_BrewerWakeClose()`、`BOTC_BrewerRecClear()`、`BOTC_BrewerRecResetAll()`。
 - 书生：`BOTC_PedantWakeSeat()`、`BOTC_PedantOpen()`、`BOTC_PedantResolve()`、`BOTC_PedantDawnClear()`。
 - 狐媚娘：`BOTC_VixenChoose()`、`BOTC_VixenSync()`、`BOTC_VixenExecPending()`、`BOTC_VixenNightStep()`、`BOTC_VixenClear()`。

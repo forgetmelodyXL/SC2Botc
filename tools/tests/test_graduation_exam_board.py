@@ -370,6 +370,8 @@ class ManualWakeChatOnlyTests(unittest.TestCase):
                 "BOTC_WakeAbilityChoiceOpen": lambda q: panels.append("ability-choice"),
                 "BOTC_BoffinOpenRole": lambda q: panels.append("boffin-grid"),
                 "BOTC_RoleIsCustom": lambda r: False,
+                # 2026-12-23：手动唤醒入口会先尝试补发首夜互认；本板由该函数内部拒绝。
+                "BOTC_EvilInfoManualTopUp": lambda: False,
             },
             ["q"],
             [5],

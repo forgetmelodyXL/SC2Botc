@@ -149,6 +149,9 @@ REAL_FUNCS = (
     "BOTC_NightOrder",
     "BOTC_FirstNightInfoHasEarlierWake",
     "BOTC_AutoWakeEvilStep",
+    "BOTC_EvilMinionInfoSend",
+    "BOTC_EvilDemonInfoSend",
+    "BOTC_EvilInfoManualTopUp",
     "BOTC_EvilSeatAt",
     "BOTC_SendFirstNightMinionInfo",
     "BOTC_SendFirstNightDemonInfo",
@@ -168,6 +171,8 @@ class EvilInfoHarness:
             "g_started": True,
             "g_evilStep": 0,
             "g_evilInfoDone": False,
+            "g_evilMinionSent": False,
+            "g_evilDemonSent": False,
             "g_autoOn": False,
             "g_autoWoke": Array(14, "g_autoWoke"),
             "g_mark": Array(14 * 14, "g_mark"),
@@ -221,6 +226,7 @@ class EvilInfoHarness:
         self.player_info: list[tuple[int, str, str]] = []
         self.teller_notes: list[str] = []
         self.wake_renders = 0
+        self.manual_wake_only = False      # 毕业考试（18）：手动唤醒只建私聊，不补发互认
 
         self.funcs: dict = {}
         for name in REAL_FUNCS:
@@ -258,6 +264,8 @@ class EvilInfoHarness:
         self.funcs["BOTC_LegionLunatic"] = lambda: False
         self.funcs["BOTC_LunaticInfo"] = lambda: self.teller_notes.append("lunatic")
         self.funcs["BOTC_SendFirstNightMarionetteInfo"] = lambda: self.teller_notes.append("marionette")
+        self.funcs["BOTC_SendMarionetteToDemons"] = lambda: self.teller_notes.append("marionette")
+        self.funcs["BOTC_BoardManualWakeOnly"] = lambda: self.manual_wake_only
         self.funcs["BOTC_DemonInfoBegin"] = lambda: None
         self.funcs["BOTC_ActorRecognize"] = lambda: None
         self.funcs["BOTC_RoleOnBoard"] = lambda r: r in self.roles.values()
@@ -326,6 +334,12 @@ class EvilInfoHarness:
                 break
             moved += 1
         return moved
+
+    def manual_wake(self, night: int = 1) -> bool:
+        """模拟整夜只点【手动唤醒】：真实入口 BOTC_WakeManualAt 里会先补发首夜互认。"""
+        self.scope["g_nightNum"] = night
+        self.scope["g_dayNum"] = max(0, night - 1)
+        return bool(self.funcs["BOTC_EvilInfoManualTopUp"]())
 
     def player_messages(self) -> list[tuple[int, str]]:
         return [(seat, text) for seat, text, _ in self.player_info]
@@ -469,6 +483,118 @@ class FirstNightEvilInfoTests(unittest.TestCase):
         self.assertIn("marionette", h.teller_notes)
 
 
+class FirstNightEvilInfoManualWakeTests(unittest.TestCase):
+    """手动唤醒补发（2026-12-23 缺陷）：整夜不点【唤醒下一个】时互认也要真的发出去。
+
+    玩家反馈「邪恶互认没有通知」，且自定义剧本里必现：自定义角色（301..500）没有内置
+    夜序，按文档由说书人从魔典【手动唤醒】，而首夜固定信息原来只挂在自动链上，
+    于是爪牙 / 恶魔互认一条都不会发。这里把内置剧本与自定义剧本两种场景都锁住。
+    """
+
+    CUSTOM_DEMON = 301
+    CUSTOM_MINION = 302
+
+    def custom_board(self) -> dict[int, int]:
+        """自定义剧本：自定义恶魔 + 自定义爪牙 + 内置镇民 / 外来者。"""
+        board = {
+            2: WASHERWOMAN,
+            3: 3,
+            4: self.CUSTOM_DEMON,
+            5: self.CUSTOM_MINION,
+            6: DRUNK,
+            7: 4,
+        }
+        return board
+
+    def prepare_custom(self, h: EvilInfoHarness) -> None:
+        h.set_board(self.custom_board())
+        h.scope["g_roleTeam"].set(self.CUSTOM_DEMON, 3)
+        h.scope["g_roleTeam"].set(self.CUSTOM_MINION, 2)
+
+    def test_builtin_script_manual_wake_sends_recognition(self) -> None:
+        h = EvilInfoHarness()
+        h.set_board(standard_board())
+        self.assertTrue(h.manual_wake(), "内置剧本整夜手动唤醒时，首夜互认要补发")
+        poisoner_seat = h.seat_of(POISONER)
+        demon_seat = h.seat_of(DEMON)
+        poisoner_msgs = [t for s, t in h.player_messages() if s == poisoner_seat]
+        demon_msgs = [t for s, t in h.player_messages() if s == demon_seat]
+        self.assertTrue(poisoner_msgs, "爪牙应当收到互认私聊")
+        self.assertIn(f"座位{demon_seat}是恶魔", poisoner_msgs[0])
+        self.assertTrue(demon_msgs, "恶魔应当收到互认私聊")
+        self.assertIn(f"座位{poisoner_seat}", "\n".join(demon_msgs))
+        self.assertIn("已补发爪牙信息", h.teller_text())
+        self.assertIn("已补发恶魔信息", h.teller_text())
+
+    def test_custom_script_manual_wake_sends_recognition(self) -> None:
+        """根因回归：自定义剧本 / 自定义角色整夜手动唤醒，互认不得漏发。"""
+        h = EvilInfoHarness()
+        self.prepare_custom(h)
+        self.assertTrue(h.manual_wake(), "自定义剧本整夜手动唤醒时，首夜互认要补发")
+        demon_seat = h.seat_of(self.CUSTOM_DEMON)
+        minion_seat = h.seat_of(self.CUSTOM_MINION)
+        minion_msgs = [t for s, t in h.player_messages() if s == minion_seat]
+        demon_msgs = [t for s, t in h.player_messages() if s == demon_seat]
+        self.assertTrue(minion_msgs, "自定义爪牙应当收到互认私聊")
+        self.assertIn(f"座位{demon_seat}是恶魔", minion_msgs[0])
+        self.assertIn("本局没有其他爪牙", minion_msgs[0])
+        self.assertTrue(demon_msgs, "自定义恶魔应当收到互认私聊")
+        self.assertIn(f"座位{minion_seat}", "\n".join(demon_msgs))
+        self.assertTrue(h.scope["g_evilMinionSent"])
+        self.assertTrue(h.scope["g_evilDemonSent"])
+
+    def test_manual_topup_is_idempotent(self) -> None:
+        h = EvilInfoHarness()
+        self.prepare_custom(h)
+        h.manual_wake()
+        sent = len(h.player_info)
+        notes = len(h.teller_notes)
+        self.assertFalse(h.manual_wake(), "已经补发过就不该再动")
+        self.assertEqual(len(h.player_info), sent, "不得重复私聊玩家")
+        self.assertEqual(len(h.teller_notes), notes, "不得重复写说书人回执")
+
+    def test_manual_topup_defers_to_earlier_custom_role(self) -> None:
+        """插在首夜更早位次的自定义角色没行动之前，补发要让位。"""
+        h = EvilInfoHarness()
+        board = self.custom_board()
+        board[10] = 305
+        h.set_board(board)
+        h.scope["g_roleTeam"].set(self.CUSTOM_DEMON, 3)
+        h.scope["g_roleTeam"].set(self.CUSTOM_MINION, 2)
+        h.scope["g_cOrdFirstKey"].set(305, 630)
+        h.scope["g_noAllFirst"].set(305, 6)
+        self.assertFalse(h.manual_wake(), "更早的自定义角色还没唤醒，互认先让位")
+        self.assertFalse(h.player_messages())
+        h.mark_woken(10)
+        self.assertTrue(h.manual_wake(), "让位角色行动完后照常补发")
+        self.assertTrue(h.player_messages())
+
+    def test_manual_topup_skips_graduation_board(self) -> None:
+        """毕业考试（18）保持全手动：手动唤醒只建私聊，不自动补发互认。"""
+        h = EvilInfoHarness()
+        h.set_board(standard_board())
+        h.manual_wake_only = True
+        self.assertFalse(h.manual_wake())
+        self.assertFalse(h.player_messages())
+        self.assertFalse(h.teller_notes)
+
+    def test_manual_topup_skips_second_night(self) -> None:
+        h = EvilInfoHarness()
+        h.set_board(standard_board())
+        self.assertFalse(h.manual_wake(2), "第二个夜晚不再走首夜固定信息")
+        self.assertFalse(h.player_messages())
+
+    def test_auto_then_manual_does_not_duplicate(self) -> None:
+        """自动链已经发过爪牙信息后，手动唤醒不得再发一遍。"""
+        h = EvilInfoHarness()
+        h.set_board(standard_board())
+        self.assertTrue(h.step(1))
+        sent = len(h.player_info)
+        self.assertTrue(h.scope["g_evilMinionSent"])
+        self.assertFalse(h.manual_wake(), "自动链开始后交给自动链，手动不再越位补发")
+        self.assertEqual(len(h.player_info), sent)
+
+
 class FirstNightEvilInfoWiringTests(unittest.TestCase):
     """接线守卫：阶段判断与一局一次标记必须都在正确的位置上。"""
 
@@ -489,6 +615,40 @@ class FirstNightEvilInfoWiringTests(unittest.TestCase):
     def test_empty_side_receipts_exist(self) -> None:
         self.assertIn("没有可通知的爪牙", function_body("BOTC_SendFirstNightMinionInfo"))
         self.assertIn("没有可通知的恶魔", function_body("BOTC_SendFirstNightDemonInfo"))
+
+    def test_manual_wake_entry_runs_topup(self) -> None:
+        """【手动唤醒】入口必须真的调用补发，否则整夜手动时互认又会漏发。"""
+        body = function_body("BOTC_WakeManualAt")
+        self.assertIn("BOTC_EvilInfoManualTopUp()", body)
+
+    def test_topup_keeps_guards(self) -> None:
+        body = function_body("BOTC_EvilInfoManualTopUp")
+        self.assertIn("BOTC_BoardManualWakeOnly()", body)
+        self.assertIn("g_evilInfoDone", body)
+        self.assertIn("BOTC_FirstNightInfoHasEarlierWake(11)", body)
+        self.assertIn("BOTC_FirstNightInfoHasEarlierWake(17)", body)
+
+    def test_send_helpers_keep_poppy_legion_lm_branches(self) -> None:
+        minion = function_body("BOTC_EvilMinionInfoSend")
+        demon = function_body("BOTC_EvilDemonInfoSend")
+        for body in (minion, demon):
+            self.assertIn("BOTC_PoppyActive()", body)
+            self.assertIn("BOTC_LegionOn()", body)
+            self.assertIn("BOTC_LmHasDemon()", body)
+        self.assertIn("BOTC_SendFirstNightMinionInfo()", minion)
+        self.assertIn("BOTC_SendFirstNightDemonInfo()", demon)
+        self.assertIn("BOTC_ActorRecognize()", demon)
+
+    def test_auto_chain_uses_shared_send_helpers(self) -> None:
+        body = function_body("BOTC_AutoWakeEvilStep")
+        self.assertIn("BOTC_EvilMinionInfoSend()", body)
+        self.assertIn("BOTC_EvilDemonInfoSend()", body)
+
+    def test_split_flags_reset_per_game(self) -> None:
+        for name in ("BOTC_GrimInitData", "BOTC_ResetGameVars"):
+            body = function_body(name)
+            self.assertIn("g_evilMinionSent = false", body)
+            self.assertIn("g_evilDemonSent = false", body)
 
 
 if __name__ == "__main__":

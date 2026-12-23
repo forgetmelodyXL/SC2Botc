@@ -1606,8 +1606,15 @@ class MergeRegressionTests(unittest.TestCase):
             source.index("bool BOTC_WakeSkipNow (int q) {")
         ]
         demon_step = evil[evil.index("// 第 17 位恶魔信息") : evil.index("// g_evilStep == 4：")]
-        self.assertIn("BOTC_SendFirstNightDemonInfo();", demon_step)
-        self.assertIn("BOTC_ActorRecognize();", demon_step)
+        # 2026-12-23：第 0 / 3 步的发送体抽成共用函数（自动链与【手动唤醒】补发共用），
+        #   发送内容与「戏子（改）」善良互认都在 BOTC_EvilDemonInfoSend() 里。
+        self.assertIn("BOTC_EvilDemonInfoSend();", demon_step)
+        demon_send = source[
+            source.index("void BOTC_EvilDemonInfoSend () {") :
+            source.index("bool BOTC_EvilInfoManualTopUp () {")
+        ]
+        self.assertIn("BOTC_SendFirstNightDemonInfo();", demon_send)
+        self.assertIn("BOTC_ActorRecognize();", demon_send)
         self.assertIn("return true;", demon_step)
         self.assertNotIn("continue;", demon_step)
         marion_step = evil[evil.index("// g_evilStep == 4：") :]

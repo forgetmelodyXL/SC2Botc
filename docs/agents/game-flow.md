@@ -123,6 +123,8 @@
 
 - 【首夜互认 · 一局一次 + 补充清单】（2026-12-23）：`BOTC_AutoWakeEvilStep()` 不再用夜号判首夜，改为「游戏正式开始（`g_started`）后 + 本局还没发过（`g_evilInfoDone`）」，只有「夜号 > 1 且天号 > 0」才记成已发；`BOTC_AutoWakeReset()` 重新无条件把 `g_evilStep` 归零，避免上一段未完成进度吞掉整段互认。点【开始唤醒】时，`BOTC_WakeListHint()` 在首夜清单里补列「爪牙与恶魔互相得知」，说书人能看到这一步确实存在。
 
+- 【首夜互认 · 手动唤醒补发】（2026-12-23 缺陷修复）：首夜固定信息原来只挂在【唤醒下一个】的自动链上，说书人整夜点【手动唤醒】（自定义剧本里自定义角色 301..500 没有内置夜序，按文档就从魔典手动唤醒）时爪牙 / 恶魔互认一条都不会发，玩家侧表现为「邪恶互认没有通知」。现在把第 0 / 3 步抽成 `BOTC_EvilMinionInfoSend()` / `BOTC_EvilDemonInfoSend()`（罂粟 / 军团 / 小怪宝口径不变，一局只发一次由 `g_evilMinionSent` / `g_evilDemonSent` 收口），`BOTC_WakeManualAt()` 在真正唤醒前调用 `BOTC_EvilInfoManualTopUp()` 按 11 / 17 位次补发，提线木偶在板时顺带补 `BOTC_SendMarionetteToDemons()`；自动链已经起步（`g_evilStep > 0`）时不再越位补发，【毕业考试（18）】保持手动唤醒只建私聊、不自动补发。两枚分步标记由 `BOTC_ResetGameVars()` / `BOTC_GrimInitData()` 每局清零。
+
 - 【隐士（174）·「是隐士」179 自动放置与自带功能】（2026-12-23）：除 `BOTC_Deal` / `BOTC_RsApply` 外，`BOTC_OpeningMarkSync()` 在【游戏正式开始】对所有座位补一次 `BOTC_HermitCogSync()`（幂等），固定板 / 说书人手动改身份同样会拿到 179 与「以为的角色」。新增 `BOTC_HermitCogImpaired()` 接入 `BOTC_SeatImpairedCore()`：剧本存在酒鬼（14）或疯子（38）且带 179 时，隐士按对应认知偏差处理（信息可错、能力不生效），不再额外打「是酒鬼」8 /「是疯子」49；身份读取与「以为的角色」显示不变。隐士的 -0/-1 同时进入 `BOTC_StartCompCheck()`：与 `BOTC_Deal()` 一样按剧本角色池判断是否有其他外来者可减；校验失败只报允许开始游戏的外来者数量集合与当前数量，不再逐项列出角色修正。
 
 - 【传奇 / 奇遇不进夜序预览】（2026-12-23）：新增 `BOTC_NightOrderRoleShown()`，team 4（传奇）/ team 5（奇遇）角色（含自定义 301..500）不再进入剧本页夜序预览、游戏内夜序面板与夜序调整列表；只过滤显示集合，`g_noAllFirst` / `g_noAllOther`、自定义插入键与实际结算不变（180 亡魂 / 181 暴乱照旧）。
