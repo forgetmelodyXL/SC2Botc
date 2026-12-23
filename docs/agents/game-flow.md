@@ -71,6 +71,18 @@
 - 一次性：假能力角色若是 `g_roleAct == 5`（祖母 22 / 灵言师 85 / 小精灵 91 等）只演发放当夜一次；
   自定义角色按自己的插入键判断（只有首夜键的一次性角色不跨夜重复）。
 
+### 1.4 唤醒与说书人私聊（手动 / 自动一致）
+
+- 自动：`BOTC_AutoWakeNext()` 在 `BOTC_WakeToggle(best)` 成功、`g_awake[best]` 为真后统一调用
+  `BOTC_TellerPmTo(chatTo)`；书生 / 疯子×书生 / 狸猫 / 赋予能力 / 假能力等独立夜序同样各自调用。
+- 手动：`BOTC_WakeManualAt()` → `BOTC_WakeManualApply()` 在 `!was && g_awake[q]` 成立（即本次真的唤醒）后
+  也调用 `BOTC_TellerPmTo(q)`，**不再按 `BOTC_RoleIsCustom()` 区分**。自定义角色只是不弹能力面板，
+  私聊入口必须与内置角色一致。
+- `BOTC_TellerPmTo()` 是唯一出口：已经在同一会话里只切说书人的聊天，否则建一条 1:1；座位越界、
+  `g_who` 没有有效玩家（未入座）或该玩家已退出（`g_leftDeadP`，蓝叉）时直接返回，不建只有说书人的空房。
+- 收回唤醒（`was && !g_awake[q]`）不建私聊并按原有逻辑解散本次会话；被 `BOTC_WakeApply()` 拒绝的
+  死亡 / 离场 / 未入座唤醒没有置 `g_awake[q]`，同样不会误建私聊。
+
 ## 2. 板子与选板
 
 ### 2.1 板子编号
