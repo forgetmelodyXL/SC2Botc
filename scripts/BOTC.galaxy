@@ -70782,6 +70782,12 @@ void BOTC_WakeManualAt (int q) {
     if (q < 2 || q > 13) {
         return;
     }
+    // 【毕业考试（18）· 手动唤醒只建私聊】（用户 2026-12-23）：直接走 BOTC_WakeManualApply，
+    //   跳过下面的首夜信息弹窗、多重能力菜单、科学怪人选能力网格等一切面板。
+    if (BOTC_BoardManualWakeOnly()) {
+        BOTC_WakeManualApply(q);
+        return;
+    }
     was = g_awake[q];
     if (!was) {
         // 【首夜固定信息弹窗】（用户 2026-11-09）：手动唤醒离开上一步时同样先按取消收掉。
@@ -77203,6 +77209,21 @@ void BOTC_WakeApply (int q, bool manual) {
         g_proxySeat = q;
     }
     g_wakeBackSeat = 0;   // 普通唤醒开始 / 收回时都清掉；由「多重能力」菜单进入的会在点击后重新记下
+    // 【毕业考试（18）· 手动唤醒只建私聊】（用户 2026-12-23）：本剧本要求说书人在私聊里自行处理角色能力，
+    //   这里只记录「已唤醒」并写说书人日志，随后由 BOTC_WakeManualApply() 统一建立私聊；
+    //   不进入下面的能力面板 / 信息推送 / 目标选择 / 自动结算分支。收回唤醒仍走上面的通用分支。
+    if (manual && BOTC_BoardManualWakeOnly()) {
+        g_awake[q] = true;
+        g_wakeCurrentOrd = 0;
+        g_wokeTonight[q] = true;
+        g_skillT1[q] = 0;
+        g_skillT2[q] = 0;
+        g_skillT3[q] = 0;
+        g_skillPicking[q] = false;
+        BOTC_SkillBtnRender();
+        BOTC_NoticeKeep(g_teller, "【夜间】唤醒 " + BOTC_NameStr(q) + "（" + BOTC_SeatRoleStr(q) + "）：【毕业考试】只建立私聊，请在私聊中手动处理该角色的能力。");
+        return;
+    }
     // 【对立双子·额外信息唤醒】：只发镜像双子能力带来的信息，不进入他自己的角色技能。
     if (q == g_twinInfoActive) {
         g_awake[q] = true;

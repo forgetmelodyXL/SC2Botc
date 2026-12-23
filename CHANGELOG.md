@@ -12,10 +12,11 @@
 
 ### 调整
 - 【毕业考试（18）· 禁止自动唤醒】本板点【唤醒下一个】时只提示「【毕业考试】本剧本需手动唤醒：自动唤醒已禁用，请点【手动唤醒】选择要唤醒的玩家。」并拒绝推进；【手动唤醒】与【结束手动唤醒】照常。限制由新增 `BOTC_BoardManualWakeOnly()` 按当前 `g_board == 18` 实时判定，换板（`BOTC_BoardFinish()` 改写 `g_board`）或新开一局（`BOTC_GrimInitData()` 把 `g_board` 清零）自动复位，没有独立开关会残留；其他板子行为不变。
+- 【毕业考试（18）· 手动唤醒只建私聊】本板点【手动唤醒】选中玩家后，`BOTC_WakeApply()` 在设置 `g_awake` / `g_wokeTonight`、写说书人日志后立即返回，**不弹角色能力面板、不发角色信息、不请求目标、不做任何自动结算**；随后仍由 `BOTC_WakeManualApply()` 调用 `BOTC_TellerPmTo()` 建立说书人与该玩家的私聊。日志写明「本剧本只建立私聊，请在私聊中手动处理该角色的能力」，说书人需要自己在私聊里询问 / 记录该角色的行动；**信息位自动统计、正确信息展示等自动化内容在本板也不出现（设计如此，不是缺陷）**。收回唤醒仍走原来的通用分支，会解散本次私聊；其他板子的手动唤醒（含内置角色面板与信息位自动统计）保持原样。限制同样只按 `g_board == 18` 判定。
 - 【召唤师（150）× 小怪宝（112）】按方案 B 保留召唤师官方无恶魔局（初始恶魔替换为不在场镇民）；`BOTC_LmSetupOk()` 增加 `BOTC_RoleInPlay(150)` 闸门，召唤师在场时即使爪牙数量刚好 = 基础爪牙 +1 也不判成小怪宝局。小怪宝 +1 爪牙、方古 +1 外来者、亡骨魔 −1 外来者等特殊设置按既有引擎行为保留。
 
 ### 工具与构建
-- 【测试】新增 `tools/tests/test_graduation_exam_board.py`（15 条：18 合法、旧 18 不重映射、`BOTC_BoardLegacyAddAll` 只跳过 7、25 角色与 13/4/4/4 分类、角色规格阵营一致、解谜大师内置名、板名 / 3 星 / 5 星 / 封面 / 民间页 slot 9、禁自动唤醒提示与复位、召唤师 × 小怪宝互斥、封面 DDS 规格）；同步修改 `tools/tests/test_board_numbering.py`、`tools/tests/test_bluff_roll.py`、`tools/tests/test_identity_mark_script_scope.py` 中「18 非法」的旧断言。同步 `docs/agents/graduation-exam-board-plan.md`（带入方案并补第 0 节最终决定）、`architecture.md`、`game-flow.md`、`next-phase-plan.md`、`role-index.md`、`regression.md`、`function-navigation.md`、`image-asset-audit.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+- 【测试】新增 `tools/tests/test_graduation_exam_board.py`（19 条：18 合法、旧 18 不重映射、`BOTC_BoardLegacyAddAll` 只跳过 7、25 角色与 13/4/4/4 分类、角色规格阵营一致、解谜大师内置名、板名 / 3 星 / 5 星 / 封面 / 民间页 slot 9、禁自动唤醒提示与复位、本板手动唤醒只建私聊且不触发面板 / 信息 / 目标 / 自动统计并仍调用 `BOTC_TellerPmTo()`、入口跳过所有面板选择、其他板仍走原路径（含信息位自动回答）、召唤师 × 小怪宝互斥、封面 DDS 规格）；同步修改 `tools/tests/test_board_numbering.py`、`tools/tests/test_bluff_roll.py`、`tools/tests/test_identity_mark_script_scope.py` 中「18 非法」的旧断言，以及 `tools/tests/test_wraith_180.py` 里 `BOTC_WakeApply` 唤醒分支计数（新增本板手动唤醒分支，但不推送亡魂）。同步 `docs/agents/graduation-exam-board-plan.md`（带入方案并补第 0 节最终决定）、`architecture.md`、`game-flow.md`、`next-phase-plan.md`、`role-index.md`、`regression.md`、`function-navigation.md`、`image-asset-audit.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
 
 ## 2026-12-22
 

@@ -113,6 +113,8 @@
 
 板号规则 `1–50 / 51–100 / 101–150`：1–50 为官方剧本，51–100 为半原创角色 DLC，101–150 为完全原创角色 DLC（101 = 「西西里街」，角色清单待接入）；18 为「毕业考试」，旧 200 由 `BOTC_BoardRemapLegacy()` 映射到 101，旧 18 不再映射；最大板号 150。三个区间连续，判合法一律用 `BOTC_BoardValid()`，分类用 `BOTC_BoardIsOfficial()` / `BOTC_BoardIsHalfDlc()` / `BOTC_BoardIsFullDlc()`。涉及板子数量、投票、分类和容量时，必须同时核对 `BOTC_BoardAtSlot()`、`BOTC_BoardName()`、实际初始化、`g_boardVote` 等固定数组和 UI；不要把编号上限当成可选数量或投票者数组长度。新增板号前先扩容 `g_boardRole[38656]` 等容量（单个数组必须 < 65536）。
 
+**毕业考试（18）的夜晚约束**（2026-12-23）：本板禁用说书人自动唤醒，点【唤醒下一个】只提示并拒绝；【手动唤醒】选中玩家后只设置「已唤醒」、写说书人日志并建立说书人私聊，`BOTC_WakeApply()` 在本板直接返回，不弹角色能力面板、不发角色信息、不请求目标、不做自动结算，角色能力由说书人在私聊里自行处理。**信息位自动统计 / 正确信息展示等自动化内容在本板也不出现，这是设计预期，不是缺陷**。两个限制都由 `BOTC_BoardManualWakeOnly()` 按 `g_board == 18` 实时判定，换板（`BOTC_BoardFinish()`）或新局（`BOTC_GrimInitData()`）自动复位；其他板子的手动唤醒仍走完整 `BOTC_WakeApply()` 分支，信息位自动统计照常。
+
 **DLC 剧本只使用自己的角色集合**（2026-12-16）：`g_boardRole` / `g_boardRoleN` 的第 101 槽是该剧本的独立角色池（当前占位为 `0`），不是原版角色池的延伸。所有按「当前板子」取角色的路径（夜序视图 `BOTC_NightOrderRender`、`BOTC_KeyInPlay`、`BOTC_FakeRandomMarks`、`BOTC_GridPlan` / `BOTC_GridBuildCat`、`BOTC_RsRandomSyncOutsiders`、`BOTC_ManInfoDreamer`、`BOTC_TestHag`、`BOTC_HasCustomRoleOnBoard` / `BOTC_BoardHasCustomRole`、`BOTC_BoardHasRole`、`BOTC_BluffRoll`）都必须按 `BOTC_BoardValid()` 判断，只有 `g_board < 1`（还没选板）才回退到 1 号板；不得为了让 DLC 板取到角色而把原版角色池写进 DLC 槽位。角色清单接入前，选板点击由 `BOTC_ClickDo` 按 `BOTC_BoardIsDlc()` 拦截并公聊提示，`BOTC_BoardSelect` / `BOTC_BoardStart` / `BOTC_BoardStartGo` / `BOTC_BoardPick` 与 `-board` 命令同样不放行 DLC。
 
 ### 2.2 选板 UI 与人数
