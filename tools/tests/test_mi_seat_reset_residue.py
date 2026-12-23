@@ -6,7 +6,8 @@
     同一个弹窗。关闭时只收弹窗、不收控件，疯子面板就会带着上一手的文案和列表。
   · 根治方式：BOTC_MiSeatFieldsReset() 统一隐藏提示行、隐藏多选列表、把确认键
     文案复位成默认「确定（发给他）」；需要这些控件的面板在复位之后自己再打开。
-  · 天使关闭路径也补一次提示行清理；g_mdOpen / g_mdRole 的跨面板残留不在本次范围。
+  · 所有关闭路径统一走 BOTC_MiDialogHide()，同时收起提示行与多选列表；
+    g_mdOpen / g_mdRole 的跨面板残留不在本次范围。
 
 行为用例直接在 galaxy_lite 里执行 scripts/BOTC.galaxy 的真实函数体，
 把 DialogControlSetVisible / libNtve_gf_SetDialogItemText 换成可观测的假控件。
@@ -14,6 +15,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -39,6 +41,8 @@ ANGEL_NOTE = "选择接受庇护的候选玩家；确认后逐人询问，15 秒
 ID_NOTE = 11
 ID_LIST = 12
 ID_OK = 13
+
+HIDE_CALL = re.compile(r"DialogSetVisible\(g_miDlg, [^;\n]*?false\);")
 
 
 _CACHE: dict[str, str] = {}
@@ -210,6 +214,11 @@ class MiSeatHarness:
             "g_mdPick": Array(14, "g_mdPick"),
             "g_angelPickMode": 0,
             "g_angelDeathQ": 0,
+            "g_revAskSession": False,
+            "g_revChoiceMode": 0,
+            "g_revPickMode": 0,
+            "g_revSelA": 0,
+            "g_revSelB": 0,
             "c_anchorTopLeft": 0,
         }
         self.funcs: dict = {
@@ -231,8 +240,19 @@ class MiSeatHarness:
             "BOTC_RevTargetCancel": lambda: None,
             "BOTC_AngelTargetCancel": lambda: None,
             "BOTC_PmStore": lambda p, s: None,
+            "BOTC_RevBuildDialogs": lambda: None,
+            "BOTC_LegacyPanelHide": lambda: None,
+            "BOTC_GrimRender": lambda p: None,
         }
         self.funcs["BOTC_MiSeatFieldsReset"] = lambda: self.run("BOTC_MiSeatFieldsReset")
+        self.funcs["BOTC_MiDialogHide"] = self.hide_dialog
+
+    def hide_dialog(self, pg) -> None:
+        """真实脚本里所有关闭点都走这里，测试用替身记录最终状态。"""
+        self.controls.set_dialog(100, pg, False)
+        self.controls.set_visible(ID_NOTE, pg, False)
+        self.controls.set_visible(ID_LIST, pg, False)
+        self.controls.set_text(ID_NOTE, "", pg)
 
     def run(self, name: str, params=None, args=()) -> None:
         run_function_body(
@@ -270,6 +290,44 @@ class MiSeatResetResidueTests(unittest.TestCase):
         self.assertNotIn("g_mdOpen", self.reset_body)
         self.assertNotIn("g_mdRole", self.reset_body)
 
+    def test_all_mi_dialog_closes_use_shared_hide(self) -> None:
+        clean = load_clean()
+        # 关闭 g_miDlg 只应剩两处：建弹窗时（控件还没建好）与 BOTC_MiDialogHide 自身；
+        # 其余面板一律走收口函数，同时收掉提示行与多选列表。
+        self.assertEqual(len(HIDE_CALL.findall(clean)), 2)
+        helper = function_body("BOTC_MiDialogHide")
+        self.assertIn("DialogSetVisible(g_miDlg, pg, false);", helper)
+        self.assertIn("DialogControlSetVisible(g_miNote, pg, false);", helper)
+        self.assertIn("DialogControlSetVisible(g_mdList, pg, false);", helper)
+        self.assertIn('libNtve_gf_SetDialogItemText(g_miNote, StringToText(""), pg);', helper)
+
+    def test_every_panel_open_resets_before_showing_mi_dialog(self) -> None:
+        # 14 个复用 g_miDlg 的打开点，必须先复位再显示；网格关闭后的重新显示走
+        # BOTC_ManInfoReShow / BOTC_MiFnRefresh / BOTC_MiDreamerRefresh 三个续显示函数。
+        for name in (
+            "BOTC_ManInfoOpen",
+            "BOTC_GuideOpen",
+            "BOTC_MiFnOpen",
+            "BOTC_ManInfoOpenDreamer",
+            "BOTC_MezeOpen",
+            "BOTC_BoffinOpenStatus",
+            "BOTC_ManInfoOpenSeats",
+            "BOTC_ManualDeathOpen",
+            "BOTC_AngelTargetOpen",
+            "BOTC_RevOpenSeatPick",
+            "BOTC_HatRoleAsk",
+            "BOTC_WardenOpenChoice",
+            "BOTC_VigPickOpen",
+            "BOTC_DrunkPickOpen",
+        ):
+            with self.subTest(function=name):
+                body = function_body(name)
+                self.assertIn("BOTC_MiSeatFieldsReset();", body)
+                self.assertLess(
+                    body.index("BOTC_MiSeatFieldsReset();"),
+                    body.index("DialogSetVisible(g_miDlg"),
+                )
+
     def test_lunatic_panel_has_no_angel_note_or_list_residue(self) -> None:
         harness = MiSeatHarness()
         harness.seed_angel_residue()
@@ -298,6 +356,43 @@ class MiSeatResetResidueTests(unittest.TestCase):
         self.assertFalse(harness.controls.note_visible)
         self.assertEqual(harness.controls.note_text, "")
         self.assertFalse(harness.controls.list_visible)
+
+    def test_angel_warrant_panel_still_opens_its_own_controls(self) -> None:
+        harness = MiSeatHarness()
+        harness.seed_angel_residue()
+        harness.run("BOTC_AngelTargetOpen", params=["mode", "deathQ"], args=(2, 6))
+        self.assertTrue(harness.controls.note_visible)
+        self.assertTrue(harness.controls.list_visible)
+        self.assertEqual(harness.controls.ok_text, "确认")
+
+    def test_rev_panel_does_not_reuse_angel_note(self) -> None:
+        harness = MiSeatHarness()
+        harness.seed_angel_residue()
+        harness.run("BOTC_RevOpenSeatPick", params=["mode"], args=(2,))
+        self.assertTrue(harness.controls.note_visible)
+        # 天使那段文案在复位时就清掉了；革命者自己的正文由 BOTC_ManualDeathRender 重写。
+        self.assertEqual(harness.controls.note_text, "")
+        self.assertFalse(harness.controls.list_visible)
+        self.assertEqual(harness.controls.ok_text, "选择此人")
+
+        harness.run("BOTC_RevCloseSeatPick")
+        self.assertFalse(harness.controls.note_visible)
+        self.assertFalse(harness.controls.list_visible)
+
+    def test_lunatic_manual_kinds_never_inherit_previous_ok_or_note(self) -> None:
+        for kind in (0, 15, 21, 23, 24):
+            with self.subTest(kind=kind):
+                harness = MiSeatHarness()
+                harness.seed_angel_residue()
+                harness.run(
+                    "BOTC_ManInfoOpenSeats",
+                    params=["seat", "title", "kind"],
+                    args=(5, "t", kind),
+                )
+                self.assertFalse(harness.controls.note_visible)
+                self.assertEqual(harness.controls.note_text, "")
+                self.assertFalse(harness.controls.list_visible)
+                self.assertEqual(harness.controls.ok_text, DEFAULT_OK_TEXT)
 
     def test_manual_death_panel_still_overrides_ok_and_shows_list(self) -> None:
         harness = MiSeatHarness()

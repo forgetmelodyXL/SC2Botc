@@ -4713,6 +4713,7 @@ void   BOTC_AutoWakeReset ();
 void   BOTC_QueueWakeInsert (int q, int refOrd, int newOrd);
 int    BOTC_EvilSeatAt (int idx);
 void   BOTC_ManInfoOpenSeats (int seat, string title, int kind);
+void   BOTC_MiDialogHide (playergroup pg);
 bool   BOTC_TellerSeatFormClick (int q);
 void   BOTC_NobleOpen (int seat);
 void   BOTC_NobleOpen (int seat);
@@ -14645,7 +14646,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         }
         if (c == g_miCancel) {
             if (p == g_teller) {
-                DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+                BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
                 BOTC_MiUserCancelApply();   // 军团那步点取消 = 不屏蔽（疯子看到所有队友）
             }
             return true;
@@ -14653,7 +14654,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         // 【右上角 X】（用户 2026-11-01）：夜间答题框直接关掉，等同【取消】
         if (c == g_miX) {
             if (p == g_teller) {
-                DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+                BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
                 BOTC_MiUserCancelApply();
             }
             return true;
@@ -15693,7 +15694,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     }
     if (c == g_miCancel) {
         if (p == g_teller) {
-            DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             BOTC_MiUserCancelApply();   // 军团那步点取消 = 不屏蔽（疯子看到所有队友）
         }
         return true;
@@ -15701,7 +15702,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     // 【右上角 X】（用户 2026-11-01）：夜间答题框直接关掉，等同【取消】
     if (c == g_miX) {
         if (p == g_teller) {
-            DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             BOTC_MiUserCancelApply();
         }
         return true;
@@ -36388,7 +36389,7 @@ void BOTC_WakePopupsCloseAll () {
     DialogControlSetVisible(g_miOk, PlayerGroupAll(), false);
     DialogControlSetVisible(g_miCancel, PlayerGroupAll(), false);
     DialogControlSetVisible(g_miNote, PlayerGroupAll(), false);
-    DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+    BOTC_MiDialogHide(PlayerGroupAll());
     g_nobleSeat = 0;
     DialogSetVisible(g_nobleDlg, PlayerGroupAll(), false);
     g_engSeat = 0;
@@ -52373,7 +52374,7 @@ void BOTC_PlagueDoctorSeatApply () {
             return;
         }
         role = g_pdJinxRole - 1;
-        DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+        BOTC_MiDialogHide(PlayerGroupAll());
         g_miRole = -1;
         g_miSeat = 0;
         BOTC_AttachGrant(seat, role, false);
@@ -52409,7 +52410,7 @@ void BOTC_PlagueDoctorSeatApply () {
             BOTC_Notice(g_teller, "相克规则要求选一名与恶魔邻近的玩家。");
             return;
         }
-        DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+        BOTC_MiDialogHide(PlayerGroupAll());
         g_miRole = -1;
         g_miSeat = 0;
         BOTC_PlagueDoctorSetRole(seat, 93);
@@ -52422,7 +52423,7 @@ void BOTC_PlagueDoctorSeatApply () {
     // 相克：男爵 → 把这一名玩家变成刚才挑的外来者。
     if (g_pdJinxKind == 1) {
         role = g_pdJinxRole - 1;
-        DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+        BOTC_MiDialogHide(PlayerGroupAll());
         g_miRole = -1;
         g_miSeat = 0;
         BOTC_PlagueDoctorSetRole(seat, role);
@@ -52438,7 +52439,7 @@ void BOTC_PlagueDoctorSeatApply () {
     }
     // 相克：炸弹人（138）/ 镜像双子（64）→ 一名玩家变成该角色。
     role = g_pdJinxRole - 1;
-    DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+    BOTC_MiDialogHide(PlayerGroupAll());
     g_miRole = -1;
     g_miSeat = 0;
     BOTC_PlagueDoctorSetRole(seat, role);
@@ -62281,6 +62282,17 @@ void BOTC_BuildManInfo () {
     g_miExtra = "";
 }
 
+// 【共用答题框 · 关闭收口】（用户 2026-12-23）：所有复用 g_miDlg 的面板（天使庇护 / 追责、
+//   革命者、军团、牙噶巴卜、疯子手动信息、帽匠、典狱长、亡骨魔、醉酒二选一等）关闭时
+//   统一走这里，隐藏提示行与多选列表并清掉提示行文字，避免上一手文案留到下一块面板。
+//   确认键文案在每次打开时由 BOTC_MiSeatFieldsReset() 复位，这里不动。
+void BOTC_MiDialogHide (playergroup pg) {
+    DialogSetVisible(g_miDlg, pg, false);
+    DialogControlSetVisible(g_miNote, pg, false);
+    DialogControlSetVisible(g_mdList, pg, false);
+    libNtve_gf_SetDialogItemText(g_miNote, StringToText(""), pg);
+}
+
 // 【共用答题框布局复位】疯子假爪牙模式会临时启用第 3、4 个输入框并缩短前两个框。
 // 其它角色打开前统一恢复普通宽度并隐藏后两个框，避免残留控件叠在身份按钮上。
 void BOTC_MiSeatFieldsReset () {
@@ -62674,7 +62686,7 @@ void BOTC_GuideOpen (int seat, string extra, int autoHit) {
     DialogControlSetVisible(g_miCancel, PlayerGroupSingle(g_teller), false);
     DialogControlSetVisible(g_miNote, PlayerGroupSingle(g_teller), false);
     DialogControlSetVisible(g_miX, PlayerGroupSingle(g_teller), true);
-    DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+    BOTC_MiDialogHide(PlayerGroupAll());
     g_miSeat = seat;
     g_miRole = 156;
     g_miExtra = extra;
@@ -62958,7 +62970,7 @@ void BOTC_MiFnPickRole () {
     libNtve_gf_SetDialogItemText(g_pickClear, StringToText("取消"), PlayerGroupSingle(g_teller));
     BOTC_PickFilter(g_teller, false);
     if (role == 25) { BOTC_CerenShowGoblin(g_teller); }   // 【相克】洗脑师多放一格「哥布林」（用户 2026-10-14）
-    DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+    BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), true);
 }
 
@@ -62999,7 +63011,7 @@ void BOTC_MiFnSend () {
         if (!BOTC_SkillWorks(seat)) {
             BOTC_PmStore(g_teller, "【小精灵】" + BOTC_NameStr(seat) + " 中毒/酒鬼/提线木偶 → 这次能力失效，不放置「疯狂（小精灵）」标记。");
             g_pixiePickRole = 0;
-            DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             g_miSeat = 0;
             g_miRole = -1;
             return;
@@ -63026,7 +63038,7 @@ void BOTC_MiFnSend () {
         BOTC_PmStore(g_teller, "【小精灵】" + BOTC_NameStr(seat) + " 得知的镇民角色：" + g_roleName[tRole] + "；已在 " + BOTC_NameStr(a) + " 身上打好「疯狂（小精灵）」token。");
         g_pixiePickRole = 0;
         BOTC_GrimRender(g_teller);
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         return;
@@ -63047,7 +63059,7 @@ void BOTC_MiFnSend () {
         }
         g_tokOn[(((g_teller * 14) + (a + 1)) * 256) + 114] = true;
         BOTC_InfoSend(seat, BOTC_InfoSeatLine(a + 1), "赏金猎人");
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         BOTC_GrimRender(g_teller);
@@ -63067,7 +63079,7 @@ void BOTC_MiFnSend () {
         }
         g_miSeat = 0;
         g_miRole = -1;
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         return;
     }
     if (role != 22 && role != 23 && role != 24 && role != 25 && role != 72 && (a < 2 || b < 2 || a == b)) {
@@ -63088,7 +63100,7 @@ void BOTC_MiFnSend () {
         return;
     }
     if (role != 23) {
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
     }
     // 【祖母】只报孙子：打「孙子（祖母）」token + 一句话
     // 【镜像双子配对】（用户 2026-09-21）：填的是对立双子的座位号 + 他的身份
@@ -63096,7 +63108,7 @@ void BOTC_MiFnSend () {
         if (!BOTC_TwinPair(a, g_miFnRole)) {
             return;
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         return;
@@ -63266,7 +63278,7 @@ void BOTC_MiRoleBtn (int which) {
     }
     libNtve_gf_SetDialogItemText(g_pickClear, StringToText("取消"), PlayerGroupSingle(g_teller));
     BOTC_PickFilter(g_teller, false);
-    DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);       // 先把这个框收起来，别跟身份网格叠在一起（用户 2026-09-21）
+    BOTC_MiDialogHide(PlayerGroupSingle(g_teller));       // 先把这个框收起来，别跟身份网格叠在一起（用户 2026-09-21）
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), true);
 }
 
@@ -63283,7 +63295,7 @@ void BOTC_MiDreamerSend () {
         return;
     }
     msg = "【信息】你得知" + g_roleName[g_miRoleA] + "," + g_roleName[g_miRoleB] + "。";
-    DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+    BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
     BOTC_InfoSend(seat, msg, "筑梦师");
     // 【数学家】（用户 2026-09-21）：说书人给的两个身份里**一个都不是**那个人的真身 → 记一格「未正常生效」
     //   （身份索引口径：只看真身；两个里有一个对得上就不记）
@@ -65746,7 +65758,7 @@ void BOTC_ManInfoOk () {
         n = BOTC_TextNum(s);
         if (!g_halfPick || seat != g_halfBy) {
             BOTC_NoticeSub(g_teller, "这次半仙改选已经失效。");
-            DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+            BOTC_MiDialogHide(PlayerGroupAll());
             g_miSeat = 0;
             g_miRole = -1;
             return;
@@ -65770,7 +65782,7 @@ void BOTC_ManInfoOk () {
         }
         if (g_wardenAskBy == 0 || seat != g_wardenAskBy) {
             BOTC_NoticeSub(g_teller, "这次典狱长判定已经失效。");
-            DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+            BOTC_MiDialogHide(PlayerGroupAll());
             g_miSeat = 0;
             g_miRole = -1;
             return;
@@ -65783,7 +65795,7 @@ void BOTC_ManInfoOk () {
 
     // 【科学怪人状态面板】只用于查看，点关闭即可，不发送任何信息。
     if (g_miRole == 810) {
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         g_miText = "";
@@ -65804,7 +65816,7 @@ void BOTC_ManInfoOk () {
             BOTC_NoticeSub(g_teller, "先输入一段秘密短语再点【确定】。");
             return;
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         BOTC_InfoSend(seat, "【信息】你得知" + s, "牙噶巴卜");
         // 记录短语：之后每个白天在公聊里统计他说出的次数
         g_yaggaWord = s;
@@ -65827,7 +65839,7 @@ void BOTC_ManInfoOk () {
             return;
         }
         s = "你得知" + s + "。";
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         BOTC_InfoSend(seat, BOTC_InfoText(s), "说书人工具");
         g_miSeat = 0;
         g_miRole = -1;
@@ -65854,7 +65866,7 @@ void BOTC_ManInfoOk () {
             BOTC_NoticeSub(g_teller, "事务官得知的不能是他自己，换一个人。");
             return;
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         BOTC_InfoSend(seat, BOTC_InfoSeatLine(g_evilA), "事务官");
@@ -65885,7 +65897,7 @@ void BOTC_ManInfoOk () {
             BOTC_NoticeSub(g_teller, "两个框不能填同一个人。");
             return;
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         BOTC_InfoSend(seat, BOTC_InfoSeatPairLine(g_evilA, g_evilB), "骑士");
@@ -65907,7 +65919,7 @@ void BOTC_ManInfoOk () {
                 g_evilB = i;
             }
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         if (g_evilA < 2 || g_evilB < 2 || g_evilA == g_evilB) {
@@ -65945,7 +65957,7 @@ void BOTC_ManInfoOk () {
             BOTC_NoticeSub(g_teller, "新的熟客不能是当前「醉酒」标记的玩家。");
             return;
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         g_miKind = 0;
@@ -65987,7 +65999,7 @@ void BOTC_ManInfoOk () {
             BOTC_NoticeSub(g_teller, "店小二本人不能作为他得知的两名玩家。");
             return;
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         BOTC_InfoSend(seat, BOTC_InfoSeatNumPairLine(g_evilA, g_evilB), "店小二");
@@ -66007,7 +66019,7 @@ void BOTC_ManInfoOk () {
             return;
         }
         BOTC_InfoSend(seat, "【信息】你得知" + s, "郎中");
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         return;
@@ -66027,7 +66039,7 @@ void BOTC_ManInfoOk () {
         if (n >= 1 && n <= 12) {
             g_evilB = n + 1;
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         BOTC_LegionLunaticApply(g_evilA, g_evilB);
@@ -66050,7 +66062,7 @@ void BOTC_ManInfoOk () {
         g_mezeSay = 0;
         g_mezeSayNight = 0;
         g_mezeDone = false;
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         return;
@@ -66094,7 +66106,7 @@ void BOTC_ManInfoOk () {
         else {
             BOTC_PmStore(g_teller, "【解谜大师】已告诉 " + BOTC_NameStr(seat) + "（错误信息）：" + s2 + "。");
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         g_puzzleGuessRight = false;
@@ -66110,7 +66122,7 @@ void BOTC_ManInfoOk () {
             return;
         }
         BOTC_InfoSend(seat, BOTC_InfoSeatRoleLine(n + 1, 38), "假疯子");
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         g_specMode = 0;
@@ -66126,7 +66138,7 @@ void BOTC_ManInfoOk () {
         else {
             BOTC_InfoSend(seat, "【信息】你得知没有目标。", "疯子刀人");
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         g_specMode = 0;
@@ -66142,7 +66154,7 @@ void BOTC_ManInfoOk () {
             return;
         }
         BOTC_InfoSend(seat, BOTC_InfoSeatRoleLine(n + 1, 104), "国王");
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         g_specMode = 0;
@@ -66158,7 +66170,7 @@ void BOTC_ManInfoOk () {
             return;
         }
         BOTC_InfoSend(seat, BOTC_InfoSeatLine(n + 1), "唱诗男孩");
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         return;
@@ -66220,7 +66232,7 @@ void BOTC_ManInfoOk () {
                 BOTC_NoticeSub(g_teller, "请选择一名善良玩家。");
                 return;
             }
-            DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             s2 = "【信息】你得知寡妇在场。";
             BOTC_InfoSend(g_evilA, s2, "寡妇");
             g_miSeat = 0;
@@ -66230,7 +66242,7 @@ void BOTC_ManInfoOk () {
         }
         // 【疯子 × 国王】（用户 2026-11-02）：和书生一致，说书人点【确认】= 告诉疯子「国王在场」。
         if (kind == 18) {
-            DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             s2 = "【信息】你得知国王在场。";
             BOTC_InfoSend(seat, s2, "国王");
             g_miSeat = 0;
@@ -66255,7 +66267,7 @@ void BOTC_ManInfoOk () {
                 BOTC_NoticeSub(g_teller, "提线木偶不能是疯子自己的座位，请重新填写。");
                 return;
             }
-            DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             s2 = "【信息】你得知" + BOTC_NameStr(g_evilA) + " 是提线木偶。";
             BOTC_LunInfoAdd(seat, BOTC_NameStr(g_evilA) + "是提线木偶");
             BOTC_PmStore(g_teller, "【疯子·假提线】已发给 " + BOTC_NameStr(seat) + "：「" + s2 + "」");
@@ -66269,7 +66281,7 @@ void BOTC_ManInfoOk () {
         //   校验：① 必须在场 ② 不能是哲学家本人 ③ 真身必须是哲学家选的那个角色。
         if (kind == 28) {
             if (seat < 2 || seat > 13 || g_philoRoleBy[seat] <= 0) {
-                DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+                BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
                 g_philoDrunkPickSeat = 0;
                 g_miSeat = 0;
                 g_miRole = -1;
@@ -66289,7 +66301,7 @@ void BOTC_ManInfoOk () {
                 return;
             }
             g_philoDrunkChosen[seat] = g_evilA;
-            DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             g_philoDrunkPickSeat = 0;
             g_miSeat = 0;
             g_miRole = -1;
@@ -66303,7 +66315,7 @@ void BOTC_ManInfoOk () {
         //   非法输入仅提示，不收起弹窗，也不解除 g_courtPick 的夜序推进保护。
         if (kind == 29) {
             if (seat < 2 || seat > 13 || g_courtBy != seat || !g_courtPick) {
-                DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+                BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
                 g_courtPick = false;
                 g_courtBy = 0;
                 g_miSeat = 0;
@@ -66317,7 +66329,7 @@ void BOTC_ManInfoOk () {
                 return;
             }
             g_courtPick = false;
-            DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             g_miSeat = 0;
             g_miRole = -1;
             g_miKind = 0;
@@ -66331,7 +66343,7 @@ void BOTC_ManInfoOk () {
             if (g_evilA < 2) {
                 return;
             }
-            DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             s2 = "【信息】你得知" + BOTC_NameStr(g_evilA) + " 是疯子。";
             // 分散发送（用户 2026-12-14）：假疯子确认后立即单独私聊发给疯子。
             BOTC_LunInfoAdd(seat, BOTC_NameStr(g_evilA) + "是疯子");
@@ -66388,7 +66400,7 @@ void BOTC_ManInfoOk () {
                 BOTC_NoticeSub(g_teller, "先填 1~12 的座位号，多个用英文逗号隔开。");
                 return;
             }
-            DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             // 【疯子·假疯子刀人】（用户 2026-11-10）：格式必须和真恶魔收到的一字不差
             //   （真恶魔收到的是「【信息】疯子选择了Y。」，见 BOTC_LunaticPickNotify），
             //   否则疯子一眼就能看出自己不是恶魔。
@@ -66407,7 +66419,7 @@ void BOTC_ManInfoOk () {
                 BOTC_NoticeSub(g_teller, "先填一个正确的角色名。");
                 return;
             }
-            DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             s2 = "【信息】疯子选择了" + g_roleName[i] + "。";
             BOTC_InfoSend(seat, s2, "疯子·奥赫");
             g_miSeat = 0;
@@ -66417,7 +66429,7 @@ void BOTC_ManInfoOk () {
         }
         // 【书生 × 疯子】：确认 = 把「书生在场」单独私聊发给疯子。
         if (kind == 16) {
-            DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             BOTC_LunInfoAdd(seat, "书生在场");
             BOTC_PmStore(g_teller, "【书生】已告诉疯子 " + BOTC_NameStr(seat) + "：「书生在场」。");
             g_miSeat = 0;
@@ -66431,7 +66443,7 @@ void BOTC_ManInfoOk () {
                 BOTC_NoticeSub(g_teller, "先填一个 1~12 的座位号。");
                 return;
             }
-            DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             BOTC_LunInfoAdd(seat, BOTC_NameStr(g_evilA) + "是国王");
             BOTC_PmStore(g_teller, "【国王·假信息】已告诉疯子 " + BOTC_NameStr(seat) + "：「" + BOTC_NameStr(g_evilA) + " 是国王」。");
             g_evilA = -1;
@@ -66463,7 +66475,7 @@ void BOTC_ManInfoOk () {
                 BOTC_NoticeSub(g_teller, "至少填写一名善良玩家的座位号。");
                 return;
             }
-            DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             s2 = "【信息】你得知所有善良玩家：" + s2 + "。";
             BOTC_InfoSeat(seat, s2);
             BOTC_PmStore(g_teller, "【军团】已手动发给疯子 " + BOTC_NameStr(seat) + "：「" + s2 + "」");
@@ -66497,7 +66509,7 @@ void BOTC_ManInfoOk () {
         if (g_evilA < 2 && g_evilB < 2 && g_evilC < 2 && g_evilD < 2) {
             return;
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         s2 = "";
         if (kind == 2) {
             // 贤者（59）：两个玩家，其中一个是杀死他的那只恶魔（用户 2026-09-21）
@@ -66566,7 +66578,7 @@ void BOTC_ManInfoOk () {
         return;
     }
     if (g_miRole == 40) {
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         if (StringLength(g_miText) > 0) {
             BOTC_InfoSend(g_miSeat, BOTC_InfoText(g_miText), "邪恶信息");
         }
@@ -66638,7 +66650,7 @@ void BOTC_ManInfoOk () {
     if (n > 12) {
         n = 9;
     }
-    DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+    BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
     // 【数学家】核对（用户 2026-09-21）：说书人填的数字和真身不符 → 记一格「未正常生效」
     //   ⚠ 以前这段被塞进了 if (role == 3) 里面，所以只有厨师会核；现在挪到所有数字题的前面：
     //     厨师 3 / 共情者 4 / 侍女 24 / 钟表匠 47 / 数学家 50 / 神谕者 53 都会核（杂耍艺人 58 单独判区间）
@@ -66753,7 +66765,7 @@ void BOTC_ManInfoYesNo (int yes) {
         if (yes == 2) {
             ans = "【信息】你得知相同。";
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         BOTC_InfoSend(seat, ans, "钦天监");
         g_miSeat = 0;
         g_miRole = -1;
@@ -66769,7 +66781,7 @@ void BOTC_ManInfoYesNo (int yes) {
         if (yes == 2) {
             ans = "【信息】你得知双方均势。";
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         BOTC_InfoSend(seat, ans, "将军");
         g_miSeat = 0;
         g_miRole = -1;
@@ -66778,7 +66790,7 @@ void BOTC_ManInfoYesNo (int yes) {
     // 【帽匠 · 茶会换角色】（用户 2026-11-09）：是 → 弹恶魔 / 爪牙角色网格；否 / X → 这一位不换。
     if (g_miRole == 818) {
         seat = g_miSeat;
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miRole = -1;
         if (yes != 0) {
             BOTC_HatRoleOpenGrid(seat);
@@ -66808,14 +66820,14 @@ void BOTC_ManInfoYesNo (int yes) {
         else {
             BOTC_VigPoison(g_vigB);
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miRole = -1;
         return;
     }
     // 【二选一醉酒】（用户 2026-10-16）：左边 = 候选 A，右边 = 候选 B，点谁谁醉
     if (g_miRole == 807) {
         BOTC_DrunkPickApply(yes);
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miRole = -1;
         return;
     }
@@ -66826,7 +66838,7 @@ void BOTC_ManInfoYesNo (int yes) {
         if (yes != 0) {
             ans = "【信息】你得知善良。";
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         BOTC_InfoSeat(seat, ans);
         BOTC_PmStore(g_teller, "【村夫】已把「" + ans + "」发给 " + BOTC_NameStr(seat) + "。");
         // 【村夫 × 数学家】（用户 2026-12-17）：答案和目标的登记阵营不符 → 记一格「未正常生效」
@@ -66849,7 +66861,7 @@ void BOTC_ManInfoYesNo (int yes) {
         if (yes != 0) {
             ans = "【信息】你得知是";
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         if (seat >= 1 && seat <= 13) {
             BOTC_InfoSeat(seat, ans);
         }
@@ -66865,14 +66877,14 @@ void BOTC_ManInfoYesNo (int yes) {
         return;
     }
     if (g_miRole == 811) {
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         BOTC_EnvoyAnswer(yes != 0);
         return;
     }
     if (g_miRole == 812) {
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         BOTC_BrokerAnswer(yes != 0);
@@ -66880,7 +66892,7 @@ void BOTC_ManInfoYesNo (int yes) {
     }
     // 【半兽人 × 陌客 / 间谍】（用户 2026-11-11）：击杀 / 不杀。
     if (g_miRole == 805) {
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         g_miSeat = 0;
         g_miRole = -1;
         BOTC_LycanAnswer(yes);
@@ -66906,7 +66918,7 @@ void BOTC_ManInfoYesNo (int yes) {
                 ans = "【信息】你得知是";
             }
         }
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         BOTC_InfoSeat(seat, ans);
         tru = BOTC_TrueYesNoAns(g_miRole, seat);
         if (tru >= 0 && tru != yes) {
@@ -66931,7 +66943,7 @@ void BOTC_ManInfoYesNo (int yes) {
     if (tru >= 0 && tru != yes) {
         BOTC_MalfNote(seat, "占卜师的答案和真身不符");
     }
-    DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+    BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
     BOTC_InfoSeat(seat, "【信息】你得知" + ans);
     BOTC_PmStore(g_teller, "占卜师：已把「" + ans + "」发给 " + BOTC_NameStr(seat) + "。");
     g_miSeat = 0;
@@ -73755,11 +73767,8 @@ void BOTC_ManualDeathConfirm () {
     }
     picked = BOTC_ManualDeathSelectedText();
     n = 0;
-    DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+    BOTC_MiDialogHide(PlayerGroupAll());
     DialogControlSetVisible(g_mdList, PlayerGroupAll(), false);
-    // 【关面板时收掉提示行】（用户 2026-12-23）：军团 / 牙噶巴卜 / 小怪宝等也会写提示行，
-    //   关闭时和列表一起收，避免残留到下一块共用弹窗。
-    DialogControlSetVisible(g_miNote, PlayerGroupAll(), false);
     // 【赏金猎人设置调整】（用户 2026-11-09）：把选中的善良玩家转为邪恶，受圣洁之魂上限限制。
     if (g_mdRole == 90) {
         for (q = 2; q <= 13; q += 1) {
@@ -73853,9 +73862,8 @@ void BOTC_ManualDeathCancel () {
         return;
     }
     old = g_mdRole;
-    DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+    BOTC_MiDialogHide(PlayerGroupAll());
     DialogControlSetVisible(g_mdList, PlayerGroupAll(), false);
-    DialogControlSetVisible(g_miNote, PlayerGroupAll(), false);
     g_mdOpen = false;
     g_mdRole = 0;
     g_mdSrc = 0;
@@ -73926,12 +73934,8 @@ void BOTC_AngelBuildDialogs () {
 
 void BOTC_AngelCloseTarget () {
     int q;
-    DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+    BOTC_MiDialogHide(PlayerGroupAll());
     DialogControlSetVisible(g_mdList, PlayerGroupAll(), false);
-    // 【关闭时清掉庇护提示行】（用户 2026-12-23）：提示行只在天使面板里写，收面板时一起收，
-    //   不让「选择接受庇护的候选玩家…」留到下一块共用弹窗。
-    DialogControlSetVisible(g_miNote, PlayerGroupAll(), false);
-    libNtve_gf_SetDialogItemText(g_miNote, StringToText(""), PlayerGroupAll());
     g_mdOpen = false;
     g_mdRole = 0;
     g_mdSrc = 0;
@@ -74765,7 +74769,7 @@ void BOTC_RevOpenSeatPick (int mode) {
 void BOTC_RevCloseSeatPick () {
     int q;
     if (g_mdRole == 178) {
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
     }
     g_revPickMode = 0;
     g_revSelA = 0;
@@ -75926,7 +75930,7 @@ void BOTC_HatRoleAsk (int q) {
     DialogControlSetVisible(g_miCancel, PlayerGroupSingle(g_teller), false);
     DialogControlSetVisible(g_miNote, PlayerGroupSingle(g_teller), true);
     DialogControlSetVisible(g_miX, PlayerGroupSingle(g_teller), true);
-    DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+    BOTC_MiDialogHide(PlayerGroupAll());
     if (BOTC_IsDemonSeat(q)) {
         kind = "恶魔";
         note = "选「是」后弹出恶魔角色列表；选「否」这位保持不变。";
@@ -77342,7 +77346,7 @@ void BOTC_InfoPopupClosePending () {
         return;
     }
     k = g_miKind;
-    DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+    BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
     // 【疯子 · 假疯子】（用户 2026-11-10）：这里只是「随唤离场」把当前框收掉，
     //   不能顺带再弹下一条追问（提线木偶取消会接假疯子追问，假疯子取消会接假爪牙），
     //   否则新框会盖到下一位身上。
@@ -77470,7 +77474,7 @@ void BOTC_WakeActionPanelsClose (int q) {
         BOTC_GudiaoClose();
     }
     else if (g_miDlg > 0 && g_miSeat == q && g_miRole != 801 && g_miRole != 802 && g_miRole != 803 && g_miRole != 808) {
-        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+        BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         // 【哲学家醉酒目标选择框被收回】（用户 2026-11-29）：清空上下文，避免下一次再弹时错位；
         //   g_philoDrunkChosen 保持 0，BOTC_PhiloDrunkTargetFor 自动回退到座位号最小的同角色玩家。
         if (g_miRole == 41 && g_miKind == 28) {
@@ -80130,7 +80134,7 @@ void BOTC_HalfImmortalApply (int p, int slot, int seat) {
     g_halfOriginal = 0;
     g_miSeat = 0;
     g_miRole = -1;
-    DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+    BOTC_MiDialogHide(PlayerGroupAll());
     // 【数学家 × 更换选择目标】（Wiki 规则）：成功改选使生效目标 ≠ 玩家选择目标 → 给该玩家记一格「未正常生效」。
     //   同一玩家多项改选只记一次（BOTC_MalfMark 自带去重）。
     BOTC_MalfMark(p);
@@ -80633,7 +80637,7 @@ void BOTC_GudiaoClose () {
     DialogControlSetVisible(g_miOk, PlayerGroupAll(), false);
     DialogControlSetVisible(g_miCancel, PlayerGroupAll(), false);
     DialogControlSetVisible(g_miNote, PlayerGroupAll(), false);
-    DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+    BOTC_MiDialogHide(PlayerGroupAll());
 }
 
 void BOTC_GudiaoOpen (int p) {
@@ -80838,7 +80842,7 @@ void BOTC_WardenClear (int p, bool sourceGone) {
         g_wardenAskBy = 0;
         g_wardenCandN = 0;
         if (g_miRole == 814) {
-            DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+            BOTC_MiDialogHide(PlayerGroupAll());
             g_miSeat = 0;
             g_miRole = -1;
         }
@@ -80923,7 +80927,7 @@ void BOTC_WardenKillChoice (int q) {
     g_wardenAsk = false;
     g_wardenAskBy = 0;
     g_wardenCandN = 0;
-    DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+    BOTC_MiDialogHide(PlayerGroupAll());
     BOTC_PmStore(g_teller, "【典狱长】上一批无人死于处决 → 说书人选择 " + BOTC_NameStr(q) + " 在本轮死亡。");
     BOTC_DemonStrike(p, 163, q, false);
     if (BOTC_SeatDead(q)) {
@@ -83882,7 +83886,7 @@ void BOTC_NightSkillReset () {
     }
     // 【小怪宝 / 军团·死亡目标】跨夜必须彻底清空，避免上一夜的已选座位残留。
     if ((g_mdOpen || g_mdAsk || g_miRole == 816) && g_miDlg > 0) {
-        DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+        BOTC_MiDialogHide(PlayerGroupAll());
         DialogControlSetVisible(g_mdList, PlayerGroupAll(), false);
         if (g_miRole == 816) {
             g_miRole = -1;
@@ -87254,7 +87258,7 @@ void BOTC_DrunkPickClose () {
     if (g_miRole != 807) {
         return;
     }
-    DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+    BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
     g_miSeat = 0;
     g_miRole = -1;
     g_dkKind = 0;
@@ -92292,7 +92296,7 @@ void BOTC_SeatChangeUiCancel () {
     DialogControlSetVisible(g_miOk, PlayerGroupAll(), false);
     DialogControlSetVisible(g_miCancel, PlayerGroupAll(), false);
     DialogControlSetVisible(g_miNote, PlayerGroupAll(), false);
-    DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+    BOTC_MiDialogHide(PlayerGroupAll());
     g_nobleSeat = 0;
     DialogSetVisible(g_nobleDlg, PlayerGroupAll(), false);
     g_engSeat = 0;
