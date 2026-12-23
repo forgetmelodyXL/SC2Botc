@@ -472,12 +472,13 @@ class BluffSendButtonTextTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.body = function_body("BOTC_BluffSendBtnText")
 
-    def run_text(self, summoner: bool, minion: bool, lunatic: bool) -> str:
+    def run_text(self, summoner: bool, minion: bool, lunatic: bool, hermit: bool = False) -> str:
         scope = {"g_teller": TELLER}
         funcs = {
             "BOTC_BluffSummonerMode": lambda: summoner,
             "BOTC_BluffMinBtnOn": lambda: minion,
             "BOTC_BluffLunBtnOn": lambda: lunatic,
+            "BOTC_BluffHermitBtnOn": lambda: hermit,
         }
         return str(run_function_body(self.body, scope, funcs))
 
@@ -495,6 +496,13 @@ class BluffSendButtonTextTests(unittest.TestCase):
 
     def test_demons_with_lunatic_lists_both(self) -> None:
         self.assertEqual(self.run_text(False, False, True), "发送给所有恶魔、所有疯子")
+
+    def test_hermit_target_is_listed_last(self) -> None:
+        # 【发放给所有隐士】（用户 2026-12-23）：沿用追加顺序，隐士排在疯子之后。
+        self.assertEqual(
+            self.run_text(False, True, True, True),
+            "发送给所有恶魔、所有爪牙、所有疯子、所有隐士",
+        )
 
 
 class BluffSendRecipientTests(unittest.TestCase):

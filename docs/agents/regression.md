@@ -110,6 +110,21 @@
 - 更早的角色（哲学家 56 / 炼金术士 95 / 科学怪人 132 / 自定义角色插入的早位次）必须先行动，`BOTC_FirstNightInfoHasEarlierWake(ord)` 让位而不是抢跑；位次排在互认之后的自定义角色不得挡住互认。
 - 覆盖见 `tools/tests/test_first_night_evil_info.py`（24 条：正常首夜 / 夜号 0 / 第二夜不重复 / 一局一次 / 让位 / 自定义位次 / 无爪牙 / 未入座 / 提线木偶 / 内置剧本手动唤醒补发 / 自定义剧本手动唤醒补发 / 补发幂等 / 补发让位 / 毕业考试不补发 / 自动与手动不重复 / 接线守卫）。
 
+### 疯子 × 认知偏差隐士 · 按座位逐个发放（2026-12-23）
+
+- 场上同时有疯子（38）与「以为自己是恶魔」的隐士（174）时，两者都要被认知为恶魔：各自一套假疯子 / 假爪牙 / 假提线木偶，逐个弹窗、逐个发送；不得只发给其中一个、也不得把同一份内容群发（`BOTC_LunBiasScan()` / `BOTC_LunBiasFakeNext()` / `BOTC_LunBiasMarionetteNext()`）。
+- 记录全部按座位：`g_lunMin[(seat*4)+k]`、`g_lunFake[seat]`、`g_lunFakeKillNight[seat]`；换座位由 `BOTC_SwapPerSeatRuntime()` 跟着搬，新局由 `BOTC_ResetGameVars()` 清零。
+- 单人场景不变：只有疯子时照旧一套；只有隐士（没有真疯子）时首夜不发假爪牙 / 假提线（`BOTC_LunHasRealLunatic()` 守住入口）；哲学家 / 食人族借来的疯子沿用旧口径，不额外占一份。
+- 隐士判定只看座位状态（真身 174 + 魔典认知卡是恶魔），内置剧本与自定义剧本同一口径；悟道者 / 提线木偶的假隐士（真身 118 / 93）不算。
+- 【唤醒下一个】提前收起假疯子弹窗时由 `BOTC_LunBiasSkipRest()` 一并跳过剩余座位，不补弹新框盖住下一位的唤醒面板。
+- 覆盖见 `tools/tests/test_lunatic_hermit_bias.py`。
+
+### 不在场身份 · 发放给所有隐士（2026-12-23）
+
+- 目标弹窗第 4 项「所有隐士」只在「剧本含疯子 38 + 隐士 174 且场上有真身 174 的隐士」时出现（`BOTC_BluffHermitBtnOn()`），其余情况隐藏；点击走 `BOTC_BluffSendToAllHermits()`，按 `BOTC_SeatTrueRole(q) == 174` 收集目标，悟道者 / 提线木偶的假隐士不算。
+- 3 个身份的校验、文案、去重与「最新一份覆盖旧的」沿用 `BOTC_BluffGiveTo()`；空位口径与其它发送端一致（至少 1 个身份）。
+- 覆盖见 `tools/tests/test_bluff_hermit_target.py` 与 `tools/tests/test_bluff_roll.py`。
+
 ### 书生
 
 - 书生不进入普通唤醒链；只有带激活 token 171 的恶魔在夜序 70 触发一次额外行动，行动后或来源当晚中毒、醉酒时移回该能力者，黎明不清除。
