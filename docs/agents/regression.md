@@ -260,7 +260,7 @@
 
 - 角色只存在于传奇候选：`g_roleName[182] = "骗人精"`、`g_roleTeam[182] = 4`、`g_roleAlign[182] = 0`，`g_roleTag` / `g_roleTargets` / `g_roleAct` 均为 0；没有 `g_noAllFirst[182]` / `g_noAllOther[182]`，不进夜序、不唤醒、不弹能力面板、不参与 Rs 随机配板与全员追忆。
 - 能力文本与详情页取钟楼百科原文「每局游戏限一次，一名善良玩家可能会得知“有问题”的信息。」；`g_roleKey[182]` 与能力类别（18 能力效果干扰 / 26 限次能力）已登记，关键词沿用既有 `BOTC_KeyColor`，不得另写上色。token 229「失去能力（骗人精）」绑定 182，`g_tokIcon[229] = ""` 只显示文字，系统不自动放置、不参与限次判定。
-- 预设板 1–17 的 `g_boardLegacy` 都包含 182，`BOTC_LegacyApply()` 对内置剧本强制 `g_legacyOn[182] = false`；自定义剧本 7、空板 101 与未合并的 18/19 不加入，`BOTC_BoardLegacyAddAll(182)` 不得出现。
+- 预设板 1–17 不再包含 182，板 101 不动；自定义剧本 7 的「传奇/奇遇」可勾选 182，选中后 `g_boardLegacy[7]` 有它但 `BOTC_LegacyApply()` 强制 `g_legacyOn[182] = false`，由说书人自行开启。板 18 的「默认加入且默认开启」等 `feat/graduation-exam-board` 合入后再补，本分支不得出现 `g_boardLegacyN[18]`。创建自定义角色的图标选择入口不得列出 182（`BOTC_CIconCatalogBuild()` 显式 `r == 182` 跳过）。
 - token 可见性：`BOTC_TokHidden(229)` / `BOTC_IsHiddenTok(229)` 走 `BOTC_BoardLegacyHas(182) || BOTC_RoleInPlay(182)`；板 101 或自定义剧本未选 182 时不可见，剧本有 182 时可见，不得绕过剧本边界常驻。
 - 中途加入：`BOTC_RoleInScript(182)` 永远为假（182 不进 `g_boardRole`）；`BOTC_PickModeRoleAllowed()` 额外拦「team 4 且剧本外」；传奇角色面板 `BOTC_LegacyRowToggle()` 在 `g_started` 后点 182 直接提示拒绝；巫婆 `role > 174`、召唤师 team 3 两道旧边界仍然挡住 182。改身份 / 赋予能力 / 巫婆 / 哲学家 / 召唤师都不得把 182 变成座位身份或让其能力生效。
 - 容量：15 个 `g_tip*` / `g_tipAbility*` 数组为 183（`0..182`），`g_roleKey` 为 183，`g_roleAbilCat` 为 `5673`（`183 × 31`），`BOTC_AbilCatMark` 放宽到 `182`；`tools/botc.cmd role index --check`、`role audit --all` 与 `tools/tests/test_fibbin_182.py` 覆盖。

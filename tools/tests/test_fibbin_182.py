@@ -176,23 +176,42 @@ class FibbinBoardCandidateTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.script = load_script()
 
-    def test_preset_boards_1_to_17_get_candidate(self) -> None:
-        self.assertIn(
-            "    // 【骗人精（182）】只挂预设板 1..17（自定义剧本 7、空板 101 与未合并的 18/19 不动），默认关闭。\n"
-            "    for (b = 1; b <= 17; b += 1) {\n"
-            "        if (b == 7) { continue; }\n"
-            "        g_boardLegacy[(b * 8) + g_boardLegacyN[b]] = 182;\n"
-            "        g_boardLegacyN[b] += 1;\n"
-            "    }",
-            self.script,
-        )
+    def test_no_preset_board_candidate_1_to_17(self) -> None:
+        # 预设板 1–17 不再写 182 候选；只剩自定义剧本（7）的勾选路径。
+        self.assertNotRegex(self.script, r"g_boardLegacy\[[^\]]*\] = 182;")
+        self.assertIn("预设板 1–17 不再列候选", self.script)
 
     def test_board_101_is_not_touched(self) -> None:
         self.assertNotIn("g_boardLegacy[(101 * 8)", self.script)
         self.assertNotIn("BOTC_BoardLegacyAddAll(182)", self.script)
 
-    def test_default_off_for_builtin_boards(self) -> None:
-        self.assertIn("g_legacyOn[182] = false;        // 【骗人精（182）】内置剧本默认关闭", self.script)
+    def test_board_18_deferred_until_merge(self) -> None:
+        # 板 18 在合并前不是合法板号，本分支不写无效占位。
+        self.assertNotIn("g_boardLegacyN[18]", self.script)
+        self.assertNotIn("g_boardLegacy[(18 * 8)", self.script)
+        self.assertIn("板 18「毕业考试」默认加入并默认开启", self.script)
+
+    def test_default_off_for_custom_and_preset(self) -> None:
+        self.assertIn(
+            "    // 【骗人精（182）】自定义剧本（7）选到后也默认关闭，由说书人自行决定是否开启（用户 2026-12-23）；\n"
+            "    //   预设板只在板 18「毕业考试」默认开启，等 feat/graduation-exam-board 合入、18 成为合法板号后再改这里。\n"
+            "    g_legacyOn[182] = false;",
+            self.script,
+        )
+
+    def test_custom_board_can_pick_fibbin_but_not_deal_it(self) -> None:
+        start = self.script.index("bool BOTC_CustomRoleVisible (int r) {")
+        visible = self.script[start : self.script.index("\n}", start)]
+        self.assertNotIn("182", visible)
+        self.assertIn("if (g_roleTeam[r] == 4) { g_legendN = g_legendN + 1; }", self.script)
+        # 自定义剧本同步进 g_boardRole 时跳过 team 4/5，182 不会成为座位身份。
+        self.assertIn("if (g_roleTeam[r] == 4 || g_roleTeam[r] == 5) {", self.script)
+
+    def test_custom_role_icon_catalog_excludes_fibbin(self) -> None:
+        start = self.script.index("void BOTC_CIconCatalogBuild () {")
+        catalog = self.script[start : self.script.index("\n}", start)]
+        self.assertIn("for (r = 0; r <= 178; r += 1) {", catalog)
+        self.assertIn("if (r == 182) {", catalog)
 
 
 class FibbinMidGameBlockTests(unittest.TestCase):

@@ -20336,8 +20336,10 @@ void BOTC_LegacyApply (int b) {
         g_legacyOn[175] = false;        // 【私货商人·疯子助手】内置剧本默认关闭
         g_legacyOn[177] = false;        // 【天使（177）】内置剧本默认关闭（用户 2026-12-07）
         g_legacyOn[178] = false;        // 【革命者（178）】内置剧本默认关闭
-        g_legacyOn[182] = false;        // 【骗人精（182）】内置剧本默认关闭
     }
+    // 【骗人精（182）】自定义剧本（7）选到后也默认关闭，由说书人自行决定是否开启（用户 2026-12-23）；
+    //   预设板只在板 18「毕业考试」默认开启，等 feat/graduation-exam-board 合入、18 成为合法板号后再改这里。
+    g_legacyOn[182] = false;
 }
 
 // 【私货商人·邪恶茶会 · 跳过原因】：开局公告和首夜建群共用同一套互斥判定。
@@ -32802,7 +32804,6 @@ void BOTC_TokOrderBuild () {
 void BOTC_GrimInitData () {
     int i;
     int j;
-    int b;
 
     // 圆桌坐标表：对话框 1170 x 1040，圆心 (572,520)，半径 422/403，
     // 第 0 席在正下方，之后逆时针均分----n 个玩家就正好围成一个圈，不留空位。
@@ -33905,12 +33906,9 @@ g_boardRole[(12 * 256) + 22] = 111;
     BOTC_BoardLegacyAddAll(177);
     // 【革命者（178）】：除自定义剧本（7）外，所有内置剧本都列出；与 177 一样默认关闭。
     BOTC_BoardLegacyAddAll(178);
-    // 【骗人精（182）】只挂预设板 1..17（自定义剧本 7、空板 101 与未合并的 18/19 不动），默认关闭。
-    for (b = 1; b <= 17; b += 1) {
-        if (b == 7) { continue; }
-        g_boardLegacy[(b * 8) + g_boardLegacyN[b]] = 182;
-        g_boardLegacyN[b] += 1;
-    }
+    // 【骗人精（182）】预设板 1–17 不再列候选，板 101 空板不动；
+    //   自定义剧本（7）在「传奇/奇遇」里由说书人自行勾选，选中后默认关闭（见 BOTC_LegacyApply）。
+    //   板 18「毕业考试」默认加入并默认开启，等 feat/graduation-exam-board 合入、18 成为合法板号后再补。
     // 【私货商人·疯子助手（175）】（用户 2026-12-04）：只挂到含疯子（38）的内置剧本（4/6/8/14/15/16/17）；
     //   自定义剧本（7）由说书人在面板里手动选择。启用状态默认关闭。
     g_boardLegacy[(4 * 8) + g_boardLegacyN[4]] = 175;  g_boardLegacyN[4] += 1;
@@ -110678,6 +110676,11 @@ void BOTC_CIconCatalogBuild () {
     BOTC_GridCatalogClear();
     for (r = 0; r <= 178; r += 1) {
         if (r >= 143 && r <= 147) {
+            continue;
+        }
+        // 【骗人精（182）】只是传奇角色，不是自定义角色图标集成员（用户 2026-12-23）；
+        //   上面的循环上限虽已停在 178，这里仍显式锁死，防止以后放大扫描范围时误收。
+        if (r == 182) {
             continue;
         }
         t = BOTC_RoleTeam(r);

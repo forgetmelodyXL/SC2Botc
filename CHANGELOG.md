@@ -5,7 +5,10 @@
 ## 2026-12-23
 
 ### 新功能
-- 【传奇角色 · 骗人精（182）】按钟楼百科「Fibbin」接入传奇角色：能力「每局游戏限一次，一名善良玩家可能会得知“有问题”的信息。」，是否触发、给哪条信息、何时放 token 全由说书人裁定；脚本只接元数据、角色详情、关键词与 token 229「失去能力（骗人精）」，不自动判触发、不改写信息、不放 token，不进夜序 / 唤醒 / 能力面板 / 板池 / Rs 随机配板 / 全员追忆。预设板 1–17 通过 `g_boardLegacy` 加入候选并由 `BOTC_LegacyApply()` 强制默认关闭，板 7 自定义 / 101 空板 / 18–19 未合并分支不加入；开局后传奇角色面板与身份标记 /【赋予能力】/ 巫婆 / 哲学家 / 召唤师等选角统一拒绝 182。token 229 按 `BOTC_BoardLegacyHas(182) || BOTC_RoleInPlay(182)` 显示，剧本不含骗人精时隐藏。同步扩容 15 个 `g_tip*` / `g_tipAbility*` 数组到 183、`g_roleKey` 到 183、`g_roleAbilCat` 到 `5673`，`BOTC_AbilCatMark` 放宽到 182；新增 `roles/role_182_fibbin.json` 与 `tools/tests/test_fibbin_182.py`，更新 `test_hermit_completion.py` 的容量断言与详情段边界。角色图已入库：`assets/source/role_182_fibbin.png`（300×300 RGBA）转为 `assets/game/botc_role182.dds`（256×256、未压缩 BGRA32、128 字节标准头、单 mip、262,272 字节），源图与产物都走 Git LFS；该角色无夜序，不需要夜序图。本轮未 build、未实机。
+- 【传奇角色 · 骗人精（182）】按钟楼百科「Fibbin」接入传奇角色：能力「每局游戏限一次，一名善良玩家可能会得知“有问题”的信息。」，是否触发、给哪条信息、何时放 token 全由说书人裁定；脚本只接元数据、角色详情、关键词与 token 229「失去能力（骗人精）」，不自动判触发、不改写信息、不放 token，不进夜序 / 唤醒 / 能力面板 / 板池 / Rs 随机配板 / 全员追忆。预设板 1–17 / 板 7 自定义 / 板 101 的最终可选范围见下方「调整」；开局后传奇角色面板与身份标记 /【赋予能力】/ 巫婆 / 哲学家 / 召唤师等选角统一拒绝 182。token 229 按 `BOTC_BoardLegacyHas(182) || BOTC_RoleInPlay(182)` 显示，剧本不含骗人精时隐藏。同步扩容 15 个 `g_tip*` / `g_tipAbility*` 数组到 183、`g_roleKey` 到 183、`g_roleAbilCat` 到 `5673`，`BOTC_AbilCatMark` 放宽到 182；新增 `roles/role_182_fibbin.json` 与 `tools/tests/test_fibbin_182.py`，更新 `test_hermit_completion.py` 的容量断言与详情段边界。角色图已入库：`assets/source/role_182_fibbin.png`（300×300 RGBA）转为 `assets/game/botc_role182.dds`（256×256、未压缩 BGRA32、128 字节标准头、单 mip、262,272 字节），源图与产物都走 Git LFS；该角色无夜序，不需要夜序图。本轮未 build、未实机。
+
+### 调整
+- 【骗人精（182）可选范围】预设板 1–17 全部移除 182 候选，板 101 不动；自定义剧本 7 的「传奇/奇遇」可勾选 182，选中后由 `BOTC_LegacyApply()` 强制 `g_legacyOn[182] = false`，默认关闭，由说书人自行决定是否开启；创建自定义角色的图标选择入口显式排除 182。板 18「毕业考试」的「默认加入且默认开启」等 `feat/graduation-exam-board` 合入、18 成为合法板号后再补，本分支不写无效占位。同步更新 `test_fibbin_182.py` 与角色文档。未 build、未实机。
 
 ## 2026-12-22
 
