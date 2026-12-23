@@ -62299,6 +62299,14 @@ void BOTC_MiSeatFieldsReset () {
     libNtve_gf_SetDialogItemEditorValue(g_miEdit2, "", PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemEditorValue(g_miEdit3, "", PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemEditorValue(g_miEdit4, "", PlayerGroupSingle(g_teller));
+    // 【提示行 / 多选列表 / 确认键统一收口】（用户 2026-12-23）：天使·庇护把「选择接受庇护的
+    //   候选玩家…」写进提示行，军团 / 牙噶巴卜会打开多选列表，死亡面板会把确认键改成「确认死亡」。
+    //   这些控件共用同一个弹窗，关闭时只收弹窗不收控件，下一块面板（疯子假能力）就会带着上一手的
+    //   文案和列表。这里统一复位，需要提示行 / 列表 / 自定义确认键的面板在调用之后再自己打开。
+    DialogControlSetVisible(g_miNote, PlayerGroupAll(), false);
+    libNtve_gf_SetDialogItemText(g_miNote, StringToText(""), PlayerGroupAll());
+    DialogControlSetVisible(g_mdList, PlayerGroupAll(), false);
+    libNtve_gf_SetDialogItemText(g_miOk, StringToText("确定（发给他）"), PlayerGroupSingle(g_teller));
 }
 
 // 把答题框弹给说书人：seat = 发给谁，role = 3 / 4 / 5，extra = 标题里补的信息（占卜师填他验的两个座位）
@@ -73749,6 +73757,9 @@ void BOTC_ManualDeathConfirm () {
     n = 0;
     DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
     DialogControlSetVisible(g_mdList, PlayerGroupAll(), false);
+    // 【关面板时收掉提示行】（用户 2026-12-23）：军团 / 牙噶巴卜 / 小怪宝等也会写提示行，
+    //   关闭时和列表一起收，避免残留到下一块共用弹窗。
+    DialogControlSetVisible(g_miNote, PlayerGroupAll(), false);
     // 【赏金猎人设置调整】（用户 2026-11-09）：把选中的善良玩家转为邪恶，受圣洁之魂上限限制。
     if (g_mdRole == 90) {
         for (q = 2; q <= 13; q += 1) {
@@ -73844,6 +73855,7 @@ void BOTC_ManualDeathCancel () {
     old = g_mdRole;
     DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
     DialogControlSetVisible(g_mdList, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_miNote, PlayerGroupAll(), false);
     g_mdOpen = false;
     g_mdRole = 0;
     g_mdSrc = 0;
@@ -73916,6 +73928,10 @@ void BOTC_AngelCloseTarget () {
     int q;
     DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
     DialogControlSetVisible(g_mdList, PlayerGroupAll(), false);
+    // 【关闭时清掉庇护提示行】（用户 2026-12-23）：提示行只在天使面板里写，收面板时一起收，
+    //   不让「选择接受庇护的候选玩家…」留到下一块共用弹窗。
+    DialogControlSetVisible(g_miNote, PlayerGroupAll(), false);
+    libNtve_gf_SetDialogItemText(g_miNote, StringToText(""), PlayerGroupAll());
     g_mdOpen = false;
     g_mdRole = 0;
     g_mdSrc = 0;
