@@ -121,6 +121,8 @@
 - 【翻云覆雨（21）】（2026-12-23）：21 号板为固定民间剧本，`g_boardRoleN[21] = 25`（镇民 13 / 外来者 5 / 爪牙 4 / 恶魔 3），槽位顺序按剧本映射表；`g_boardLegacy[21]` 带灯神（176，默认开启）与私货商人·疯子助手（175，默认关闭）。灯神只作传奇归属 / 图标基底，隐士 4 条可选规则以「灯神 · 隐士 × …」相克词条显示，`g_jinxA` / `g_jinxB` 不写 176；开局后「添加传奇角色」按钮隐藏（`BOTC_BsBtnRender`），灯神不能中途加入。封面 `botc_board_fanyun.dds` 为 256×256、32bpp BGRA、未压缩、单 mip。
 - 【无神论随机配板】（2026-12-23）：`g_athDeal` 为真时 `BOTC_DealEvilRoleCount()` 返回 0，`BOTC_Deal` 走纯善良分支（不抽恶魔 / 爪牙，`demonPick = -1`、`mc = 0`，`maxOc = n`），并跳过赏金猎人转邪恶；其余剧本的邪恶名额仍是「1 恶魔 + 基础爪牙数」，行为不变。
 
+- **毕业考试（18）· 默认带入骗人精**（2026-12-23）：板 18 的传奇候选里只有骗人精（182），由 `BOTC_LegacyApply()` 在 `b == 18` 时默认开启；1–17 / 19–21 不列候选，自定义剧本（7）可以在「传奇/奇遇」里勾选但默认关闭。骗人精不自动触发、不改写信息、不放 token，是否给出「有问题」的信息、何时把 token 229「失去能力（骗人精）」放到角色标记旁，全部由说书人裁定。
+
 **DLC 剧本只使用自己的角色集合**（2026-12-16）：`g_boardRole` / `g_boardRoleN` 的第 101 槽是该剧本的独立角色池（当前占位为 `0`），不是原版角色池的延伸。所有按「当前板子」取角色的路径（夜序视图 `BOTC_NightOrderRender`、`BOTC_KeyInPlay`、`BOTC_FakeRandomMarks`、`BOTC_GridPlan` / `BOTC_GridBuildCat`、`BOTC_RsRandomSyncOutsiders`、`BOTC_ManInfoDreamer`、`BOTC_TestHag`、`BOTC_HasCustomRoleOnBoard` / `BOTC_BoardHasCustomRole`、`BOTC_BoardHasRole`、`BOTC_BluffRoll`）都必须按 `BOTC_BoardValid()` 判断，只有 `g_board < 1`（还没选板）才回退到 1 号板；不得为了让 DLC 板取到角色而把原版角色池写进 DLC 槽位。角色清单接入前，选板点击由 `BOTC_ClickDo` 按 `BOTC_BoardIsDlc()` 拦截并公聊提示，`BOTC_BoardSelect` / `BOTC_BoardStart` / `BOTC_BoardStartGo` / `BOTC_BoardPick` 与 `-board` 命令同样不放行 DLC。
 
 ### 2.2 选板 UI 与人数

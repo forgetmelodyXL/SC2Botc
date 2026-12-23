@@ -158,11 +158,17 @@ class PagingBoundaryTests(unittest.TestCase):
         self.assertEqual(page_slot(1, 1), 13)      # 第二页第 2 格起是空槽
         self.assertFalse(set(first) & {page_slot(1, i) for i in range(12)})
 
-    def test_current_categories_are_single_page(self) -> None:
+    def test_current_categories_page_counts(self) -> None:
+        # 合并后：官方 3 / 华灯 5 / DLC 1 仍是单页；民间剧本 13 个剧本 → 2 页。
         real = slot_func()
-        for page, expected in ((1, 3), (2, len(FOLK_SLOTS_BEFORE)), (3, 5), (4, 1)):
+        for page, expected, pages in (
+            (1, 3, 1),
+            (2, len(FOLK_SLOTS_BEFORE) + len(FOLK_SLOTS_AFTER), 2),
+            (3, 5, 1),
+            (4, 1, 1),
+        ):
             self.assertEqual(slot_total(lambda slot, p=page: real(slot, p)), expected, page)
-            self.assertEqual(page_count(lambda n=expected: n), 1, page)
+            self.assertEqual(page_count(lambda n=expected: n), pages, page)
 
 
 class MergedFolkPageTests(unittest.TestCase):

@@ -176,28 +176,31 @@ class FibbinBoardCandidateTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.script = load_script()
 
-    def test_no_preset_board_candidate_1_to_17(self) -> None:
-        # 预设板 1–17 不再写 182 候选；只剩自定义剧本（7）的勾选路径。
-        self.assertNotRegex(self.script, r"g_boardLegacy\[[^\]]*\] = 182;")
-        self.assertIn("预设板 1–17 不再列候选", self.script)
+    def test_only_board_18_lists_fibbin_candidate(self) -> None:
+        # 合并后：骗人精只登记在板 18「毕业考试」的传奇候选里，1–17 / 19–21 与 101 都不写。
+        self.assertIn("g_boardLegacy[(18 * 8) + 0] = 182;", self.script)
+        self.assertIn("g_boardLegacyN[18] = 1;", self.script)
+        self.assertNotRegex(
+            self.script, r"g_boardLegacy\[\((?!18\b)\d+ \* 8\)[^\]]*\] = 182;"
+        )
 
     def test_board_101_is_not_touched(self) -> None:
         self.assertNotIn("g_boardLegacy[(101 * 8)", self.script)
         self.assertNotIn("BOTC_BoardLegacyAddAll(182)", self.script)
 
-    def test_board_18_deferred_until_merge(self) -> None:
-        # 板 18 在合并前不是合法板号，本分支不写无效占位。
-        self.assertNotIn("g_boardLegacyN[18]", self.script)
-        self.assertNotIn("g_boardLegacy[(18 * 8)", self.script)
-        self.assertIn("板 18「毕业考试」默认加入并默认开启", self.script)
+    def test_board_18_default_on(self) -> None:
+        # 板 18 开局默认开启：候选清单里的 182 由 BOTC_LegacyApply 的循环置 true，
+        # 只有「非 18」才强制关回 false。
+        start = self.script.index("void BOTC_LegacyApply (int b) {")
+        body = self.script[start : self.script.index("\n}", start)]
+        self.assertIn("if (b != 18) {", body)
+        self.assertIn("g_legacyOn[182] = false;", body)
+        self.assertNotIn("g_boardLegacyN[18] = 0;", self.script)
 
-    def test_default_off_for_custom_and_preset(self) -> None:
-        self.assertIn(
-            "    // 【骗人精（182）】自定义剧本（7）选到后也默认关闭，由说书人自行决定是否开启（用户 2026-12-23）；\n"
-            "    //   预设板只在板 18「毕业考试」默认开启，等 feat/graduation-exam-board 合入、18 成为合法板号后再改这里。\n"
-            "    g_legacyOn[182] = false;",
-            self.script,
-        )
+    def test_default_off_for_custom_and_other_presets(self) -> None:
+        # 自定义剧本（7）可以勾选，但默认关闭；其余预设板连候选都没有。
+        self.assertIn("if (b != 18) {", self.script)
+        self.assertIn("自定义剧本（7）由说书人自行勾选、默认关闭", self.script)
 
     def test_custom_board_can_pick_fibbin_but_not_deal_it(self) -> None:
         start = self.script.index("bool BOTC_CustomRoleVisible (int r) {")

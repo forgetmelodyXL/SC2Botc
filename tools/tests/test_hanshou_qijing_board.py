@@ -87,11 +87,12 @@ class HanshouQijingBoardTests(unittest.TestCase):
             f'return "{BOARD_NAME}";', _function_body(self.text, "BOTC_BoardName")
         )
         valid = _function_body(self.text, "BOTC_BoardValid")
-        self.assertIn("b < 1 || b > BOTC_BoardMax()", valid)
-        self.assertIn("b != 18", valid)
+        # 合并后 18 已解除废弃（板 18 毕业考试），合法判定只卡 1..150 区间
+        self.assertIn("b >= 1 && b <= BOTC_BoardMax()", valid)
+        self.assertNotIn("b != 18", valid)
         self.assertGreaterEqual(BOARD, 1)
         self.assertLessEqual(BOARD, 50)          # 官方区间，零门禁改动
-        self.assertNotEqual(BOARD, 18)           # 已废弃号
+        self.assertNotEqual(BOARD, 18)           # 18 已被毕业考试占用
 
     def test_board_19_slot_on_folk_page(self) -> None:
         body = _function_body(self.text, "BOTC_BoardAtSlot")
@@ -100,7 +101,7 @@ class HanshouQijingBoardTests(unittest.TestCase):
         self.assertEqual(folk.count("return 19;"), 1)
         slot = re.search(r"if \(slot == (\d+)\) \{\s*return 19;", folk)
         self.assertIsNotNone(slot)
-        self.assertEqual(int(slot.group(1)), 9)  # 民间剧本页第 10 格，前 9 格不动
+        self.assertEqual(int(slot.group(1)), 10)  # 民间剧本页第 11 格（槽位 9 是 18 毕业考试）
         # 其余格子仍按原映射，空槽返回 0
         for old_slot, board in ((0, -1), (1, 4), (2, 5), (3, 6), (4, 8), (5, 9),
                                 (6, 11), (7, 12), (8, 13)):

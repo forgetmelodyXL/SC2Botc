@@ -66,8 +66,13 @@ class FanyunBoardDataTests(unittest.TestCase):
     def test_board_name_and_slot(self) -> None:
         self.assertIn('if (b == 21) {\r\n        return "翻云覆雨";', function_body(self.text, "BOTC_BoardName"))
         slot = function_body(self.text, "BOTC_BoardAtSlot")
-        self.assertIn("if (slot == 9) {\r\n            return 21;", slot)
-        # 第 9 格不能和既有 0..8 冲突
+        # 合并后槽位：9 = 18 毕业考试、10 = 19 环首奇景、11 = 20 长夜险恶、12 = 21 翻云覆雨
+        self.assertIn("if (slot == 12) {\r\n            return 21;", slot)
+        for neighbour in ("if (slot == 9) {\r\n            return 18;",
+                          "if (slot == 10) {\r\n            return 19;",
+                          "if (slot == 11) {\r\n            return 20;"):
+            self.assertIn(neighbour, slot)
+        # 第 12 格不能和既有 0..8 冲突
         for used in ("return -1;", "return 4;", "return 5;", "return 6;",
                      "return 8;", "return 9;", "return 11;", "return 12;", "return 13;"):
             self.assertEqual(slot.count(used), 1, used)

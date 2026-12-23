@@ -61,9 +61,10 @@ class Board20ChangyeXianeTests(unittest.TestCase):
         body = _function_body(self.text, "BOTC_BoardValid")
         max_body = _function_body(self.text, "BOTC_BoardMax")
         self.assertEqual(int(re.search(r"return (\d+);", max_body).group(1)), 150)
-        # 20 落在 1..150 内，且 BOTC_BoardValid() 只额外排除已废弃的 18
-        self.assertIn("b < 1 || b > BOTC_BoardMax()", body)
-        self.assertIn("return (b != 18);", body)
+        # 20 落在 1..150 内；18 已解除废弃（板 18 毕业考试），合法判定只卡区间
+        self.assertIn("b >= 1 && b <= BOTC_BoardMax()", body)
+        self.assertNotIn("b != 18", body)
+        self.assertNotIn("b == 18", body)
         self.assertNotIn("b == 20", body)
 
     # ── 板名 / 封面 / 星级 ────────────────────────────────────────────────
@@ -136,15 +137,15 @@ class Board20ChangyeXianeTests(unittest.TestCase):
                 r"if \(slot == (\d+)\) \{\s*return (-?\d+);", folk
             )
         }
-        # 槽位 11 = 民间剧本第 12 格；9 / 10 留给并行分支的 18 / 19，本分支为空
+        # 合并后槽位：9 = 18 毕业考试、10 = 19 环首奇景、11 = 20 长夜险恶、12 = 21 翻云覆雨
         self.assertEqual(slots[11], 20)
-        self.assertNotIn(9, slots)
-        self.assertNotIn(10, slots)
+        self.assertEqual(slots[9], 18)
+        self.assertEqual(slots[10], 19)
+        self.assertEqual(slots[12], 21)
         self.assertEqual(slots[0], -1)
-        self.assertNotIn(18, slots.values())
-        self.assertNotIn(19, slots.values())
-        # 选板页只渲染 12 格（0..11）
+        # 每页仍只渲染 12 格（0..11），第 13 个槽位走第二页
         self.assertIn("for (i = 0; i < 12; i += 1) {", self.text)
+        self.assertIn("return 12;                      // 2 行 \u00d7 6 列", self.text)
 
     # ── 封面素材 ──────────────────────────────────────────────────────────
     def test_cover_dds_matches_sibling_format(self) -> None:
