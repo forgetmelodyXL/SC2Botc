@@ -142,16 +142,16 @@ class SoloTestModeTests(unittest.TestCase):
         # 只有 InfoSend / InfoSeat 两个真实发送点还保留 BOTC_PmInfo(g_who[...])
         self.assertEqual(self.text.count("BOTC_PmInfo(g_who["), 2)
 
-    def test_test_mode_available_with_fake_seats_or_single_player(self) -> None:
-        # 有假座位 / 单人加电脑都算测试局；多人局仍不出现（2026-12-23）。
-        avail = _function_body(self.text, "BOTC_TestSoloAvailable")
-        self.assertIn("if (g_fakeSeatsOn)", avail)
-        self.assertIn("return true;", avail)
-        self.assertIn("BOTC_SeatHasHuman(q)", avail)
-        self.assertIn("humans <= 0", avail)
-        self.assertIn("g_specTestBtn = BOTC_NewButton", self.text)
+    def test_test_mode_auto_by_headcount(self) -> None:
+        # 2026-12-23：测试模式改为按人数自动常驻（<6 开启 / >=6 关闭），不再有手动开关。
+        on = _function_body(self.text, "BOTC_TestSoloOn")
+        self.assertIn("BOTC_HumanN() < 6", on)
+        self.assertNotIn("g_testSolo", self.text)
+        self.assertNotIn("g_specTestBtn", self.text)
+        self.assertNotIn("BOTC_TestModeToggle", self.text)
+        self.assertNotIn("BOTC_TestSoloAvailable", self.text)
         render = _function_body(self.text, "BOTC_TestSoloRender")
-        self.assertIn("BOTC_TestSoloAvailable()", render)
+        self.assertIn("BOTC_TestSoloOn()", render)
 
     def test_proxy_seat_reused_by_picker_and_cleared(self) -> None:
         picker = _function_body(self.text, "BOTC_SkillPickerForPlayer")

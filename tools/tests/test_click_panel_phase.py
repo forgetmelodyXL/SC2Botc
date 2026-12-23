@@ -48,7 +48,6 @@ HANDLES = {
     "g_slayX": 234,
     "g_alsaOk": 241,
     "g_alsaCancel": 242,
-    "g_specTestBtn": 271,
     "g_specProxyBtn": 272,
 }
 ALSA_TYPE_BASE = 251
@@ -99,7 +98,6 @@ class SharedPanelHarness:
             "BOTC_AlsaahirSubmit",
             "BOTC_AlsaahirCancel",
             "BOTC_AlsaahirTypeClick",
-            "BOTC_TestModeToggle",
             "BOTC_TestProxyArm",
         ):
             self.funcs[name] = self._recorder(name)
@@ -241,18 +239,16 @@ class AlsaahirNominationClickTests(unittest.TestCase):
 
 
 class TellerToolClickTests(unittest.TestCase):
-    """说书人工具（测试模式 / 代理座位）：放在工具面板里，任何阶段都能打开。"""
+    """说书人工具（代理座位）：放在工具面板里，任何阶段都能打开。"""
 
-    def test_teller_can_toggle(self) -> None:
+    def test_teller_can_arm_proxy(self) -> None:
         harness = SharedPanelHarness()
-        self.assertTrue(harness.click(TELLER, HANDLES["g_specTestBtn"]))
-        self.assertEqual(harness.calls, [("BOTC_TestModeToggle",)])
         self.assertTrue(harness.click(TELLER, HANDLES["g_specProxyBtn"]))
         self.assertEqual(harness.calls, [("BOTC_TestProxyArm",)])
 
     def test_player_click_is_not_consumed(self) -> None:
         harness = SharedPanelHarness()
-        self.assertFalse(harness.click(PLAYER, HANDLES["g_specTestBtn"]))
+        self.assertFalse(harness.click(PLAYER, HANDLES["g_specProxyBtn"]))
         self.assertEqual(harness.calls, [])
 
 

@@ -809,8 +809,8 @@ class BoardCategoryTests(unittest.TestCase):
             announce,
         )
 
-    def test_test_mode_available_in_single_player(self) -> None:
-        # 单人局（电脑 / 假座位）也要能打开测试模式（2026-12-23）。
+    def test_test_mode_auto_by_headcount(self) -> None:
+        # 2026-12-23：测试模式改为按人数自动常驻（<6 开启 / >=6 关闭），按钮与手动开关已删除。
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
@@ -821,10 +821,10 @@ class BoardCategoryTests(unittest.TestCase):
             closing = matching_brace(source, opening)
             return source[start : closing + 1]
 
-        avail = body("bool BOTC_TestSoloAvailable ()")
-        self.assertIn("if (g_fakeSeatsOn)", avail)
-        self.assertIn("BOTC_SeatHasHuman(q)", avail)
-        self.assertIn("humans <= 0", avail)
+        on = body("bool BOTC_TestSoloOn ()")
+        self.assertIn("BOTC_HumanN() < 6", on)
+        self.assertNotIn("g_specTestBtn", source)
+        self.assertNotIn("BOTC_TestModeToggle", source)
 
     def test_wudao_bias_fallback_excludes_roles_in_play(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
