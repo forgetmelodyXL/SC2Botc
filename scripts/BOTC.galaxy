@@ -5354,6 +5354,10 @@ void   BOTC_SwapPickRender (int p);           // 说书人主动换人列表（�
 void   BOTC_SwapAnswer (int p, bool yes);     // 说书人同意 / 拒绝当前队首
 void   BOTC_SwapQueueClear ();                // 进入剧本 / 取名阶段清空队列
 void   BOTC_SwapBoardRender ();                // 选剧本页按钮显隐
+// 【开场后锁 · 换说书人 / 翻页】（2026-12-23）：点过【开始说书】后所有入口硬拒绝。
+bool   BOTC_BoardStartLocked ();
+void   BOTC_SwapRejectAll (string why);
+bool   BOTC_BoardStartNavBlocked (int p, int c);
 void   BOTC_ShuffleSeats ();                  // 【开局随机分配座位号】（用户 2026-10-07）
 void   BOTC_RandomNameEnsure (int pid);       // 【补发随机名】（用户 2026-11-13）：换位后旧说书人兜底
 bool   BOTC_NameFallbackOk (int pid);         // 【随机名兜底时机】选剧本 / 取名阶段之外的在座真人
@@ -13571,6 +13575,10 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     }
     // 选板子期间：只认分类按钮、板子按钮和「本局设置」那几个按钮，其它点击一律忽略
     if (g_boardOpen) {
+        // 【开场后翻页反馈】（2026-12-23）：点过【开始说书】后按钮若还在屏幕上，点击必须给出提示。
+        if (BOTC_BoardStartNavBlocked(p, c)) {
+            return true;
+        }
         // 【换说书人】按钮 + 右下角申请弹窗 + 说书人主动选人列表（2026-12-12）
         if (c == g_chgBtn) {
             BOTC_SwapApply(p);
@@ -13585,6 +13593,11 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             return true;
         }
         if (p == g_teller) {
+            // 【开场后禁止】（2026-12-23）：残留的选人列表也不能在开始说书后完成交接。
+            if (BOTC_BoardStartLocked()) {
+                BOTC_Notice(p, "已经开始说书，不能换说书人。");
+                return true;
+            }
             for (q = 0; q < g_swapPickN; q += 1) {
                 if (c == g_swapPickRow[q]) {
                     i = g_swapPickWho[q];
@@ -92870,6 +92883,12 @@ void BOTC_SwapAnswer (int p, bool yes) {
     if (p != g_teller) {
         return;
     }
+    // 【开场后禁止】（2026-12-23）：倒计时 / 取名 / 开局后，队首弹窗即使残留也不能交接。
+    if (BOTC_BoardStartLocked()) {
+        BOTC_SwapRejectAll("说书已经开始，所有换说书人申请已自动拒绝。");
+        BOTC_Notice(p, "已经开始说书，不能换说书人。");
+        return;
+    }
     cur = g_swapCur;
     if (cur <= 0) {
         return;
@@ -92902,6 +92921,18 @@ void BOTC_SwapAnswer (int p, bool yes) {
 // 玩家点【换说书人】：进队列。
 void BOTC_SwapApply (int p) {
     int i;
+    // 【开场后禁止】（2026-12-23）：点过【开始说书】后，按钮 / 队列 / 申请一律拒绝，
+    //   并顺手清掉可能残留的队列与弹窗；不能只靠隐藏按钮。
+    if (BOTC_BoardStartLocked()) {
+        BOTC_SwapRejectAll("说书已经开始，所有换说书人申请已自动拒绝。");
+        if (p == g_teller) {
+            BOTC_Notice(p, "已经开始说书，不能换说书人；如需更换剧本请先点【取消说书】。");
+        }
+        else {
+            BOTC_Notice(p, "说书已经开始，换说书人申请已关闭。");
+        }
+        return;
+    }
     // 【硬拦截】（用户 2026-12-14）：自定义剧本页 / 自定义角色编辑器打开期间禁止换说书人。
     //   按钮显隐已在 BOTC_SwapBoardRender 隐藏，这里兜底防止残留点击或快捷键漏网。
     if (g_cOpen || g_cMgrOpen) {
@@ -92990,6 +93021,48 @@ void BOTC_SwapQueueClear () {
     g_swapAskSec = 0;
     DialogSetVisible(g_chgDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_swapPickDlg, PlayerGroupAll(), false);
+}
+
+// 【开场后锁】（2026-12-23）：点过【开始说书】之后，选剧本页的换说书人与翻页全部锁定。
+//   覆盖 15 秒倒计时（g_boardStarting）、取名阶段（g_introOn）、正式开局（g_started）
+//   和提名 / 投票阶段（g_phase != 0），避免只藏按钮时仍被队列或残留点击绕过。
+bool BOTC_BoardStartLocked () {
+    if (g_boardStarting || g_introOn || g_started) {
+        return true;
+    }
+    return (g_phase != 0);
+}
+
+// 【开场后主动拒绝全部换说书人申请】（2026-12-23）：队列里还有人就公聊播一句，然后统一清空。
+//   不执行任何交接；只在确实有待处理申请时播报，避免空队列时刷屏。
+void BOTC_SwapRejectAll (string why) {
+    int i;
+    bool any;
+    any = false;
+    for (i = g_swapHead; i != g_swapTail; i = (i + 1) % 14) {
+        if (g_swapQueue[i] >= 1 && g_swapQueue[i] <= 13) {
+            any = true;
+        }
+    }
+    if (g_swapCur >= 1 && g_swapCur <= 13) {
+        any = true;
+    }
+    BOTC_SwapQueueClear();
+    if (any) {
+        BOTC_PubAnnounce(why);
+    }
+}
+
+// 【开场后翻页反馈】（2026-12-23）：上一页 / 下一页在锁定期被点击时给说书人明确提示。
+bool BOTC_BoardStartNavBlocked (int p, int c) {
+    if (p != g_teller || (c != g_boardPrevBtn && c != g_boardNextBtn)) {
+        return false;
+    }
+    if (!BOTC_BoardStartLocked()) {
+        return false;
+    }
+    BOTC_Notice(p, "已经开始说书，不能再翻页；如需更换剧本请先点【取消说书】。");
+    return true;
 }
 
 // 选剧本页按钮 / 弹窗显隐。
@@ -93817,6 +93890,12 @@ void BOTC_TellerHandover (int p, int seat) {
     string nOld;
     string nNew;
     g_tellerPick = 0;
+    // 【正式开局后禁止交接】（2026-12-23）：说书人退出自动交接已在 BOTC_TellerLeftHandover
+    //   里按 !g_started 分流；这里再兜底一次，防止残留入口在开局后直接调用。
+    if (g_started || g_phase != 0) {
+        BOTC_Notice(g_teller, "已经开始游戏了，不能换说书人。");
+        return;
+    }
     if (seat < 2 || seat > 13) {
         BOTC_Notice(g_teller, "这个格子不能换说书人。");
         return;
@@ -94396,6 +94475,10 @@ void BOTC_BoardStart () {
     g_boardStarting = true;
     g_startCdSec = 15;
     g_startCdOn = true;
+    // 【开场后锁】（2026-12-23）：一开始倒计时就自动拒绝全部换说书人申请，并立刻收起按钮；
+    //   硬拦截仍在 BOTC_SwapApply / BOTC_SwapAnswer / 选人列表里。
+    BOTC_SwapRejectAll("说书已经开始，所有换说书人申请已自动拒绝。");
+    BOTC_SwapBoardRender();
     BOTC_PlaySfx(g_sfxStartName);
     // 【开局倒计时改右锚点】（用户 2026-12-21）：原来 topLeft(1600, 990) 的 560 宽在 16:10（1920）下
     //   右溢 240；改右锚点后右边缘 = 屏宽 - 20（1920 下 1340..1900），16:9 / 16:10 都完整显示。
@@ -94415,6 +94498,8 @@ void BOTC_BoardStartCancel () {
     g_boardStarting = false;
     BOTC_StartCdStop();
     BOTC_BoardStartBtnRender();
+    BOTC_SwapBoardRender();       // 【开场后锁】取消说书后恢复【换说书人】按钮
+    BOTC_BoardNavRender();        // 同时恢复【上一页】/【下一页】
     BOTC_Notice(g_teller, "已取消说书；剧本选择保留，可以重新点【开始说书】。");
 }
 
@@ -94428,10 +94513,15 @@ void BOTC_BoardStartGo () {
     BOTC_StartCdStop();
     if (!BOTC_BoardValid(b) || BOTC_BoardIsDlc(b)) {
         BOTC_BoardStartBtnRender();
+        BOTC_SwapBoardRender();
+        BOTC_BoardNavRender();
         return;
     }
     // 【角色池区间校验】（用户 2026-12-16）：越界即报错并拒绝开局，避免带错角色进入发牌。
     if (BOTC_BoardPoolAudit() > 0) {
+        BOTC_BoardStartBtnRender();
+        BOTC_SwapBoardRender();
+        BOTC_BoardNavRender();
         return;
     }
     BOTC_BoardFinish(b);

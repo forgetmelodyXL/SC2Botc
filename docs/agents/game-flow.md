@@ -147,6 +147,15 @@
   名称与图标一律沿用内置角色，不用外来名称与外部素材；首个案例《环首奇景》（Navean，30 个角色里 25 个可映射、
   5 个旅行者未接入）见 [hanshou-qijing-plan.md](hanshou-qijing-plan.md)。
 - 只有说书人能切换分类，进入倒计时后禁止切换。
+- **开始说书后的选板页锁**（2026-12-23）：点过【开始说书】后，【换说书人】按钮立即收起；
+  `BOTC_SwapApply`、`BOTC_SwapAnswer` 与说书人主动选人列表都走 `BOTC_BoardStartLocked()` 硬拒绝，
+  `BOTC_BoardStart()` 调用 `BOTC_SwapRejectAll()` 把队列、正在应答的队首和弹窗一次性清空并公聊提示。
+  取消说书或开局失败时由 `BOTC_SwapBoardRender()` / `BOTC_BoardNavRender()` 恢复按钮。
+  锁定条件覆盖倒计时（`g_boardStarting`）、取名（`g_introOn`）、正式开局（`g_started`）与提名阶段（`g_phase != 0`）。
+- **开始说书后的翻页反馈**：锁定期点击【上一页】/【下一页】由 `BOTC_BoardStartNavBlocked()` 提示
+  「已经开始说书，不能再翻页；如需更换剧本请先点【取消说书】。」，不再静默吞掉点击。
+- 说书人退出自动交接仍只在正式开局前生效（`BOTC_TellerLeftHandover` 的 `!g_started` 分支）；
+  正式开局后 `BOTC_TellerHandover` 自身也会拒绝，防止残留入口直接调用。
 - 选板页不再提供手动人数修正；参与人数按实际在场玩家自动统计并显示为只读文字。
 - 真人说书不限选板时间；旧的 30 秒倒计时只保留给已废弃的智能说书路径，不要恢复 AI 选板。
 - Rs 随机配板的可下发角色由 `BOTC_RsSelectableRole()` 统一判断：普通角色为 `0..172 + 174`，`301..500` 自定义角色（`BOTC_RoleIsCustom`）还必须已有角色名；该范围覆盖已选计数、外来者补齐 / 互换、当前身份恢复、随机候选、手动点选和最终收集。计数与最终收集都扫描 `0..1000` 的唯一勾选角色，不依赖当前板子清单或重复条目。人数不符时 `BOTC_RsApply()` 只提示，不取消或清空旧局；本次开始下发后，重复确认不会再次清局，重新打开 Rs 面板才允许再次主动配板。

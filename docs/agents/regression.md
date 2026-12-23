@@ -376,6 +376,13 @@
 
 ## UI、点击、判定框与文本
 
+- 【开始说书后的选剧本页锁】（2026-12-23）：点过【开始说书】后，【换说书人】按钮立即隐藏，
+  且 `BOTC_SwapApply` / `BOTC_SwapAnswer` / 说书人主动选人列表必须硬拒绝（`BOTC_BoardStartLocked()`）；
+  `BOTC_BoardStart()` 调用 `BOTC_SwapRejectAll()` 清空队列 / 正在应答的队首并公聊提示，
+  取消说书或开局失败后恢复按钮与分页。锁定期点【上一页】/【下一页】必须由
+  `BOTC_BoardStartNavBlocked()` 提示「已经开始说书，不能再翻页」，不得静默。正式开局后
+  `BOTC_TellerHandover` 自身也拒绝，自动交接仍只在 `!g_started` 时发生。
+  回归脚本：`tools/tests/test_board_start_lock.py`（22 条）。
 - 技能网格不得重新显示底部取消按钮。
 - 技能选目标的座位点击必须用 `BOTC_PosOf(p)` 解出逻辑格，覆盖物理座位 1..13；不得保留 `p >= 2` 的旧条件，否则说书人换座后 1 号位玩家的占卜师点座位无响应。
 - 玩家 + 角色面板不得在选角后直接发动。
