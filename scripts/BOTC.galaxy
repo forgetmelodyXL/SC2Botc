@@ -5147,6 +5147,7 @@ void   BOTC_ShopBuyIntro (int p);             // 购买【入场播报】（2026
 bool   BOTC_ShopHasIntro (int p);             // 是否已购买【入场播报】
 string BOTC_ShopIntroText (int p);            // 已保存的入场播报原文（空串 = 不播）
 bool   BOTC_ShopIntroCharOk (string ch);      // 入场播报单个字符是否在白名单内
+string BOTC_ShopIntroColorClosed (string s);  // 入场播报：补齐漏写的 </c>（非法返回空串）
 int    BOTC_ShopIntroCheck (int p, string s); // 入场播报文本校验（0 通过 / 1 空 / 2 超长 / 3 非法 / 4 颜色标签非法）
 string BOTC_ShopIntroStatus (int p);          // 商店面板里的状态 / 预览文本
 void   BOTC_ShopIntroSave (int p);
@@ -18901,8 +18902,65 @@ bool BOTC_ShopIntroCharOk (string ch) {
     return false;
 }
 
+// 【入场播报 · 补齐颜色闭合】（用户 2026-12-22）：允许只写开标签 `<c val="RRGGBB">`、省略 `</c>`。
+//   校验与收口合一：全部标签都合法（含 6 位十六进制）时返回补齐后的正文，按开标签出现顺序栈式配对，
+//   缺少的 `</c>` 追加在正文末尾；已经正确闭合的标签原样返回（不改写、不重复补）。
+//   非法颜色值、没有对应开标签的多余 `</c>`、颜色标签以外的 `<…>`、`@` 一律返回空串（调用方按格式错误拒绝）。
+string BOTC_ShopIntroColorClosed (string s) {
+    int i;
+    int n;
+    int j;
+    int depth;
+    string ch;
+    string code;
+    string out;
+    out = s;
+    depth = 0;
+    n = StringLength(s);
+    i = 1;
+    while (i <= n) {
+        ch = StringSub(s, i, i);
+        if (ch == "<") {
+            if (i + 3 <= n && StringSub(s, i, i + 3) == "</c>") {
+                // 顺序异常（没有对应开标签）不静默丢弃，按格式错误拒绝。
+                if (depth <= 0) {
+                    return "";
+                }
+                depth = depth - 1;
+                i = i + 4;
+                continue;
+            }
+            if (i + 15 > n || StringSub(s, i, i + 7) != "<c val=\"") {
+                return "";
+            }
+            code = StringSub(s, i + 8, i + 13);
+            if (StringSub(s, i + 14, i + 14) != "\"" || StringSub(s, i + 15, i + 15) != ">") {
+                return "";
+            }
+            for (j = 1; j <= 6; j += 1) {
+                if (!BOTC_IsHexChar(StringSub(code, j, j))) {
+                    return "";
+                }
+            }
+            depth = depth + 1;
+            i = i + 16;
+            continue;
+        }
+        if (ch == ">" || ch == "@") {
+            return "";
+        }
+        i = i + 1;
+    }
+    while (depth > 0) {
+        out = out + "</c>";
+        depth = depth - 1;
+    }
+    return out;
+}
+
 // 【入场播报 · 文本校验】返回 0 = 通过 / 1 = 空 / 2 = 超过 20 字 / 3 = 含非法字符或禁用词 / 4 = 颜色标签格式错误。
 //   颜色标签只有同时拥有【彩色名称】才允许（AND 门）；未购买时先静默去掉颜色标签再校验长度与字符。
+//   只写开标签、漏写 `</c>` 不算错误，由 BOTC_ShopIntroColorClosed() 在保存 / 预览 / 播报前补齐。
 int BOTC_ShopIntroCheck (int p, string s) {
     bool canColor;
     string v;
@@ -18919,7 +18977,7 @@ int BOTC_ShopIntroCheck (int p, string s) {
     if (StringLength(s) <= 0) {
         return 1;
     }
-    if (canColor && !BOTC_ValidColorName(s)) {
+    if (canColor && StringLength(BOTC_ShopIntroColorClosed(s)) <= 0) {
         return 4;
     }
     v = BOTC_ChatNoColor(s);
@@ -18972,6 +19030,10 @@ int BOTC_ShopIntroCheck (int p, string s) {
 string BOTC_ShopIntroBody (int p, string s) {
     if (!BOTC_ShopHasColor(p)) {
         s = BOTC_ChatNoColor(s);
+    }
+    else {
+        // 只写开标签的正文在播报前补齐 `</c>`，避免颜色顺着系统行染到后续聊天。
+        s = BOTC_ShopIntroColorClosed(s);
     }
     if (BOTC_ShopIntroCheck(p, s) != 0) {
         return "";
@@ -19283,6 +19345,10 @@ void BOTC_ShopIntroSave (int p) {
     if (!BOTC_ShopHasColor(p)) {
         s = BOTC_ChatNoColor(s);
     }
+    else {
+        // 【自动补齐 </c>】（用户 2026-12-22）：入库的就是补齐后的正文，下一局直接播。
+        s = BOTC_ShopIntroColorClosed(s);
+    }
     BOTC_BankEnsure(p);
     bk = g_bank[p];
     BankValueSetFromString(bk, "shop", "introTxt", s);
@@ -19327,6 +19393,10 @@ void BOTC_ShopIntroPreview (int p) {
     }
     if (!BOTC_ShopHasColor(p)) {
         s = BOTC_ChatNoColor(s);
+    }
+    else {
+        // 预览与保存同口径：只写开标签的正文先补齐 `</c>` 再显示。
+        s = BOTC_ShopIntroColorClosed(s);
     }
     libNtve_gf_SetDialogItemText(g_shopIntroLbl[p], StringToText("预览：【入场】" + s), PlayerGroupSingle(p));
 }
