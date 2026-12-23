@@ -192,7 +192,8 @@ class BoardNumberingTests(unittest.TestCase):
 
     def test_role_pool_paths_use_board_valid(self) -> None:
         # 12 条角色池路径 + BOTC_LegacyApply 的传奇 / 奇遇初始化 + 角色池越界审计
-        self.assertEqual(self.text.count("if (!BOTC_BoardValid(b)) {"), len(ROLE_POOL_FUNCS) + 2)
+        # + BOTC_BoardLegacyHas 的传奇候选剧本边界
+        self.assertEqual(self.text.count("if (!BOTC_BoardValid(b)) {"), len(ROLE_POOL_FUNCS) + 3)
         self.assertIn("if (!BOTC_BoardValid(b)) {", _function_body(self.text, "BOTC_BoardPoolAudit"))
         self.assertIn("if (!BOTC_BoardValid(b)) {", _function_body(self.text, "BOTC_LegacyApply"))
         for name in ROLE_POOL_FUNCS:

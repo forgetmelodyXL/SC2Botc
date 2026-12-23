@@ -1,0 +1,118 @@
+{
+  "schema_version": 2,
+  "index": 182,
+  "name": "骗人精",
+  "name_en": "Fibbin",
+  "team": "legend",
+  "alignment": "good",
+  "script": [],
+  "collection": null,
+  "ability_categories": [
+    "能力效果干扰",
+    "限次能力"
+  ],
+  "role_keywords": "每局限一次|可能|失去能力",
+  "text": "每局游戏限一次，一名善良玩家可能会得知“有问题”的信息。",
+  "lore": "骗人精在剧本信息太多、或者根本没有错误信息可能时，为“有问题”的信息提供一次机会。它不会让能力失效，只影响由说书人展示或告知的信息；说书人触发后给骗人精放「失去能力」标记，整局不再使用。",
+  "timing": "passive",
+  "frequency": "once_per_game",
+  "action": "passive",
+  "target": {
+    "kind": "none",
+    "count": 0,
+    "living": false,
+    "allow_self": false,
+    "allow_repeat": false
+  },
+  "artwork": {
+    "source": "assets/source/role_182_fibbin.png（用户上传原图，300×300 RGBA，2026-12-23 入库）；身份图 botc_role182.dds 为 256×256、未压缩 BGRA32、128 字节标准头、单 mip、262,272 字节，等比缩放并保留透明背景；该角色无夜序，不需要夜序图；token 229 只显示文字、不使用图标。钟楼百科「骗人精」页面原文取于 2026-12-23。",
+    "source_url": "https://clocktower-wiki.gstonegames.com/index.php?title=%E9%AA%97%E4%BA%BA%E7%B2%BE",
+    "role_icon": "botc_role182.dds",
+    "night_icon": null,
+    "token_icons": []
+  },
+  "night_order": {
+    "section": "rules",
+    "anchor_role": null,
+    "relation": null,
+    "first": null,
+    "other": null
+  },
+  "tokens": [
+    {
+      "id": "fibbin_lost_ability",
+      "index": 229,
+      "slot": 229,
+      "name": "失去能力（骗人精）",
+      "short": "失去能力",
+      "effect": "表示说书人已经触发过骗人精的能力：本局已经给过一名善良玩家“有问题”的信息，骗人精不再拥有角色能力。",
+      "place": "说书人对一名善良玩家给出“有问题”的信息后，由说书人手动放在骗人精角色标记旁；系统不会自动放置，也没有夜间或能力面板入口。",
+      "remove": "持续到整局游戏结束；中途移除骗人精或新开一局统一重置 token 时清除。",
+      "visibility": "storyteller",
+      "icon": "",
+      "duration": "until_game_end",
+      "cleanup": "只由说书人手动放置 / 移除，或新一局统一重置 token 时清除；不参与 BOTC_AbilityLost、技能面板、夜序或限次判定。"
+    }
+  ],
+  "jinxes": [],
+  "effects": [
+    {
+      "kind": "custom",
+      "id": "fibbin_questionable_information_once",
+      "notes": "每局游戏限一次，当一名善良玩家因某项能力获得信息时，说书人可以选择给他“有问题”的信息；随后在骗人精角色标记旁放置 token 229「失去能力」。只影响由说书人展示或告知的信息，不会像中毒 / 醉酒那样让能力失效，也不改变任何座位的身份、阵营、生死或 token 状态。脚本不自动判断触发时机、不自动改写信息、不自动放置 token，全部由说书人裁定。"
+    }
+  ],
+  "randomness": {
+    "declared": false,
+    "notes": "不使用随机数；是否触发、给哪条信息由说书人决定。"
+  },
+  "tests": [
+    "角色 182「骗人精」只在传奇角色候选里出现，g_roleTeam[182] = 4、g_roleAlign[182] = 0，默认 g_legacyOn[182] = false，不进入普通角色池、随机配板或发牌。",
+    "预设板 1–17 的传奇候选都包含 182；自定义剧本 7、空板 101 与未合并的 18/19 不包含。",
+    "能力文本按钟楼百科「每局游戏限一次，一名善良玩家可能会得知“有问题”的信息。」显示，关键词走既有 BOTC_KeyColor 上色，不另写上色逻辑。",
+    "g_noAllFirst[182] / g_noAllOther[182] 均为 0，没有夜序位次、没有唤醒、没有能力面板、没有自动结算。",
+    "token 229「失去能力（骗人精）」绑定角色 182；当前剧本的传奇候选含 182 或魔典上已有 182 时在 token 面板可见，剧本不含 182 时隐藏。",
+    "正式开局后不能通过身份标记、赋予能力、麻脸巫婆、哲学家、召唤师或传奇角色面板把 182 变成座位身份或让能力生效。",
+    "数组容量：15 个 g_tip* / g_tipAbility* 为 183，g_roleKey 为 183，g_roleAbilCat 为 183 × 31 = 5673，写入 182 不越界。"
+  ],
+  "detail_page": true,
+  "implementation": {
+    "required_functions": [
+      "BOTC_RoleInScript",
+      "BOTC_RoleInScriptOrGrim",
+      "BOTC_BoardLegacyHas",
+      "BOTC_PickModeRoleAllowed",
+      "BOTC_LegacyRowToggle",
+      "BOTC_TokHidden",
+      "BOTC_IsHiddenTok",
+      "BOTC_AbilCatMark"
+    ],
+    "required_symbols": [
+      "g_roleName[182]",
+      "g_roleTeam[182]",
+      "g_roleAlign[182]",
+      "g_roleTag[182]",
+      "g_roleTargets[182]",
+      "g_roleAct[182]",
+      "g_legacyOn[182]",
+      "g_tipAbility[182]",
+      "g_tipRoleAt[182]",
+      "g_tipRoleN[182]",
+      "g_tipP1At[182]",
+      "g_tipP1N[182]",
+      "g_tipP2At[182]",
+      "g_tipP2N[182]",
+      "g_roleKey[182]",
+      "g_tokName[229]",
+      "g_tokShort[229]",
+      "g_tokIcon[229]",
+      "g_tokRole[229]"
+    ],
+    "integration_notes": [
+      "传奇角色不进 g_boardRole：身份标记 / 赋予能力 / 巫婆 / 哲学家 / 召唤师等选择器统一由 BOTC_RoleInScript() 的剧本边界挡住，BOTC_PickModeRoleAllowed() 另加 team 4 且剧本外的兜底。",
+      "预设板 1–17 只把 182 追加进 g_boardLegacy 候选，BOTC_LegacyApply() 对内置剧本强制 g_legacyOn[182] = false；自定义剧本 7 由说书人自行选择。",
+      "token 229 的可见性走 BOTC_BoardLegacyHas(182) || BOTC_RoleInPlay(182)，不使用普通 g_boardRole 过滤。",
+      "本轮不新增夜序、唤醒、能力面板、自动假信息或自动 token 分支。"
+    ]
+  }
+}

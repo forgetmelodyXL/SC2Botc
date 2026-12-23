@@ -54,6 +54,7 @@
 | 177 | 天使 |
 | 178 | 革命者 |
 | 179..181 | 公主、亡魂、暴乱 |
+| 182 | 骗人精 |
 
 ## 状态与阵营约定
 
@@ -63,7 +64,7 @@
 - `143..146` 是全员追忆占位身份，不进入普通角色池。
 - `151..172` 是后续新增角色，板子归属以 `g_boardRole[]` 为准：`149` 在板 17，`151..154` 在板 14「成双成对」，`155..163` 主要在板 15「移花接木」，`164..166` 在板 16「各怀鬼胎」，`168..172` 在板 17「牵丝戏」；`148` 食人魔、`167` 梼杌不在任何固定板子，`150` 召唤师在板 18「毕业考试」与板 20「长夜险恶」。这些角色不加入全员追忆。
 - 华灯初上的角色是 `115` 店小二、`116` 郎中、`117` 变脸师、`118` 悟道者、`119` 逆臣、`121` 混沌和 `126` 赶尸人；`123` 道士、`124` 鸩属「山雨欲来」。
-- 角色编号、阵营与 `roles/` 规格的对照表见 [BOTC角色页索引](../wiki/BOTC角色页索引.md)（由 wiki 角色页索引更新而来，含 234 个 wiki 角色与脚本索引/规格两列）。当前 182 个索引中已有 178 个规格（`143..146` 全员追忆占位无规格）。
+- 角色编号、阵营与 `roles/` 规格的对照表见 [BOTC角色页索引](../wiki/BOTC角色页索引.md)（由 wiki 角色页索引更新而来，含 234 个 wiki 角色与脚本索引/规格两列）。当前 183 个索引中已有 179 个规格（`143..146` 全员追忆占位无规格）。
 - 【无神论者（83）· 判胜口径】（用户 2026-12-20）：说书人不属于任何阵营、不参与阵营结算。`BOTC_AtheistTrueSeat()` 只认 `BOTC_AbilityWorks(q, 83)`（死亡仍算在场，与角色卡「即使你已死亡」一致；中毒 / 醉酒 / token 224 / 伪装 / 仅剧本挂名不算），`BOTC_TellerExecWinSide()` 在处决说书人时给 0（善良胜）或 1（善良落败），`BOTC_LastTwoWinSide()` 让「只剩两人」在纯无神论者局不结束游戏；`BOTC_WinSideForDisplay()` 在「善良落败但 `BOTC_EvilTotalAll() == 0`」时改走 side 2「说书人胜利」的展示与统计。详见 [game-flow.md](game-flow.md) 第 3 节与 [regression.md](regression.md)「无神论者（83）」。
 - `173` 邪恶茶会是规则型奇遇，不进入发牌池或普通夜序；所有内置剧本默认关闭，自定义剧本可选。
 - `174` 隐士是实验性外来者；2026-12-23 起作为 21 号板「翻云覆雨」的固定外来者登记（`g_boardRole[(21 * 256) + 13] = 174`），并新增 4 条归属灯神（176）的相克词条（`g_jinxOwner = 176`，`g_jinxA` / `g_jinxB` 不写 176）；已纳入 Rs 随机配板的计数、候选、外来者补齐 / 互换、当前身份恢复和最终下发，但不进入全员追忆。详情页正文（`g_tipRoleAt[174]` / `g_tipRoleN[174]`）、关键词 `g_roleKey[174]`、能力类别（获得能力 / 认知覆盖 / 设置调整）与 48×48 token 图 `botc_tk174.dds` 均已接入；限（147）初始外来者计数、戏子（改）善良判定、食人族自动获得、入殓师 × 小怪宝接管和死亡 token 来源五处扫描也已显式放行 174，其余 `<=172` 守卫仍须按对应函数单独核对。能力层按钟楼百科《隐士》对齐：`BOTC_HasAbility()` 只认本剧本 `g_boardRole` 里真实存在的外来者、不设「最多 4 名」上限；隐士死亡（`BOTC_SeatDead`）后只剩「死后能力保留」（类别 21：陌客 15 / 异端分子 101 / 无神论者 83）与「死亡触发能力」（类别 22：瘟疫医生 137、圣徒 16、呆瓜 63、心上人 61 等）两类；掷到「-1」时被移除的就是隐士本人（`BOTC_PickBoardRoleKind` / 外来者兜底 / `outPoolN` 都跳过 174），他不在场因此可作恶魔伪装；角色列表里有异端分子（101）时 `BOTC_HagApply()` / `BOTC_HagApplyReal()` 拒绝麻脸巫婆创造隐士。
@@ -72,6 +73,7 @@
 - `177` 天使、`178` 革命者是传奇角色；默认是否开启以 `g_legacyOn[]`、板子配置和说书人面板为准。
 - `179` 公主（镇民）已接入首个白天「本人提名 + 该玩家被处决」记账（`BOTC_PrincessNomHook()` 写 `g_princessNom[]`，条件只认提名者是公主，死因与是否真的死亡都不限）、当晚按她**当时**状态判定的恶魔击杀拦截（`BOTC_PrincessNoKillNow()`）与 token 228「没有死亡」（`botc_tk228.dds`，放在恶魔角色标记旁）；公主本人不会收到触发提示，食人族吃到 179 同样当晚免死。`180` 亡魂（爪牙）已接入说书人**自动**把亡魂加进邪恶唤醒私聊（不需要玩家指令、没有自主开关眼）：`BOTC_WakeApply()` 调 `BOTC_WraithNoteWake()` / `BOTC_WraithJoinChat()`，本次唤醒结束由 `BOTC_WraithWakeEnd()` / `BOTC_WraithLeaveChat()` 整间退聊；军团集体唤醒由 `BOTC_DWLegionOpen()` → `BOTC_WraithGroupWake()` 覆盖；唤醒 / 目标 / 取消 / 答案推送走 `BOTC_WraithNoteTarget()` / `BOTC_WraithNoteCancel()` / `BOTC_WraithNoteAnswer()` / `BOTC_WraithPush()`。入聊与推送共用 `BOTC_WraithSeesTonight()` 一个判定（夜序时固定）：中毒 / 醉酒 / 死亡一律既不加入私聊、也收不到任何信息，死亡由 `BOTC_WraithDeath()` 退出全部会话，中毒 / 醉酒由 `BOTC_WraithStep()` 在自己的夜序位私聊告知「看不到今晚发生的事情」；推送身份只用座位号 + 玩家名（`BOTC_NameStr()`），不显示角色名。相克按项目现有口径接入：瘟疫医生把 180 并入「改为爪牙获得」、炼金术士不能借用 180（改为亡魂一定在场）、姑获鸟对 180 不获得（亡魂保留能力）、戏子（改）与亡魂互斥，魔术师 / 炼金术士的公开猜测与强制刀由 `BOTC_WraithExecRemind()` 提示说书人手工结算。`180` 在夜序表里只占一个**非唤醒节点**（首夜第 3 位 `g_noAllFirst[180] = 3`：卡扎力之后、科学怪人之前；其他夜晚第 1 位 `g_noAllOther[180] = 1`：黄昏之后第一个；排序分减 1，先于本位次的一切唤醒）：到点用 `BOTC_WraithStep()` / `BOTC_WraithJudgeTonight()` 判一次「今晚能不能发动」并固定、私聊告知本人，之后整晚的入聊与推送只看这个标记（`BOTC_WraithSeesTonight()`）。两者仍然没有 `g_roleTag` / `g_roleTargets` / `g_roleAct`，不进 `g_boardRole`、Rs 随机配板、全员追忆与 token 表。
 - `181` 暴乱（恶魔）已实现第三天提名链：从第三天起每个白天【进入提名环节】时由 `BOTC_RiotDayBegin()`（`BOTC_NomOpen()` 开头）先判 `BOTC_RiotWorksSeat()`：暴乱当天中毒 / 醉酒 / 失去能力则本日不变身、不开链，整条暴乱日顺延到之后第一个能力有效的白天（顺延日按普通白天进行、照常可被提名与处决），能力有效才把存活爪牙改成 181（官方「提名阶段开始时变身」，第三夜结束 / 黎明不变身），第三天 `BOTC_NomPick()` 分流到 `BOTC_RiotNom()`，被提名者立即死亡并在 3 秒内再次提名，超时说书人点座位代提名；弄臣 / 茶艺师被提名时不会死亡但仍须再次提名。所有暴乱死亡 → 善良胜，第三天入夜前仍有暴乱存活 → 邪恶胜。相克已接入：驱魔人 / 旅店老板 / 僧侣 / 士兵 / 和尚「提名并处决」→ 善良胜，祖母（孙子死于处决）→ 邪恶胜，镇长可在【声称】面板任意时刻停止提名链，国王按死亡数获取信息，无神论者提名说书人走真实票型，狸猫「太子」走排在狸猫之后的独立夜序步骤，戏子（改）169 互斥；农夫 80 / 守鸦人 8 / 贤者 59 / 报丧女妖 131 在角色列表里时才由 `BOTC_RiotSpecialSync()` 临时启用「每夜* 选一名存活善良玩家（与之前每个夜晚不同）」，位次由 `BOTC_NoOtherOf(181)` 现算（14），平时为 0、不进夜序；狸猫 170 的独立步骤由 `BOTC_AutoWakeNext()` 用 `BOTC_NightOrder(170) * 10 + 7` 插入，位次 14 不变；打更人 / 巡察 / 原版戏子未实现，标「角色未实现，暂不适用」。它仍不写 `g_roleTag`，不进 `g_boardRole`、Rs 随机配板、全员追忆与 token 表；2026-12-22 起身份标记 /【赋予能力】/ token 面板统一由 `BOTC_RoleInScript()` 与 `BOTC_RoleInScriptOrGrim()` 按当前剧本收口（`BOTC_GridAddRiotManual` 注入已删除），剧本没有暴乱时角色与 token 都不出现，验收需在自定义剧本（板号 7）里勾选 181。夜序表同样不登记 181：夜序面板改由 `BOTC_RiotPanelRowAt()` 按「当晚是否真的有动作」在右栏补行（四人相克在第 14 位、狸猫「选太子」在狸猫同位次之后），首夜与没有动作的夜晚不显示。判胜 / 能力查询的 `<=172` / `<=174` 旧守卫已放宽到 181，普通角色区间不变。
+- `182` 骗人精（传奇角色，wiki「Fibbin」）只接元数据、角色详情与 token 229「失去能力（骗人精）」：能力为「每局游戏限一次，一名善良玩家可能会得知“有问题”的信息。」，是否触发、给哪条信息、何时放 token 全部由说书人裁定，脚本不自动判触发、不改写信息、不放 token，也不进夜序 / 唤醒 / 能力面板 / 板池 / Rs 随机配板 / 全员追忆。`g_roleKey[182]` 与能力类别（能力效果干扰 / 限次能力）已登记，关键词沿用既有 `BOTC_KeyColor`；预设板 1–17 不再列候选、板 101 不动；自定义剧本 7 的「传奇/奇遇」可勾选 182，选中后 `BOTC_LegacyApply()` 仍强制 `g_legacyOn[182] = false`，由说书人自行开启；板 18「毕业考试」默认加入并默认开启，待 `feat/graduation-exam-board` 合入后补；创建自定义角色的图标选择入口显式排除 182。正式开局后在传奇角色面板点它会提示不能中途加入；身份标记 /【赋予能力】/ 巫婆 / 哲学家 / 召唤师等选角统一由 `BOTC_RoleInScript()` 的剧本边界加 `BOTC_PickModeRoleAllowed()` 的「team 4 且剧本外」兜底挡住。token 229 按 `BOTC_BoardLegacyHas(182) || BOTC_RoleInPlay(182)` 显示，剧本不含骗人精时隐藏；token 229 与通用 224「失去能力」一样只显示文字。身份图 `botc_role182.dds` 已入库（`assets/source/role_182_fibbin.png` 300×300 RGBA 原图转 256×256、未压缩 BGRA32、单 mip、262,272 字节），该角色无夜序、不需要 `botc_night182.dds`。
 - `83` 无神论者**强制不中毒 / 不醉酒**（2026-12-20）：中毒 / 醉酒会让他的能力失效，而场上本来就没有恶魔，`BOTC_CheckWin()` 会立刻判善良胜，说书人事后无法再用打破规则挽回。`BOTC_AtheistImpairImmune()` 只认在场且存活（`g_seatOn` + 真身 83 + 未死亡）**且场上没有存活恶魔**（`BOTC_DemonAliveOn()`，口径同 `BOTC_CheckWin()`：只看 `BOTC_SettledDead()` 的确定死亡 + 真身阵营 3，小怪宝局按照看者 `g_lmSeat`）；场上只要存在存活恶魔就不免疫、照常中毒 / 醉酒，恶魔死亡或出现时判定动态跟着变。效果取消收在 `BOTC_SeatIsDrunkRaw` / `BOTC_SeatIsDrunk` / `BOTC_SeatIsPoisonedOther` / `BOTC_SeatIsPoisoned` 开头；手动放 token 由 `BOTC_TokToggleAt()` → `BOTC_AtheistBlockTokAdd()` 拦在写入前；自动来源由 0.5 秒 tick 的 `BOTC_AtheistImpairSync()` 每夜提示一次；变成无神论者时 `BOTC_SetSeatRole()` → `BOTC_AtheistImpairPurge()` 清旧标记。token 清单统一在 `BOTC_TokIsImpairTok()`，提示统一在 `BOTC_AtheistImpairNotice()`。无神论者其余能力逻辑不变。
 - `BOTC_AbilitySeat()` 的旧守卫 `role > 174` 已放宽到 `role < 0 || role > 181`，否则 179 / 181 的 `BOTC_AbilityInPlay()` / 借用能力查询永远读不到；token 228 与通用 224「失去能力」无关。
 
@@ -115,7 +117,7 @@
 - `g_cAdjTeam` / `g_cAdjDelta` 为 `1001×6 = 6006`，`g_cForce` 为 `1001×8 = 8008`；单个数组都 < 65536。
 - 夜序分两套表：现役的 `g_noAllFirst` / `g_noAllOther` 表长为 `1001`（覆盖内置 `0..300`、自定义 `301..500`、原创 DLC `501..1000`）；已停用的 `g_nightOrderFirst` / `g_nightOrder` 仍是 `176`。不要因为后者是 `176` 就以为夜序位次只能到 `175`。
 - 夜序位次的扫描上限不再是写死的 `127`：`BOTC_NightOrderPosMax()` 按两张现役表的当前最大值算，视图和入夜提示都用它；`g_noAll*` 的初始化清零只清 `0..300` 与 `501..1000`（`301..500` 是自定义角色，由 Bank 读入，不清）。
-- `g_roleKey` 表长为 `176`（下标 `0..175`），`174` 已登记关键词，所以 `176` 灯神、`177` 天使、`178` 革命者、`179..181` 公主 / 亡魂 / 暴乱仍写不进关键词；`g_roleAbilCat` 已从 `171×31 = 5301` 扩到 `175×31 = 5425`，覆盖到 `174`；`g_roleDeathTok` 已扩到 `1001`，专属死亡 token 不再受 `175` 限制。
+- `g_roleKey` 表长已扩到 `183`（下标 `0..182`），`174` 与 `182` 均已登记关键词；`g_roleAbilCat` 已扩到 `183×31 = 5673`，覆盖到 `182`；`g_roleDeathTok` 已扩到 `1001`，专属死亡 token 不再受 `175` 限制。
 - 源码中同时存在 `i <= 172`、`i < 173`、`i < 179` 等循环；它们分别服务于普通角色、目标/行动或其他系统。
 - Rs 普通角色已单独明确为 `0..172 + 174`，使用 `BOTC_RsStandardRole()`；这不是全项目统一上限，也不改变全员追忆的 `0..172` 初始化与 `i >= 151` 跳过规则。
 - `173` 以上的奇遇、实验和传奇身份是否参与某个循环，必须按业务规则决定；不要机械放大所有循环，也不要把所有特殊身份塞进发牌池或夜序。
@@ -131,9 +133,9 @@
 | `g_roleName` `g_roleTeam` `g_roleAlign` `g_roleTag` `g_roleAct` `g_roleTargets` `g_roleInfoClass` `g_roleDeathTok` `g_scrUsed` `g_legacyOn` `g_noAllFirst` `g_noAllOther` `g_csel` `g_cRole*` `g_cAdjCount` `g_cForceCount` | `1001` | `0..1000` | 覆盖 | 覆盖 |
 | `g_cAdjTeam` / `g_cAdjDelta` | `6006`（`1001 × 6`） | `0..6005` | 覆盖 | 覆盖 |
 | `g_cForce` | `8008`（`1001 × 8`） | `0..8007` | 覆盖 | 覆盖 |
-| `g_tipP1At` … `g_tipRoleN`、`g_tipAbility`、`g_tipAbilityC`、`g_tipAbilityCDone` | `182` | `0..181` | 不覆盖（读前必须判 `<= 181`） | 不覆盖 |
-| `g_roleKey` `g_nightOrderFirst` `g_nightOrder` | `176` | `0..175` | 不覆盖（读前必须判 `<= 175`） | 不覆盖 |
-| `g_roleAbilCat` | `5301`（`171 × 31`） | `0..170` | 不覆盖 | 不覆盖 |
+| `g_tipP1At` … `g_tipRoleN`、`g_tipAbility`、`g_tipAbilityC`、`g_tipAbilityCDone` | `183` | `0..182` | 不覆盖（读前必须判 `<= 182`） | 不覆盖 |
+| `g_roleKey` `g_nightOrderFirst` `g_nightOrder` | `183` / `176` / `176` | `g_roleKey` `0..182`；夜序旧表 `0..175` | `g_roleKey` 不覆盖 `301..500`（读前判 `<= 182`） | 不覆盖 |
+| `g_roleAbilCat` | `5673`（`183 × 31`） | `0..182` | 不覆盖 | 不覆盖 |
 | `g_boardRole` | `38656`（`151 × 256`） | 板 `1..150`、每板 256 槽 | 覆盖（自定义板 7 最多同步 128 个） | 覆盖（DLC 板 51..150） |
 
 本轮直接修掉的检测缺口：

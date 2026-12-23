@@ -265,6 +265,15 @@
 - 相克夜间环节（2026-12-18）：只有农夫 80 / 守鸦人 8 / 贤者 59 / 报丧女妖 131 在角色列表里（活着、有能力、未失去）且场上有活着的真身 181 时，`BOTC_RiotSpecialSync()` 才把 `g_roleTargets[181]` / `g_roleAct[181]` 置 1 / 2，`BOTC_NoOtherOf(181)` 返回 14；否则归零、181 完全不进夜序（普通板子行为不回归）。狸猫 170 另走独立步骤：第二夜起、活着的真身 181 + 活着的狸猫时，`BOTC_AutoWakeNext()` 在 `BOTC_NightOrder(170) * 100 + 7`（狸猫 20 之后、21 之前）插入一次「选太子」，置 `g_riotTanukiActing`；位次 14 的四人步骤不变。面板只接受存活善良、排除 `g_riotTargetNight` 里之前夜晚选过的人（同夜两步互不排除）；守鸦人醒来后失去能力，贤者 / 农夫触发后失去能力，报丧女妖死亡并触发能力，狸猫的太子交换且不死亡；中毒 / 醉酒只记录选择不触发。
 - 呆瓜 63 / 月之子 36（2026-12-18，合并后口径）：被暴乱提名致死时不开「独立的暴乱呆瓜窗口」，而是走统一死亡选择 —— `BOTC_KlutzCheck()` / `BOTC_MoonChildCheck()` 收到 `srcRole == 181` 后由 `BOTC_DeathChoiceStart()` 只开 3 秒（6 拍）窗口；`BOTC_RiotNom()` 见 `g_dcOn[q] || g_dcSt[q]` 只记 `g_dcRiotSeat` 并 return，选择结束（本人确认 / 超时说书人代选）后由 `BOTC_DeathChoiceEnd()` → `BOTC_RiotResumeAfterChoice()` 重新开始 3 秒提名倒数；中毒 / 醉酒照常弹窗，只判结果无效；普通（非暴乱）死亡仍是 60 秒窗口。
 
+### 骗人精（182）
+
+- 角色只存在于传奇候选：`g_roleName[182] = "骗人精"`、`g_roleTeam[182] = 4`、`g_roleAlign[182] = 0`，`g_roleTag` / `g_roleTargets` / `g_roleAct` 均为 0；没有 `g_noAllFirst[182]` / `g_noAllOther[182]`，不进夜序、不唤醒、不弹能力面板、不参与 Rs 随机配板与全员追忆。
+- 能力文本与详情页取钟楼百科原文「每局游戏限一次，一名善良玩家可能会得知“有问题”的信息。」；`g_roleKey[182]` 与能力类别（18 能力效果干扰 / 26 限次能力）已登记，关键词沿用既有 `BOTC_KeyColor`，不得另写上色。token 229「失去能力（骗人精）」绑定 182，`g_tokIcon[229] = ""` 只显示文字，系统不自动放置、不参与限次判定。
+- 预设板 1–17 不再包含 182，板 101 不动；自定义剧本 7 的「传奇/奇遇」可勾选 182，选中后 `g_boardLegacy[7]` 有它但 `BOTC_LegacyApply()` 强制 `g_legacyOn[182] = false`，由说书人自行开启。板 18 的「默认加入且默认开启」等 `feat/graduation-exam-board` 合入后再补，本分支不得出现 `g_boardLegacyN[18]`。创建自定义角色的图标选择入口不得列出 182（`BOTC_CIconCatalogBuild()` 显式 `r == 182` 跳过）。
+- token 可见性：`BOTC_TokHidden(229)` / `BOTC_IsHiddenTok(229)` 走 `BOTC_BoardLegacyHas(182) || BOTC_RoleInPlay(182)`；板 101 或自定义剧本未选 182 时不可见，剧本有 182 时可见，不得绕过剧本边界常驻。
+- 中途加入：`BOTC_RoleInScript(182)` 永远为假（182 不进 `g_boardRole`）；`BOTC_PickModeRoleAllowed()` 额外拦「team 4 且剧本外」；传奇角色面板 `BOTC_LegacyRowToggle()` 在 `g_started` 后点 182 直接提示拒绝；巫婆 `role > 174`、召唤师 team 3 两道旧边界仍然挡住 182。改身份 / 赋予能力 / 巫婆 / 哲学家 / 召唤师都不得把 182 变成座位身份或让其能力生效。
+- 容量：15 个 `g_tip*` / `g_tipAbility*` 数组为 183（`0..182`），`g_roleKey` 为 183，`g_roleAbilCat` 为 `5673`（`183 × 31`），`BOTC_AbilCatMark` 放宽到 `182`；`tools/botc.cmd role index --check`、`role audit --all` 与 `tools/tests/test_fibbin_182.py` 覆盖。
+
 ### 无神论者（83）
 
 - 处决说书人 + **真无神论者在场** → 善良胜：真身 83、哲学家（70）借的、食人族（97）吃的、【赋予能力】、麻脸巫婆中途创造都算；`BOTC_AtheistTrueSeat()` 只认 `BOTC_AbilityWorks(q, 83)`，**已死亡仍然算在场**（角色卡「即使你已死亡」），函数体里不得再加 `BOTC_SeatDead` / `BOTC_SettledDead` 过滤。
