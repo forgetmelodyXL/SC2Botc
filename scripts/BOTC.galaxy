@@ -3044,8 +3044,6 @@ int         g_boardTime;
 int         g_boardLastSec;
 int[13]     g_boardBtn;
 int[13]     g_boardPic;
-int[13]     g_boardDiffP;       // 【剧本难度】玩家难度（红色，显示在板子按钮下方）
-int[13]     g_boardDiffS;       // 【剧本难度】说书人难度（红色，显示在板子按钮下方）
 int         g_boardPageIdx;      // 选板页当前分类的页号（0 基；民间剧本 13 个槽位 → 2 页，2026-12-23 分页）
 int         g_boardPrevBtn;      // 【上一页】分页按钮（放在【换说书人】左边）
 int         g_boardNextBtn;      // 【下一页】分页按钮
@@ -4945,9 +4943,6 @@ void   BOTC_BoardLegacyAddAll (int role);
 string BOTC_BoardName (int b);
 string BOTC_BoardPic (int b);
 bool   BOTC_BoardManualWakeOnly ();
-int    BOTC_BoardPlayerDiff (int b);
-int    BOTC_BoardTellerDiff (int b);
-string BOTC_BoardStar (int n);
 string BOTC_BoardLightName ();
 void   BOTC_BuildBoard ();
 void   BOTC_PmVisRender ();
@@ -90561,66 +90556,6 @@ string BOTC_BoardName (int b) {
     return "未定";                 // ⚠ 兜底 return 必须是这个非 void 函数的**最后一句**，新板子往上面加
 }
 
-// 【剧本难度】（用户 2026-11-06）：玩家难度 / 说书人难度，1..5 星；0 = 不显示（自定义剧本）
-int BOTC_BoardPlayerDiff (int b) {
-    if (b == 1) { return 1; }        // 暗流涌动
-    if (b == 2) { return 3; }        // 黯月初升
-    if (b == 3) { return 4; }        // 梦殒春宵
-    if (b == 4) { return 2; }        // 瓦釜雷鸣
-    if (b == 5) { return 3; }        // 夜半狂欢
-    if (b == 6) { return 3; }        // 罂粟花开
-    if (b == 8) { return 3; }        // 横行霸道
-    if (b == 9) { return 3; }        // 何方教众
-    if (b == 10) { return 4; }       // 风雅集
-    if (b == 11) { return 4; }       // 心理博弈 XI
-    if (b == 12) { return 2; }       // 信口雌黄
-    if (b == 13) { return 5; }       // 全员追忆
-    if (b == 14) { return 2; }       // 成双成对
-    if (b == 15) { return 4; }       // 移花接木
-    if (b == 16) { return 4; }       // 各怀鬼胎
-    if (b == 17) { return 4; }        // 牵丝戏
-    if (b == 18) { return 3; }        // 毕业考试（玩家难度）
-    if (b == 19) { return 3; }        // 环首奇景（民间剧本）
-    if (b == 20) { return 3; }        // 长夜险恶（星级待用户确认，2026-12-23 先按 3 星写入）
-    if (b == 21) { return 4; }        // 翻云覆雨（临时 4 星，实机后再调）
-    if (b == 101) { return 3; }       // 西西里街（完全原创角色 DLC）
-    return 0;
-}
-
-int BOTC_BoardTellerDiff (int b) {
-    if (b == 1) { return 2; }        // 暗流涌动
-    if (b == 2) { return 4; }        // 黯月初升
-    if (b == 3) { return 5; }        // 梦殒春宵
-    if (b == 4) { return 3; }        // 瓦釜雷鸣
-    if (b == 5) { return 5; }        // 夜半狂欢
-    if (b == 6) { return 4; }        // 罂粟花开
-    if (b == 8) { return 3; }        // 横行霸道
-    if (b == 9) { return 3; }        // 何方教众
-    if (b == 10) { return 5; }       // 风雅集
-    if (b == 11) { return 3; }       // 心理博弈 XI
-    if (b == 12) { return 3; }       // 信口雌黄
-    if (b == 13) { return 5; }       // 全员追忆
-    if (b == 14) { return 3; }       // 成双成对
-    if (b == 15) { return 5; }       // 移花接木
-    if (b == 16) { return 4; }       // 各怀鬼胎
-    if (b == 17) { return 4; }        // 牵丝戏
-    if (b == 18) { return 5; }        // 毕业考试（说书人难度）
-    if (b == 19) { return 3; }        // 环首奇景（民间剧本）
-    if (b == 20) { return 3; }        // 长夜险恶（星级待用户确认，2026-12-23 先按 3 星写入）
-    if (b == 21) { return 4; }        // 翻云覆雨（临时 4 星，实机后再调）
-    if (b == 101) { return 4; }       // 西西里街（完全原创角色 DLC）
-    return 0;
-}
-
-string BOTC_BoardStar (int n) {
-    if (n <= 0) { return ""; }
-    if (n == 1) { return "★"; }
-    if (n == 2) { return "★★"; }
-    if (n == 3) { return "★★★"; }
-    if (n == 4) { return "★★★★"; }
-    return "★★★★★";
-}
-
 string BOTC_BoardPic (int b) {
     if (b == 1) {
         return "botc_board_tb.dds";
@@ -91127,15 +91062,6 @@ void BOTC_BuildBoard () {
         DialogControlSetVisible(g_boardPic[i], PlayerGroupAll(), false);
         g_boardBtn[i] = BOTC_NewButton(g_boardDlg, 320, 80, x, 630, "板子");
         DialogControlSetVisible(g_boardBtn[i], PlayerGroupAll(), false);
-        // 【剧本难度】（用户 2026-11-06）：板子按钮下方两行红字，自定义剧本不显示
-        g_boardDiffP[i] = BOTC_NewLabelC(g_boardDlg, 320, 22, x, 630, StringToText(""));
-        libNtve_gf_SetDialogItemStyle(g_boardDiffP[i], "ModLeftSize16", PlayerGroupAll());
-        libNtve_gf_SetDialogItemAcceptMouse(g_boardDiffP[i], false, PlayerGroupAll());
-        DialogControlSetVisible(g_boardDiffP[i], PlayerGroupAll(), false);
-        g_boardDiffS[i] = BOTC_NewLabelC(g_boardDlg, 320, 22, x, 630, StringToText(""));
-        libNtve_gf_SetDialogItemStyle(g_boardDiffS[i], "ModLeftSize16", PlayerGroupAll());
-        libNtve_gf_SetDialogItemAcceptMouse(g_boardDiffS[i], false, PlayerGroupAll());
-        DialogControlSetVisible(g_boardDiffS[i], PlayerGroupAll(), false);
     }
     //--------------------------------------------------------------------------------------------
     // 右边那块「本局设置（投票）」（用户 2026-09-17）：只有智能说书模式才显示
@@ -94048,8 +93974,6 @@ void BOTC_BoardRender () {
         if (b == 0) {
             DialogControlSetVisible(g_boardBtn[i], PlayerGroupAll(), false);
             DialogControlSetVisible(g_boardPic[i], PlayerGroupAll(), false);
-            DialogControlSetVisible(g_boardDiffP[i], PlayerGroupAll(), false);
-            DialogControlSetVisible(g_boardDiffS[i], PlayerGroupAll(), false);
         }
         else {
             if (b < 0) {
@@ -94061,8 +93985,6 @@ void BOTC_BoardRender () {
                     libNtve_gf_SetDialogItemText(g_boardBtn[i], StringToText("自定义剧本"), PlayerGroupAll());
                 }
                 libNtve_gf_SetDialogItemImage(g_boardPic[i], "botc_board_custom.dds", PlayerGroupAll());
-                DialogControlSetVisible(g_boardDiffP[i], PlayerGroupAll(), false);
-                DialogControlSetVisible(g_boardDiffS[i], PlayerGroupAll(), false);
             }
             else {
                 v = 0;
@@ -94079,11 +94001,6 @@ void BOTC_BoardRender () {
                     libNtve_gf_SetDialogItemText(g_boardBtn[i], StringToText(s), PlayerGroupAll());
                 }
                 libNtve_gf_SetDialogItemImage(g_boardPic[i], BOTC_BoardPic(b), PlayerGroupAll());
-                // 【剧本难度】（用户 2026-11-06）：两行红字显示在板子按钮下方
-                libNtve_gf_SetDialogItemText(g_boardDiffP[i], StringToText("<c val=\"FF0000\">玩家难度：" + BOTC_BoardStar(BOTC_BoardPlayerDiff(b)) + "</c>"), PlayerGroupAll());
-                libNtve_gf_SetDialogItemText(g_boardDiffS[i], StringToText("<c val=\"FF0000\">说书人难度：" + BOTC_BoardStar(BOTC_BoardTellerDiff(b)) + "</c>"), PlayerGroupAll());
-                DialogControlSetVisible(g_boardDiffP[i], PlayerGroupAll(), true);
-                DialogControlSetVisible(g_boardDiffS[i], PlayerGroupAll(), true);
             }
             DialogControlSetVisible(g_boardBtn[i], PlayerGroupAll(), true);
             DialogControlSetVisible(g_boardPic[i], PlayerGroupAll(), true);
@@ -94094,14 +94011,10 @@ void BOTC_BoardRender () {
         if (i < 6) {
             DialogControlSetPosition(g_boardPic[i], PlayerGroupAll(), c_anchorTopLeft, 72 + (i * 310), 90);
             DialogControlSetPosition(g_boardBtn[i], PlayerGroupAll(), c_anchorTopLeft, 40 + (i * 310), 370);
-            DialogControlSetPosition(g_boardDiffP[i], PlayerGroupAll(), c_anchorTopLeft, 40 + (i * 310), 452);
-            DialogControlSetPosition(g_boardDiffS[i], PlayerGroupAll(), c_anchorTopLeft, 40 + (i * 310), 474);
         }
         else {
             DialogControlSetPosition(g_boardPic[i], PlayerGroupAll(), c_anchorTopLeft, 72 + ((i - 6) * 310), 500);
             DialogControlSetPosition(g_boardBtn[i], PlayerGroupAll(), c_anchorTopLeft, 40 + ((i - 6) * 310), 780);
-            DialogControlSetPosition(g_boardDiffP[i], PlayerGroupAll(), c_anchorTopLeft, 40 + ((i - 6) * 310), 862);
-            DialogControlSetPosition(g_boardDiffS[i], PlayerGroupAll(), c_anchorTopLeft, 40 + ((i - 6) * 310), 884);
         }
     }
     // 分类按钮：当前所在分类用【】标出来
@@ -109399,8 +109312,6 @@ void BOTC_CustomShowEditor () {
     for (i = 0; i < 13; i += 1) {
         DialogControlSetVisible(g_boardBtn[i], PlayerGroupAll(), false);
         DialogControlSetVisible(g_boardPic[i], PlayerGroupAll(), false);
-        DialogControlSetVisible(g_boardDiffP[i], PlayerGroupAll(), false);
-        DialogControlSetVisible(g_boardDiffS[i], PlayerGroupAll(), false);
     }
     DialogSetVisible(g_cDlg, PlayerGroupAll(), true);
 }

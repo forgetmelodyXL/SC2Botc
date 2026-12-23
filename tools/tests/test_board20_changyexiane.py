@@ -1,4 +1,4 @@
-"""板 20「长夜险恶」：板子注册、角色池、选板槽位、封面与星级的回归用例。
+"""板 20「长夜险恶」：板子注册、角色池、选板槽位与封面的回归用例。
 
 角色清单与槽位顺序以 docs/agents/changye-xiane-board-plan.md 的映射总表为准，
 本文件逐条锁住脚本登记，防止后续改板号或槽位时静默移位。
@@ -67,7 +67,7 @@ class Board20ChangyeXianeTests(unittest.TestCase):
         self.assertNotIn("b == 18", body)
         self.assertNotIn("b == 20", body)
 
-    # ── 板名 / 封面 / 星级 ────────────────────────────────────────────────
+    # ── 板名 / 封面 ────────────────────────────────────────────────────────
     def test_board_name(self) -> None:
         body = _function_body(self.text, "BOTC_BoardName")
         self.assertIn('if (b == 20) {\n        return "长夜险恶";', body)
@@ -78,17 +78,6 @@ class Board20ChangyeXianeTests(unittest.TestCase):
     def test_board_cover_member(self) -> None:
         body = _function_body(self.text, "BOTC_BoardPic")
         self.assertIn('if (b == 20) {\n        return "botc_board_cyxe.dds";', body)
-
-    def test_board_stars(self) -> None:
-        # 星级待用户确认：2026-12-23 先按玩家 3 星 / 说书人 3 星写入
-        self.assertIn(
-            "if (b == 20) { return 3; }",
-            _function_body(self.text, "BOTC_BoardPlayerDiff"),
-        )
-        self.assertIn(
-            "if (b == 20) { return 3; }",
-            _function_body(self.text, "BOTC_BoardTellerDiff"),
-        )
 
     # ── 角色池与分类数量 ──────────────────────────────────────────────────
     def test_roster_slots_match_plan(self) -> None:

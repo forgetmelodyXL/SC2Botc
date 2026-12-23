@@ -117,7 +117,7 @@ class PagingLayoutTests(unittest.TestCase):
 
     def test_slot_controls_hold_thirteen_slots(self) -> None:
         # 第 13 个槽位（全局槽位 12）必须有控件位，否则第二页没有格子可画
-        for name in ("g_boardBtn", "g_boardPic", "g_boardDiffP", "g_boardDiffS"):
+        for name in ("g_boardBtn", "g_boardPic"):
             self.assertIn(f"int[13]     {name};", RAW)
 
     def test_nav_buttons_sit_left_of_teller_swap(self) -> None:

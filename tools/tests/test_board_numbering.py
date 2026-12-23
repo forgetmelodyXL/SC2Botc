@@ -151,8 +151,6 @@ class BoardNumberingTests(unittest.TestCase):
         cover_body = _function_body(self.text, "BOTC_BoardPic")
         self.assertIn("if (b == 101) {", cover_body)
         self.assertIn('return "botc_board_xili.dds";', cover_body)
-        self.assertIn("if (b == 101) { return 3; }", _function_body(self.text, "BOTC_BoardPlayerDiff"))
-        self.assertIn("if (b == 101) { return 4; }", _function_body(self.text, "BOTC_BoardTellerDiff"))
 
     def test_board_page_maps_dlc_slot_to_101(self) -> None:
         body = _function_body(self.text, "BOTC_BoardAtSlot")

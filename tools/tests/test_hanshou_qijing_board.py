@@ -1,4 +1,4 @@
-"""固定板 19「环首奇景」：25 个内置角色、民间剧本页槽位、封面与难度。"""
+"""固定板 19「环首奇景」：25 个内置角色、民间剧本页槽位与封面。"""
 
 from __future__ import annotations
 
@@ -143,13 +143,7 @@ class HanshouQijingBoardTests(unittest.TestCase):
                 BOARD_NAME, self.specs[role].get("script") or [], f"角色 {role}"
             )
 
-    # ── 难度与封面 ─────────────────────────────────────────────────────────
-    def test_board_19_difficulty_three_stars(self) -> None:
-        player = _function_body(self.text, "BOTC_BoardPlayerDiff")
-        teller = _function_body(self.text, "BOTC_BoardTellerDiff")
-        self.assertIn("if (b == 19) { return 3; }", player)
-        self.assertIn("if (b == 19) { return 3; }", teller)
-
+    # ── 封面 ───────────────────────────────────────────────────────────────
     def test_board_19_cover_asset(self) -> None:
         self.assertIn(
             f'return "{COVER_MEMBER}";', _function_body(self.text, "BOTC_BoardPic")
