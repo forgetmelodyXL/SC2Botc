@@ -1,9 +1,11 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Catalog>
-    <!-- 2026-12-24：恢复初始单位 Zergling（玩家俗称“小狗”）的原生指令卡。
+    <!-- 2026-12-24：给初始单位 Zergling（玩家俗称“小狗”）补回巡逻与潜地两个指令按钮。
          底图原版只写了一条没有 AbilCmd 的 qiehuan 按钮（旧 mod 遗留、切换公聊私聊已改走脚本 Tab），
-         指令卡因此只剩引擎自动生成的基础指令：攻击（A）可用，巡逻（P）没有按钮可触发。
-         这里按官方 Zergling 指令卡补齐 Move / Stop / Hold / Attack / Patrol / Baneling / Burrow，
+         指令卡因此不完整：攻击（A）、移动（M）等基础指令由引擎自动生成还能用，巡逻（P）没有按钮。
+         这里只补 move,Patrol 与 BurrowZerglingDown 两条（索引与依赖里的官方 Zergling 指令卡一致：
+         0 Move / 1 Stop / 2 Hold / 3 Attack / 4 Patrol / 5 Baneling / 6 Burrow），
+         Move / Stop / Hold / Attack / Baneling 一律不写，继续沿用依赖里的默认指令卡，避免覆盖丢掉 A / M 等按键。
          其余两条底图条目（观察者、桥）原样保留。
          注意：本文件在构建时按成员名 Base.SC2Data\GameData\UnitData.xml 整份替换基础地图里的同名文件。 -->
     <CUnit id="ExtendingBridgeNWWide10Out">
@@ -26,13 +28,8 @@
     <CUnit id="Zergling">
         <WeaponArray index="0" removed="1"/>
         <CardLayouts index="0">
-            <LayoutButtons index="0" Face="Move" Type="AbilCmd" AbilCmd="move,Move" Row="0" Column="0"/>
-            <LayoutButtons index="1" Face="Stop" Type="AbilCmd" AbilCmd="stop,Stop" Row="0" Column="1"/>
-            <LayoutButtons index="2" Face="MoveHoldPosition" Type="AbilCmd" AbilCmd="move,HoldPos" Row="0" Column="2"/>
-            <LayoutButtons index="3" Face="Attack" Type="AbilCmd" AbilCmd="attack,Execute" Row="0" Column="4"/>
             <LayoutButtons index="4" Face="MovePatrol" Type="AbilCmd" AbilCmd="move,Patrol" Row="0" Column="3"/>
-            <LayoutButtons index="5" Face="Baneling" Type="AbilCmd" AbilCmd="MorphZerglingToBaneling,Train1" Row="2" Column="0"/>
-            <LayoutButtons index="6" Face="BurrowDown" Type="AbilCmd" AbilCmd="BurrowZerglingDown,Execute" Row="2" Column="4"/>
+            <LayoutButtons index="6" Face="BurrowDown" Type="AbilCmd" AbilCmd="BurrowZerglingDown,Execute" Row="2" Column="3"/>
         </CardLayouts>
     </CUnit>
 </Catalog>
