@@ -22083,8 +22083,10 @@ bool BOTC_StartCompCheck () {
     if (BOTC_SeatOfRole(108) >= 2 && BOTC_SeatOfRole(104) < 2) {
         err = err + "唱诗男孩在场时必须同时有国王；";
     }
-    // ⑪ 召唤师（用户 2026-12-23 改口径）：按普通爪牙配板，允许与初始恶魔同时在场；
-    //   不再要求「召唤师在场时不能有恶魔」，0 恶魔只作为说书人手动摆出的合法状态保留。
+    // ⑪ 召唤师：初始恶魔位已替换成镇民，正式开局时不能再有恶魔
+    if (BOTC_SeatOfRole(150) >= 2 && demonN > 0) {
+        err = err + "召唤师在场时开局不能有恶魔（当前 " + IntToString(demonN) + " 名）；";
+    }
     // ⑫ 小怪宝：恶魔位改发额外一名爪牙；小怪宝标记本身不算「另一只恶魔」
     if (lmOn) {
         if (demonN - lmN != 0) {
@@ -116605,21 +116607,46 @@ int BOTC_PickBoardLastResort (int t, int exclude) {
 }
 
 void BOTC_SummonerInitialSetup () {
+    int i;
     int s;
-    // 【召唤师（150）· 按普通爪牙配板】（用户 2026-12-23）：随机配板 / 手动配板都不再
-    //   把初始恶魔替换成镇民 —— 召唤师与恶魔同时在玩，第三夜再创造第二只恶魔；
-    //   恶魔位与爪牙数量保持配板原值。只有说书人手动摆成「无恶魔局」时，
-    //   才沿用原来的无恶魔等待提示，避免把规则内的 0 恶魔误判成善良胜。
+    int d;
+    int r;
+    int pick;
     g_summonerPending = false;
     g_summonerDone = false;
     s = BOTC_SummonerSeat();
     if (s < 2) {
         return;
     }
-    g_summonerPending = true;
-    if (BOTC_FindDemon() < 2) {
-        BOTC_PmStore(g_teller, "【召唤师】当前没有初始恶魔；在第三夜成功创造恶魔之前，不会因为无恶魔直接判善良胜。");
+    d = BOTC_FindDemon();
+    if (d >= 2) {
+        pick = -1;
+        for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
+            r = g_boardRole[(g_board * 256) + i];
+            if ((r < 0 || r > 174)) {
+                continue;
+            }
+            if (BOTC_RoleTeam(r) != 0) {
+                continue;
+            }
+            // 【不与认知偏差假身份重复】（用户 2026-11-24）
+            if (BOTC_RoleInPlay(r) || BOTC_RoleCogSeenInPlay(r)) {
+                continue;
+            }
+            pick = r;
+            break;
+        }
+        if (pick >= 0) {
+            BOTC_SetSeatRole(g_teller, d, pick);
+            BOTC_SetSeatRole(g_who[d], d, pick);
+            BOTC_PmStore(g_teller, "【召唤师】配置调整：移除初始恶魔（" + BOTC_NameStr(d) + "），替换为镇民「" + g_roleName[pick] + "」。");
+        }
+        else {
+            BOTC_PmStore(g_teller, "【召唤师】配置调整：找不到可替换的镇民，请手动把恶魔位改成镇民。");
+        }
     }
+    g_summonerPending = true;
+    BOTC_PmStore(g_teller, "【召唤师】当前没有初始恶魔；在第三夜成功创造恶魔之前，不会因为无恶魔直接判善良胜。");
 }
 
 // 【堤丰之首（111）】（用户 2026-11-13 改）：不再真实换座 ----

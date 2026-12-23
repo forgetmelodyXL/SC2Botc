@@ -586,7 +586,7 @@ TEAM_OF = {
 
 
 class SummonerRandomDealTests(unittest.TestCase):
-    """随机配板：召唤师 5% 低概率、只按爪牙抽取，恶魔位不被占用。"""
+    """随机配板：召唤师 5% 低概率、只按爪牙抽取；配板仍保留 1 个恶魔位。"""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -651,55 +651,86 @@ class SummonerRandomDealTests(unittest.TestCase):
 
 
 class SummonerInitialSetupTests(unittest.TestCase):
-    """BOTC_SummonerInitialSetup 不再移除初始恶魔 / 改变配板数量。"""
+    """BOTC_SummonerInitialSetup：召唤师局把初始恶魔换成镇民，开局无恶魔。"""
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.body = function_body("BOTC_SummonerInitialSetup")
 
-    def run_setup(self, summoner_seat: int, demon_seat: int):
+    def run_setup(self, summoner_seat: int, demon_seat: int, board_roles: list[int]):
         set_role = _Recorder()
         notice = _Recorder()
+        board = 18
+        board_role = Array(151 * 256, "g_boardRole")
+        for i, role in enumerate(board_roles):
+            board_role.set((board * 256) + i, role)
+        board_role_n = Array(151, "g_boardRoleN")
+        board_role_n.set(board, len(board_roles))
+        who = Array(14, "g_who")
+        who.set(5, 7)
+        role_name = Array(1001, "g_roleName")
+        role_name.set(0, "洗衣妇")
         scope = {
             "g_teller": TELLER,
+            "g_board": board,
+            "g_boardRole": board_role,
+            "g_boardRoleN": board_role_n,
+            "g_who": who,
+            "g_roleName": role_name,
             "g_summonerPending": False,
             "g_summonerDone": True,
         }
         funcs = {
             "BOTC_SummonerSeat": lambda: summoner_seat,
             "BOTC_FindDemon": lambda: demon_seat,
+            "BOTC_RoleTeam": lambda r: TEAM_OF.get(r, -1),
+            "BOTC_RoleInPlay": lambda r: False,
+            "BOTC_RoleCogSeenInPlay": lambda r: False,
             "BOTC_SetSeatRole": set_role,
             "BOTC_PmStore": notice,
+            "BOTC_NameStr": lambda seat: f"{seat}号",
         }
         run_function_body(self.body, scope, funcs)
         return scope, set_role, notice
 
-    def test_initial_demon_is_kept(self) -> None:
-        scope, set_role, notice = self.run_setup(3, 5)
-        self.assertEqual(set_role.calls, [], "召唤师不能改写恶魔位")
+    def test_initial_demon_is_replaced_with_townsfolk(self) -> None:
+        scope, set_role, notice = self.run_setup(3, 5, [75, 0])
+        # 只改恶魔座 5，改成镇民 0；爪牙 75 不动，爪牙数量不变。
+        self.assertEqual(set_role.calls, [(TELLER, 5, 0), (7, 5, 0)])
         self.assertTrue(scope["g_summonerPending"])
         self.assertFalse(scope["g_summonerDone"])
-        self.assertEqual(notice.calls, [], "有恶魔时不应再提示「当前没有初始恶魔」")
+        self.assertEqual(len(notice.calls), 2)
+        self.assertIn("移除初始恶魔", notice.calls[0][1])
+        self.assertIn("替换为镇民「洗衣妇」", notice.calls[0][1])
+        self.assertIn("当前没有初始恶魔", notice.calls[1][1])
 
     def test_no_demon_still_marks_waiting(self) -> None:
-        scope, set_role, notice = self.run_setup(3, -1)
+        scope, set_role, notice = self.run_setup(3, -1, [75, 0])
         self.assertEqual(set_role.calls, [])
         self.assertTrue(scope["g_summonerPending"])
+        self.assertFalse(scope["g_summonerDone"])
         self.assertEqual(len(notice.calls), 1)
         self.assertIn("当前没有初始恶魔", notice.calls[0][1])
 
+    def test_no_townsfolk_keeps_demon_and_warns(self) -> None:
+        scope, set_role, notice = self.run_setup(3, 5, [75])
+        self.assertEqual(set_role.calls, [], "没有镇民时不能改写恶魔位")
+        self.assertTrue(scope["g_summonerPending"])
+        self.assertEqual(len(notice.calls), 2)
+        self.assertIn("找不到可替换的镇民", notice.calls[0][1])
+        self.assertIn("手动把恶魔位改成镇民", notice.calls[0][1])
+
     def test_no_summoner_does_not_arm(self) -> None:
-        scope, set_role, notice = self.run_setup(0, 5)
+        scope, set_role, notice = self.run_setup(0, 5, [75, 0])
         self.assertFalse(scope["g_summonerPending"])
         self.assertFalse(scope["g_summonerDone"])
         self.assertEqual(set_role.calls, [])
         self.assertEqual(notice.calls, [])
 
-    def test_does_not_write_roles_and_start_check_allows_demon(self) -> None:
-        self.assertNotIn("BOTC_SetSeatRole", self.body)
-        self.assertNotIn("移除初始恶魔", self.body)
+    def test_start_check_blocks_demon_with_summoner(self) -> None:
         start = function_body("BOTC_StartCompCheck")
-        self.assertNotIn("召唤师在场时开局不能有恶魔", start)
+        self.assertIn("if (BOTC_SeatOfRole(150) >= 2 && demonN > 0) {", start)
+        self.assertIn('"召唤师在场时开局不能有恶魔（当前 " + IntToString(demonN) + " 名）；"', start)
 
 
 if __name__ == "__main__":
