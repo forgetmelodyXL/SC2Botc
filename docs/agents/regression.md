@@ -395,6 +395,11 @@
   多余空格、颜色标签以外的 `<…>` 与 `@` 仍按格式错误拒绝（`BOTC_ShopIntroCheck()` 返回 4，
   提示文案与预览不可用文案不变）；未购【彩色名称】时仍静默去色，补齐不得绕过颜色门。
   改动后跑 `tools/tests/test_shop_intro.py`。
+- 原生同步帧白名单：`BOTC_LeaderPanelSuppress()` 在 0..39 里只显式放开 31 ConsolePanel
+  （指令卡，巡逻 P）与 36 ArmyButton（F2 选择全部军队），其余帧（含 32 IdleWorkerButton、
+  35 StatusUI）继续 `UISetFrameVisible(..., false)`；旧版全关已经下发过，重开一局时也要把这两帧
+  放回来。APM 隐藏不得靠恢复「0..39 全关」重新实现；F2 仍选不中时先查底图单位数据是否带
+  `Army Select` 标记与巡逻指令，不要再动这里。改这处跑 `tools/tests/test_native_ui_frames.py`。
 
 ## 私聊与加入审批
 
