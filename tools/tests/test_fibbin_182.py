@@ -126,6 +126,31 @@ class FibbinRoleTests(unittest.TestCase):
             wiki,
         )
 
+    def test_artwork_uses_dedicated_role_icon(self) -> None:
+        import struct
+
+        artwork = self.spec["artwork"]
+        self.assertEqual(artwork["role_icon"], "botc_role182.dds")
+        self.assertIsNone(artwork["night_icon"])
+        self.assertIn("assets/source/role_182_fibbin.png", artwork["source"])
+        for marker in ("尚未提供", "未入库", "待补", "TODO"):
+            self.assertNotIn(marker, artwork["source"])
+        source = REPO_ROOT / "assets" / "source" / "role_182_fibbin.png"
+        self.assertTrue(source.is_file())
+        path = REPO_ROOT / "assets" / "game" / "botc_role182.dds"
+        self.assertTrue(path.is_file())
+        raw = path.read_bytes()
+        if raw.startswith(b"version https://git-lfs.github.com/spec/"):
+            self.skipTest("Git LFS 指针，未拉取真实 DDS")
+        self.assertEqual(len(raw), 262272)
+        self.assertEqual(raw[:4], b"DDS ")
+        height, width = struct.unpack_from("<II", raw, 12)
+        mip = struct.unpack_from("<I", raw, 28)[0]
+        pf_size, _pf_flags, four_cc, bit_count = struct.unpack_from("<IIII", raw, 76)
+        self.assertEqual((width, height), (256, 256))
+        self.assertEqual(mip, 0)
+        self.assertEqual((pf_size, four_cc, bit_count), (32, 0, 32))
+
 
 class FibbinNoAutomationTests(unittest.TestCase):
     @classmethod

@@ -25,10 +25,10 @@
     "allow_repeat": false
   },
   "artwork": {
-    "source": "assets/source/role_182_fibbin.png 角色原图尚未提供（待补）；身份图 botc_role182.dds 与夜序图 botc_night182.dds 由构建期按角色图兜底派生；token 229 只显示文字、不使用图标。钟楼百科「骗人精」页面原文取于 2026-12-23。",
+    "source": "assets/source/role_182_fibbin.png（用户上传原图，300×300 RGBA，2026-12-23 入库）；身份图 botc_role182.dds 为 256×256、未压缩 BGRA32、128 字节标准头、单 mip、262,272 字节，等比缩放并保留透明背景；该角色无夜序，不需要夜序图；token 229 只显示文字、不使用图标。钟楼百科「骗人精」页面原文取于 2026-12-23。",
     "source_url": "https://clocktower-wiki.gstonegames.com/index.php?title=%E9%AA%97%E4%BA%BA%E7%B2%BE",
     "role_icon": "botc_role182.dds",
-    "night_icon": "botc_night182.dds",
+    "night_icon": null,
     "token_icons": []
   },
   "night_order": {
