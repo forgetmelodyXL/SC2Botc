@@ -79,7 +79,7 @@
     {
       "kind": "custom",
       "id": "setup_evil_shift",
-      "notes": "BOTC_BountySetupEvil 在配板时让一名镇民转为邪恶，BOTC_BountySetupEvilBorrow 处理借到该能力的相克。"
+      "notes": "BOTC_BountySetupEvil 在配板时让一名镇民转为邪恶；失忆者 / 哲学家借到该能力时由 BOTC_BountyEvilAsk 弹窗让说书人指定一名在场镇民（取消不挂 token），确认后 BOTC_BountyEvilApply 挂「邪恶」、清「善良」。"
     }
   ],
   "randomness": {
@@ -92,7 +92,9 @@
       "BOTC_BountySetupEvil",
       "BOTC_BountyPickEvilSeat",
       "BOTC_BountyEvilSeat",
-      "BOTC_BountySetupEvilBorrow"
+      "BOTC_BountyEvilAsk",
+      "BOTC_BountyEvilApply",
+      "BOTC_BountyEvilCancel"
     ],
     "required_symbols": [
       "g_roleName[90]",

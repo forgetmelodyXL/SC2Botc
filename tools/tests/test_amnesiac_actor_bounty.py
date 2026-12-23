@@ -1,10 +1,11 @@
-"""失忆者（73）· 戏子（改）（169）黑名单 + 赏金猎人（90）转邪恶弹窗（2026-12-23）。
+"""失忆者（73）· 戏子（改）（169）黑名单 + 赏金猎人（90）转邪恶弹窗（2026-12-23 / 2026-12-24）。
 
 用户口径：
   · 「戏子」加入失忆者选择能力面板的黑名单，沿用 `BOTC_AmneCanPickRole` 现有机制，
     不影响其他角色的可选性。
   · 失忆者获得赏金猎人能力时不再自动随机挑人：弹窗让说书人指定具体哪名善良角色
     （镇民）被挂上「邪恶」token；弹窗可点取消，取消则不挂 token。
+  · 哲学家借到赏金猎人时同样改走这套弹窗（候选排除哲学家本人），不再自动随机挑人。
 
 行为用例直接执行 scripts/BOTC.galaxy 的真实函数体（galaxy_lite），
 弹窗出现与确认 / 取消的分流用原文断言锁定，避免另抄一份算法。
@@ -121,6 +122,49 @@ def code_body(source: str, name: str) -> str:
     raise AssertionError(f"脚本里找不到函数 {name}()")
 
 
+def token_arrays() -> Array:
+    # 下标公式 ((g_teller * 14) + pick) * 256 + token，g_teller = 1
+    return Array(14 * 14 * 256, "g_tokOn")
+
+
+def run_bounty_apply(text: str, seat: int, pick: int, allowed: bool = True):
+    tok = token_arrays()
+    tok.set(((1 * 14) + pick) * 256 + TOKEN_EVIL, False)
+    tok.set(((1 * 14) + pick) * 256 + TOKEN_GOOD, True)
+    cleared = []
+    pm = []
+    run_function_body(
+        code_body(text, "BOTC_BountyEvilApply"),
+        {"g_teller": 1, "g_tokOn": tok, "g_bountyAskSeat": seat},
+        {
+            "BOTC_BountyEvilSeatAllowed": lambda s, p: allowed,
+            "BOTC_PairClearSeat": lambda q: cleared.append(q),
+            "BOTC_GrimRender": lambda who: None,
+            "BOTC_NameStr": lambda q: f"座位{q}",
+            "BOTC_PmStore": lambda who, msg: pm.append(msg),
+        },
+        params=["seat", "pick"],
+        args=[seat, pick],
+    )
+    return tok, cleared, pm
+
+
+def run_bounty_cancel(text: str, seat: int):
+    tok = token_arrays()
+    pm = []
+    run_function_body(
+        code_body(text, "BOTC_BountyEvilCancel"),
+        {"g_teller": 1, "g_tokOn": tok, "g_bountyAskSeat": seat},
+        {
+            "BOTC_NameStr": lambda q: f"座位{q}",
+            "BOTC_PmStore": lambda who, msg: pm.append(msg),
+        },
+        params=["seat"],
+        args=[seat],
+    )
+    return tok, pm
+
+
 class AmnesiacActorBlacklistTests(unittest.TestCase):
     """戏子（改）不再出现在失忆者可选能力里，其他角色照旧。"""
 
@@ -161,7 +205,7 @@ class AmnesiacActorBlacklistTests(unittest.TestCase):
 
 
 class BountyAskDialogTests(unittest.TestCase):
-    """失忆者获得赏金猎人能力：弹窗出现，确认 / 取消分别走不同函数。"""
+    """失忆者 / 哲学家获得赏金猎人能力：弹窗出现，确认 / 取消分别走不同函数。"""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -175,10 +219,13 @@ class BountyAskDialogTests(unittest.TestCase):
         self.assertIn("BOTC_BountyEvilAsk(q);", block)
         self.assertNotIn("BOTC_BountySetupEvilBorrow(q);", block)
 
-    def test_philosopher_path_keeps_auto_pick(self) -> None:
-        # 需求只改失忆者：哲学家借到赏金猎人仍然是原来的自动挑人
+    def test_philosopher_path_opens_same_dialog(self) -> None:
+        # 哲学家借到赏金猎人同样改走 BOTC_BountyEvilAsk，不再有自动随机挑人的旧路径
         body = function_body(self.text, "BOTC_PhiloPick")
-        self.assertIn("BOTC_BountySetupEvilBorrow(p);", body)
+        self.assertIn("if (role == 90 && p >= 2 && p <= 13) {", body)
+        start = body.index("if (role == 90 && p >= 2 && p <= 13) {")
+        self.assertIn("BOTC_BountyEvilAsk(p);", body[start : start + 120])
+        self.assertNotIn("BOTC_BountySetupEvilBorrow", self.text)
 
     def test_ask_opens_maninfo_with_kind_30(self) -> None:
         opened = []
@@ -292,30 +339,8 @@ class BountyTokenApplyTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.text = load_script()
 
-    def token_arrays(self) -> Array:
-        # 下标公式 ((g_teller * 14) + pick) * 256 + token，g_teller = 1
-        return Array(14 * 14 * 256, "g_tokOn")
-
     def run_apply(self, seat: int, pick: int, allowed: bool = True):
-        tok = self.token_arrays()
-        tok.set(((1 * 14) + pick) * 256 + TOKEN_EVIL, False)
-        tok.set(((1 * 14) + pick) * 256 + TOKEN_GOOD, True)
-        cleared = []
-        pm = []
-        run_function_body(
-            code_body(self.text, "BOTC_BountyEvilApply"),
-            {"g_teller": 1, "g_tokOn": tok, "g_bountyAskSeat": seat},
-            {
-                "BOTC_BountyEvilSeatAllowed": lambda s, p: allowed,
-                "BOTC_PairClearSeat": lambda q: cleared.append(q),
-                "BOTC_GrimRender": lambda who: None,
-                "BOTC_NameStr": lambda q: f"座位{q}",
-                "BOTC_PmStore": lambda who, msg: pm.append(msg),
-            },
-            params=["seat", "pick"],
-            args=[seat, pick],
-        )
-        return tok, cleared, pm
+        return run_bounty_apply(self.text, seat, pick, allowed)
 
     def test_confirm_places_evil_token(self) -> None:
         tok, cleared, pm = self.run_apply(2, 5)
@@ -337,18 +362,7 @@ class BountyTokenApplyTests(unittest.TestCase):
         self.assertEqual(pm, [])
 
     def test_cancel_places_nothing(self) -> None:
-        tok = self.token_arrays()
-        pm = []
-        run_function_body(
-            code_body(self.text, "BOTC_BountyEvilCancel"),
-            {"g_teller": 1, "g_tokOn": tok, "g_bountyAskSeat": 3},
-            {
-                "BOTC_NameStr": lambda q: f"座位{q}",
-                "BOTC_PmStore": lambda who, msg: pm.append(msg),
-            },
-            params=["seat"],
-            args=[3],
-        )
+        tok, pm = run_bounty_cancel(self.text, 3)
         for seat in range(2, 14):
             with self.subTest(seat=seat):
                 self.assertFalse(tok.get(((1 * 14) + seat) * 256 + TOKEN_EVIL))
@@ -356,7 +370,7 @@ class BountyTokenApplyTests(unittest.TestCase):
         self.assertIn("取消", pm[0])
 
     def test_cancel_clears_dialog_context(self) -> None:
-        scope = {"g_teller": 1, "g_tokOn": self.token_arrays(), "g_bountyAskSeat": 3}
+        scope = {"g_teller": 1, "g_tokOn": token_arrays(), "g_bountyAskSeat": 3}
         run_function_body(
             code_body(self.text, "BOTC_BountyEvilCancel"),
             scope,
@@ -368,6 +382,41 @@ class BountyTokenApplyTests(unittest.TestCase):
             args=[3],
         )
         self.assertEqual(scope["g_bountyAskSeat"], 0)
+
+
+class PhilosopherBountyTests(unittest.TestCase):
+    """哲学家借到赏金猎人：同一套弹窗，确认挂 token、取消不挂。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+
+    def test_philosopher_confirm_places_evil_token(self) -> None:
+        tok, cleared, pm = run_bounty_apply(self.text, 4, 7)
+        self.assertTrue(tok.get(((1 * 14) + 7) * 256 + TOKEN_EVIL))
+        self.assertFalse(tok.get(((1 * 14) + 7) * 256 + TOKEN_GOOD))
+        self.assertEqual(cleared, [7])
+        self.assertEqual(len(pm), 1)
+
+    def test_philosopher_cancel_places_nothing(self) -> None:
+        tok, pm = run_bounty_cancel(self.text, 4)
+        for seat in range(2, 14):
+            with self.subTest(seat=seat):
+                self.assertFalse(tok.get(((1 * 14) + seat) * 256 + TOKEN_EVIL))
+        self.assertEqual(len(pm), 1)
+        self.assertIn("取消", pm[0])
+
+    def test_candidate_excludes_philosopher_self(self) -> None:
+        seat_on = Array(14, "g_seatOn")
+        seat_on.set(4, True)
+        allowed = run_function_body(
+            function_body(self.text, "BOTC_BountyEvilSeatAllowed"),
+            {"g_seatOn": seat_on},
+            {"BOTC_SeatTeam": lambda q: 0, "BOTC_RevIsPair": lambda q: False},
+            params=["seat", "pick"],
+            args=[4, 4],
+        )
+        self.assertFalse(bool(allowed))
 
 
 class ResetWiringTests(unittest.TestCase):

@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-24
+
+### 行为变更
+- 【哲学家（56）× 赏金猎人（90）· 转邪恶改说书人弹窗】哲学家借到赏金猎人能力时不再自动随机挑人，与失忆者（73）共用 `BOTC_BountyEvilAsk()` 弹窗（`BOTC_ManInfoOpenSeats()` 的 kind 30）：说书人点选 / 填写一名在场镇民（候选排除哲学家本人、非镇民与革命者同伴），确认后 `BOTC_BountyEvilApply()` 挂「邪恶」15、清「善良」14；点【取消】/ X / 收回唤醒走 `BOTC_BountyEvilCancel()`，不挂任何 token。原 `BOTC_BountySetupEvilBorrow()` 自动挑人函数已删除，配板阶段 `BOTC_BountySetupEvil()` 保持不变。`tools/tests/test_amnesiac_actor_bounty.py` 增加 3 条哲学家断言（弹窗接线、确认挂 token、取消不挂），该文件共 24 条；同步 `docs/agents/regression.md`。本轮未 build、未实机。
+
 ## 2026-12-23
 
 ### 新功能
