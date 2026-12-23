@@ -115447,8 +115447,8 @@ void BOTC_MarionetteSeatAlign () {
         BOTC_PmStore(g_teller, "【提线木偶】" + BOTC_NameStr(mq) + " 不在恶魔相邻位，且恶魔两侧没有可接手的善良玩家（已排除已死 / 已带认知 token 的座位），请手动把「是提线木偶」标记挪到恶魔邻座的善良玩家身上。");
         return;
     }
+    // 【提线木偶位置替换 · 静默】（用户 2026-12-23）：只搬 118，不给说书人写「已由 X 挪到 Y」这类提示。
     BOTC_MarionetteMove(mq, cand);
-    BOTC_PmStore(g_teller, "【提线木偶】「是提线木偶」已由 " + BOTC_NameStr(mq) + " 挪到 " + BOTC_NameStr(cand) + "，座位不变；他以为自己是「" + g_roleName[g_mark[(g_teller * 14) + cand] - 1] + "」。");
 }
 
 void BOTC_MarionetteSync () {

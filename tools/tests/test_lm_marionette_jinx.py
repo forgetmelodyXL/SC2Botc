@@ -235,7 +235,13 @@ class MarionetteTokenMoveTests(unittest.TestCase):
         scope, moved, pm, _ = self.run_align(marionette=5, demon=9, taker_ok=(10,))
         self.assertEqual(moved.calls, [(5, 10)])
         self.assertTrue(scope["g_marionetteAligned"])
-        self.assertEqual(pm.count, 1)
+        # 【位置替换静默】（2026-12-23）：只搬 token，不再给说书人写「已由 X 挪到 Y」的提示
+        self.assertEqual(pm.calls, [])
+
+    def test_move_notice_is_gone_from_the_script(self) -> None:
+        body = function_body(self.text, self.clean, "BOTC_MarionetteSeatAlign")
+        self.assertNotIn('BOTC_PmStore(g_teller, "【提线木偶】「是提线木偶」已由', body)
+        self.assertIn("BOTC_MarionetteMove(mq, cand);", body)
 
     def test_prefers_positive_neighbour_over_negative(self) -> None:
         _, moved, _, _ = self.run_align(marionette=5, demon=9, taker_ok=(10, 8))

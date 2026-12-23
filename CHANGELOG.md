@@ -5,6 +5,7 @@
 ## 2026-12-23
 
 ### Bug 修复
+- 【提线木偶位置替换 · 不再提示说书人】`BOTC_MarionetteSeatAlign()` 把「是提线木偶」118 从原座位挪到恶魔 / 带宝者邻座的接手者之后，原来会给说书人写一条「已由 X 挪到 Y，座位不变」的私聊；现在这条提示整条删除，搬 token 的逻辑、接手者判定、`g_marionetteAligned` 一次性标记与「已经相邻」/「没有可接手玩家」两条提示都不变。`tools/tests/test_lm_marionette_jinx.py` 的 `test_moves_token_to_positive_neighbour_once` 改为断言不产生该提示，并新增 `test_move_notice_is_gone_from_the_script` 锁定文案已删除、`BOTC_MarionetteMove(mq, cand)` 仍在；同步 `docs/agents/regression.md`。本轮未 build、未实机。
 - 【无神论者（83）× 赏金猎人（90）· 随机配板不再同时发出】剧本同时含这两名角色时，随机配板掷到无神论者（`g_athDeal`）后仍可能按 5% 概率抽出赏金猎人；无神论局本来就没有邪恶角色，赏金猎人的能力必然要求一名镇民转为邪恶，两者同场会直接和「无神论局 0 邪恶」冲突。现在 `BOTC_PickBoardRoleKind()` 主抽取、两个兜底循环与 `BOTC_PickBoardLastResort()` 补位都统一跳过 90（其余会改变阵营的 37 / 97 / 106 / 148 仍保持 5% 概率不变），随机配板只做跳过、不给说书人发冲突提示。**只限制随机配板这一条自动发牌路径**：不在任何剧本上加「同时包含两者就拦截」的硬限制，说书人手动配板、改身份、手动挂「邪恶」token 后开始游戏都不受影响，`BOTC_StartCompCheck()`、`BOTC_RsRandom()`、`BOTC_RsApply()` 未新增任何拦截。新增 `tools/tests/test_atheist_bounty_exclusive.py`（13 条：主抽取 / 两个兜底 / 补位都不返回 90、没掷到无神论者时 90 照常可抽、只剩 83 + 90 的极端剧本、发牌流程不写冲突提示、开局检测与 Rs 路径无新增互斥），同步 `docs/agents/game-flow.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
 
 ## 2026-12-22
