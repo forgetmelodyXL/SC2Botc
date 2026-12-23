@@ -4933,6 +4933,7 @@ int    BOTC_BoardRemapLegacy (int b);
 void   BOTC_BoardLegacyAddAll (int role);
 string BOTC_BoardName (int b);
 string BOTC_BoardPic (int b);
+bool   BOTC_BoardManualWakeOnly ();
 int    BOTC_BoardPlayerDiff (int b);
 int    BOTC_BoardTellerDiff (int b);
 string BOTC_BoardStar (int n);
@@ -22663,6 +22664,11 @@ bool BOTC_LmSetupOk () {
     if (!BOTC_BoardHasRole(112)) {
         return false;
     }
+    // 【召唤师 × 小怪宝】（用户 2026-12-23）：召唤师在场时按官方无恶魔局处理，
+    //   即使爪牙数量刚好 = 基础爪牙 +1，也不能误判成小怪宝局。
+    if (BOTC_RoleInPlay(150)) {
+        return false;
+    }
     return (BOTC_LmMinionSlots() == BOTC_LmMinionNeed());
 }
 
@@ -33875,6 +33881,36 @@ g_boardRole[(12 * 256) + 22] = 111;
     g_boardRole[(17 * 256) + 24] = 168;  // 姑获鸟
     g_boardLegacyN[17] = 1;
     g_boardLegacy[(17 * 8) + 0] = 89;   // 圣洁之魂
+    // 18 号板子 = 毕业考试（用户 2026-12-23：民间剧本，作者 SERRAEVELYN，钟楼剧本博物馆第 772 期）
+    //   25 个角色：镇民 13 / 外来者 4 / 爪牙 4 / 恶魔 4；全部复用内置角色，夜序沿用现役位次。
+    //   解密大师统一用内置「解谜大师」（109），不新增别名。
+    g_boardRoleN[18] = 25;
+    g_boardRole[(18 * 256) + 0] = 91 ;  // 小精灵
+    g_boardRole[(18 * 256) + 1] = 24 ;  // 侍女
+    g_boardRole[(18 * 256) + 2] = 49 ;  // 舞蛇人
+    g_boardRole[(18 * 256) + 3] = 50 ;  // 数学家
+    g_boardRole[(18 * 256) + 4] = 7  ;  // 僧侣
+    g_boardRole[(18 * 256) + 5] = 26 ;  // 旅店老板
+    g_boardRole[(18 * 256) + 6] = 107;  // 半兽人
+    g_boardRole[(18 * 256) + 7] = 56 ;  // 哲学家
+    g_boardRole[(18 * 256) + 8] = 28 ;  // 造谣者
+    g_boardRole[(18 * 256) + 9] = 54 ;  // 博学者
+    g_boardRole[(18 * 256) + 10] = 73 ;  // 失忆者
+    g_boardRole[(18 * 256) + 11] = 86 ;  // 罂粟种植者
+    g_boardRole[(18 * 256) + 12] = 74 ;  // 食人族
+    g_boardRole[(18 * 256) + 13] = 62 ;  // 理发师
+    g_boardRole[(18 * 256) + 14] = 120;  // 帽匠
+    g_boardRole[(18 * 256) + 15] = 137;  // 瘟疫医生
+    g_boardRole[(18 * 256) + 16] = 109;  // 解谜大师（剧本原写「解密大师」，统一内置名）
+    g_boardRole[(18 * 256) + 17] = 67 ;  // 麻脸巫婆
+    g_boardRole[(18 * 256) + 18] = 75 ;  // 寡妇
+    g_boardRole[(18 * 256) + 19] = 150;  // 召唤师
+    g_boardRole[(18 * 256) + 20] = 99 ;  // 哥布林
+    g_boardRole[(18 * 256) + 21] = 112;  // 小怪宝
+    g_boardRole[(18 * 256) + 22] = 44 ;  // 普卡
+    g_boardRole[(18 * 256) + 23] = 68 ;  // 方古
+    g_boardRole[(18 * 256) + 24] = 69 ;  // 亡骨魔
+    g_boardLegacyN[18] = 0;
     // 【西西里街 = 101 号板（完全原创角色 DLC）】（用户 2026-12-16 定板号规则）：
     //   101..150 是完全原创角色的 DLC 剧本，不含任何官方角色；角色编号从 501 起（501..1000 区间）。
     //   角色阵容待用户提供清单后填入（镇民 13 / 外来者 4 / 爪牙 4 / 恶魔 3，共 25 个）。
@@ -70746,6 +70782,12 @@ void BOTC_WakeManualAt (int q) {
     if (q < 2 || q > 13) {
         return;
     }
+    // 【毕业考试（18）· 手动唤醒只建私聊】（用户 2026-12-23）：直接走 BOTC_WakeManualApply，
+    //   跳过下面的首夜信息弹窗、多重能力菜单、科学怪人选能力网格等一切面板。
+    if (BOTC_BoardManualWakeOnly()) {
+        BOTC_WakeManualApply(q);
+        return;
+    }
     was = g_awake[q];
     if (!was) {
         // 【首夜固定信息弹窗】（用户 2026-11-09）：手动唤醒离开上一步时同样先按取消收掉。
@@ -75872,6 +75914,11 @@ void BOTC_WakeBtnPress () {
         BOTC_WakeRender();
         return;
     }
+    // 【毕业考试（18）· 仅手动唤醒】（用户 2026-12-23）：自动唤醒推进整段拒绝，手动唤醒 / 结束手动唤醒照常。
+    if (BOTC_BoardManualWakeOnly()) {
+        BOTC_Notice(g_teller, "【毕业考试】本剧本需手动唤醒：自动唤醒已禁用，请点【手动唤醒】选择要唤醒的玩家。");
+        return;
+    }
     g_manualWakeSeat = 0;
     BOTC_AutoWakeNext();
 }
@@ -77162,6 +77209,21 @@ void BOTC_WakeApply (int q, bool manual) {
         g_proxySeat = q;
     }
     g_wakeBackSeat = 0;   // 普通唤醒开始 / 收回时都清掉；由「多重能力」菜单进入的会在点击后重新记下
+    // 【毕业考试（18）· 手动唤醒只建私聊】（用户 2026-12-23）：本剧本要求说书人在私聊里自行处理角色能力，
+    //   这里只记录「已唤醒」并写说书人日志，随后由 BOTC_WakeManualApply() 统一建立私聊；
+    //   不进入下面的能力面板 / 信息推送 / 目标选择 / 自动结算分支。收回唤醒仍走上面的通用分支。
+    if (manual && BOTC_BoardManualWakeOnly()) {
+        g_awake[q] = true;
+        g_wakeCurrentOrd = 0;
+        g_wokeTonight[q] = true;
+        g_skillT1[q] = 0;
+        g_skillT2[q] = 0;
+        g_skillT3[q] = 0;
+        g_skillPicking[q] = false;
+        BOTC_SkillBtnRender();
+        BOTC_NoticeKeep(g_teller, "【夜间】唤醒 " + BOTC_NameStr(q) + "（" + BOTC_SeatRoleStr(q) + "）：【毕业考试】只建立私聊，请在私聊中手动处理该角色的能力。");
+        return;
+    }
     // 【对立双子·额外信息唤醒】：只发镜像双子能力带来的信息，不进入他自己的角色技能。
     if (q == g_twinInfoActive) {
         g_awake[q] = true;
@@ -90054,7 +90116,7 @@ void BOTC_ClaimHint () {
 //==================================================================================================
 //--------------------------------------------------------------------------------------------------
 // 【板号规则】（用户 2026-12-16）：三个连续区间，允许直接按板号索引角色表。
-//   1..50     官方剧本（含 7 = 自定义剧本、13 = 全员追忆；18 为历史遗留号，已废弃）
+//   1..50     官方剧本（含 7 = 自定义剧本、13 = 全员追忆、18 = 毕业考试）
 //   51..100   半原创角色的 DLC 剧本（民间原创 + 官方角色混用）
 //   101..150  完全原创角色的 DLC 剧本（不含任何官方角色；101 = 「西西里街」角色清单待接入）
 //   判合法用 BOTC_BoardValid()，取上限用 BOTC_BoardMax()，不要再用单一数字代表所有板号。
@@ -90079,28 +90141,25 @@ bool BOTC_BoardIsDlc (int b) {
     return (BOTC_BoardIsHalfDlc(b) || BOTC_BoardIsFullDlc(b));
 }
 
-// 18 号是旧版 DLC 占位号，已废弃：仍在编号区间内，但不再作为有效板号。
+// 【18 = 毕业考试】（用户 2026-12-23）：18 不再作为废弃号排除，1..150 全部是有效板号。
 bool BOTC_BoardValid (int b) {
-    if (b < 1 || b > BOTC_BoardMax()) {
-        return false;
-    }
-    return (b != 18);
+    return (b >= 1 && b <= BOTC_BoardMax());
 }
 
-// 旧版本用过的板号：18（2026-12-12 ～ 2026-12-16 的西西里街）与 200（2026-12-16 的临时号）
-// 统一映射到 101；读旧存档 / 旧参数时使用。
+// 旧版本用过的板号：200（2026-12-16 的临时号）映射到 101；读旧存档 / 旧参数时使用。
+// 【行为变更】（用户 2026-12-23）：18 已重新启用为「毕业考试」，旧 18（西西里街）不再映射到 101。
 int BOTC_BoardRemapLegacy (int b) {
-    if (b == 18 || b == 200) {
+    if (b == 200) {
         return 101;
     }
     return b;
 }
 
-// 给所有内置剧本（1..150，自定义剧本 7 与废弃的 18 除外）追加一个传奇 / 奇遇角色。
+// 给所有内置剧本（1..150，自定义剧本 7 除外）追加一个传奇 / 奇遇角色。
 void BOTC_BoardLegacyAddAll (int role) {
     int b;
     for (b = 1; b <= BOTC_BoardMax(); b += 1) {
-        if (b == 7 || b == 18) {
+        if (b == 7) {
             continue;
         }
         g_boardLegacy[(b * 8) + g_boardLegacyN[b]] = role;
@@ -90165,8 +90224,11 @@ string BOTC_BoardName (int b) {
     if (b == 17) {
         return "牵丝戏";        // 【牵丝戏】（用户 2026-11-29：剧本作者 终身误）
     }
+    if (b == 18) {
+        return "毕业考试";      // 【毕业考试】（用户 2026-12-23：民间剧本，作者 SERRAEVELYN）
+    }
     if (b == 101) {
-        return "西西里街";      // 【西西里街】（200 = 完全原创角色 DLC 剧本首个，角色编号从 300 起）
+        return "西西里街";      // 【西西里街】（101 = 完全原创角色 DLC 剧本首个，角色编号从 501 起）
     }
     return "未定";                 // ⚠ 兜底 return 必须是这个非 void 函数的**最后一句**，新板子往上面加
 }
@@ -90189,6 +90251,7 @@ int BOTC_BoardPlayerDiff (int b) {
     if (b == 15) { return 4; }       // 移花接木
     if (b == 16) { return 4; }       // 各怀鬼胎
     if (b == 17) { return 4; }        // 牵丝戏
+    if (b == 18) { return 3; }        // 毕业考试（玩家难度）
     if (b == 101) { return 3; }       // 西西里街（完全原创角色 DLC）
     return 0;
 }
@@ -90210,6 +90273,7 @@ int BOTC_BoardTellerDiff (int b) {
     if (b == 15) { return 5; }       // 移花接木
     if (b == 16) { return 4; }       // 各怀鬼胎
     if (b == 17) { return 4; }        // 牵丝戏
+    if (b == 18) { return 5; }        // 毕业考试（说书人难度）
     if (b == 101) { return 4; }       // 西西里街（完全原创角色 DLC）
     return 0;
 }
@@ -90275,10 +90339,19 @@ string BOTC_BoardPic (int b) {
     if (b == 17) {
         return "botc_board_qsx.dds";
     }
+    if (b == 18) {
+        return "botc_board_byks.dds";   // 毕业考试（用户 2026-12-23 提供的 593×250 PNG 居中适配）
+    }
     if (b == 101) {
         return "botc_board_xili.dds";   // 西西里街（完全原创角色 DLC）封面图待导入（用户 2026-12-12 稍后提供）
     }
     return "botc_blank.dds";       // ⚠ 同上：兜底 return 放最后
+}
+
+// 【毕业考试（18）· 禁止自动唤醒】（用户 2026-12-23）：本剧本要求说书人手动唤醒；
+//   只按当前板号判定：换板由 BOTC_BoardFinish() 改写 g_board，新开一局由 BOTC_GrimInitData() 清零，自动复位。
+bool BOTC_BoardManualWakeOnly () {
+    return (g_board == 18);
 }
 
 
@@ -93468,9 +93541,9 @@ void BOTC_BoardOpen () {
 
 // 选板页格子 -> 真实板子编号，内部编号不因分类调整而改变：
 //   官方剧本：1 暗流涌动 / 2 黯月初升 / 3 梦殒春宵
-//   民间剧本：-1 自定义入口，以及 4,5,6,8,9,11,12,13
+//   民间剧本：-1 自定义入口，以及 4,5,6,8,9,11,12,13,18
 //   华灯初上：10 风雅集 / 14 成双成对 / 15 移花接木 / 16 各怀鬼胎 / 17 牵丝戏
-//   DLC剧本：101 西西里街（完全原创角色，编号从 300 起）；51..100 = 半原创角色 DLC；101..150 = 完全原创 DLC
+//   DLC剧本：101 西西里街（完全原创角色，编号从 501 起）；51..100 = 半原创角色 DLC；101..150 = 完全原创 DLC
 //   返回 0 = 该格为空（不可点）；-1 = 自定义剧本入口。
 int BOTC_BoardAtSlot (int slot) {
     if (g_boardPage == 4) {
@@ -93506,6 +93579,9 @@ int BOTC_BoardAtSlot (int slot) {
         }
         if (slot == 8) {
             return 13;              // 全员追忆
+        }
+        if (slot == 9) {
+            return 18;              // 毕业考试
         }
         return 0;
     }

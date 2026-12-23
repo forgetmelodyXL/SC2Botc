@@ -1218,7 +1218,8 @@ class WraithWiringTests(unittest.TestCase):
     def test_wake_apply_pushes_every_branch(self) -> None:
         body = self.body("BOTC_WakeApply")
         self.assertEqual(body.count("BOTC_WraithNoteWake(q);"), 4)
-        self.assertEqual(body.count("g_awake[q] = true;"), 4)
+        # 第 5 处是「毕业考试（18）手动唤醒只建私聊」分支：只置已唤醒，不推送亡魂（本板不走自动信息）。
+        self.assertEqual(body.count("g_awake[q] = true;"), 5)
 
     def test_wake_end_is_hooked_to_cancel_branch(self) -> None:
         body = self.body("BOTC_WakeApply")

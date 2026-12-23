@@ -101,7 +101,7 @@ class BluffHarness:
 
     @staticmethod
     def board_valid(b: int) -> bool:
-        return 1 <= b <= 150 and b != 18
+        return 1 <= b <= 150
 
     @staticmethod
     def bluff_role_valid(v: int) -> bool:

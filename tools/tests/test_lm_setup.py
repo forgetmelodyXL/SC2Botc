@@ -64,6 +64,7 @@ class LmHarness:
             "BOTC_RoleTeam": lambda r: TEAM.get(r, -1),
             "BOTC_SeatRealRole": lambda q: self.roles.get(q, -1),
             "BOTC_BoardHasRole": lambda r: r in self.board,
+            "BOTC_RoleInPlay": lambda r: r in self.roles.values(),
         }
 
     def need(self) -> int:
