@@ -115702,9 +115702,16 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
             athSkip = athSkip + 1;
             continue;
         }
+        // 【无神论者 × 赏金猎人 · 随机配板互斥】（用户 2026-12-23）：本局掷到无神论者（83）时，随机配板
+        //   不再抽赏金猎人（90）—— 无神论局没有邪恶角色，赏金猎人必然要求一名镇民转为邪恶，两者不能
+        //   由随机配板同时出现。只限制随机配板；说书人手动配板 / 改身份 / 开局流程照旧允许。
+        if (g_athDeal && r == 90) {
+            athSkip = athSkip + 1;
+            continue;
+        }
         // 【无神论者局 · 收紧会改变阵营的角色】（用户 2026-11-12）：无神论者（83）在场时本局没有邪恶，
-        //   赏金猎人（90）/ 莽夫（37）/ 政客（97）/ 异教领袖（106）/ 食人魔（148）只有 5% 概率被抽中。
-        if (g_athDeal && (r == 37 || r == 90 || r == 97 || r == 106 || r == 148)) {
+        //   莽夫（37）/ 政客（97）/ 异教领袖（106）/ 食人魔（148）只有 5% 概率被抽中。
+        if (g_athDeal && (r == 37 || r == 97 || r == 106 || r == 148)) {
             athSkip = athSkip + 1;
             if (RandomInt(1, 100) > 5) {
                 continue;
@@ -115747,6 +115754,9 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
             }
             if (r == 38) {
                 continue;                        // 疯子只由 BOTC_Deal 的 10% 判定放入，兜底不得绕过
+            }
+            if (g_athDeal && r == 90) {
+                continue;                        // 无神论者局：兜底也不抽赏金猎人（随机配板互斥）
             }
             // 【克星互斥 · 异端分子 × 痢蛭】（用户 2026-11-13）：兜底也不让两个克星同场
             if (r == 101 && g_scrUsed[100]) {
@@ -115794,6 +115804,9 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
             }
             if (BOTC_ActorJinxUsedConflict(r)) {
                 continue;
+            }
+            if (g_athDeal && r == 90) {
+                continue;                        // 无神论者局：兜底也不抽赏金猎人（随机配板互斥）
             }
             if (g_lgNoBounty && t == 0 && r == 90) {
                 continue;
@@ -115845,6 +115858,9 @@ int BOTC_PickBoardLastResort (int t, int exclude) {
             }
             if (g_dealNoHag && r == 67) {
                 continue;
+            }
+            if (g_athDeal && t == 0 && r == 90) {
+                continue;                        // 无神论者局：补位也不抽赏金猎人（随机配板互斥）
             }
             if (g_lgNoBounty && t == 0 && r == 90) {
                 continue;
@@ -116688,6 +116704,12 @@ void BOTC_Deal () {
     bounty = 0;                    // 重新发牌：军团局的赏金猎人标记先清掉
     // 【随机发牌 · 清空上一次的提示】（用户 2026-11-04 / 2026-11-06）：反复随机发牌不把说书人私聊窗刷满
     BOTC_PmDealClear(g_teller);
+    // 【无神论者 × 赏金猎人 · 随机配板互斥】（用户 2026-12-23）：本局掷到无神论者（83）时，
+    //   随机配板不再发放赏金猎人（90），并把冲突的两个角色说清楚；
+    //   只限制随机配板，说书人手动配板 / 改身份 / 开局流程照旧允许。
+    if (g_athDeal && BOTC_BoardHasRole(90)) {
+        BOTC_PmStore(g_teller, "【配板】本局掷到无神论者（83），随机配板不再发放赏金猎人（90）：无神论局不能有邪恶角色，这两名角色不能由随机配板同时出现。");
+    }
     g_dealConfirmed = false;       // 重新发牌：之前那次【确认发放】作废
     BOTC_RevCancelDeal();          // 撤销上一轮的共同阵营裁定；搭档关系与每局次数仍保留
     BOTC_GrimShareRender();        // 重新发牌时先收起上一轮的测试发送按钮
