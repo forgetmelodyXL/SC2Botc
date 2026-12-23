@@ -464,6 +464,13 @@
   35 StatusUI）继续 `UISetFrameVisible(..., false)`；旧版全关已经下发过，重开一局时也要把这两帧
   放回来。APM 隐藏不得靠恢复「0..39 全关」重新实现；F2 仍选不中时先查底图单位数据是否带
   `Army Select` 标记与巡逻指令，不要再动这里。改这处跑 `tools/tests/test_native_ui_frames.py`。
+- 初始单位指令卡（2026-12-24）：`assets/game/Base.SC2Data/GameData/UnitData.xml` 构建时整份替换
+  底图 `UnitData`，Zergling 只允许声明 `move,Patrol`（索引 4，Row 0 Column 3）与
+  `BurrowZerglingDown,Execute`（索引 6，Row 2 Column 3）两条；`Move` / `Stop` / `Hold` / `Attack` /
+  `Baneling` 不得写入，否则等于把依赖默认指令卡覆盖成自定义卡，会丢 A / M 等现有按键。
+  也不能留下没有 `AbilCmd` 的 AbilCmd 按钮（旧 `qiehuan` 按钮就是这类残留，会让指令卡不完整，
+  巡逻 P 因此没有按钮）；观察者五条标记、桥视野、Zergling 武器移除三项必须原样保留，
+  否则整份替换会丢底图配置。改这处跑 `tools/tests/test_unit_card_patrol.py`。
 - 隐士配比（2026-12-23 改口）：隐士照常参与随机配板，抽到就在场；`g_hermitMinus` 掷到「-1」时只减少**其他**外来者（`BOTC_Deal` 先统计剧本内除 174 / 38 外的外来者，>0 才 -1），剧本里只有隐士一个外来者时按「-0」处理，外来者数量不变；不再出现「本局不带隐士」分支，`BOTC_PickBoardRoleKind` / 补位 / outPoolN 均不排除 174。`BOTC_StartCompCheck()` ① 也按同一剧本角色池口径计入 -0/-1，不能按当前座位是否还有其他外来者临时改判。
 - 外来者校验提示（2026-12-23）：`BOTC_StartCompCheck()` 不再逐条列出教父 ±1 / 气球 0/+1 等角色修正，只报「允许开始游戏的外来者数量为 X 名，当前为 Y 名」（X 为 `BOTC_OutsiderSetupMatch` 枚举出的全部可开局数量，含基础表为 0 时的 +1 分支）。
 - 原生界面不露出（2026-12-23）：31 / 36 只负责热键，`ConsoleUIContainer` 与

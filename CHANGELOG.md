@@ -17,6 +17,9 @@
 ### 内部
 - 角色容量扩容到 `184`：15 个 `g_tip*` / `g_tipAbility*`、`g_roleKey` 扩到 `184`（`0..183`），`g_roleAbilCat` 扩到 `5704`（`184 × 31`），`BOTC_AbilCatMark` 守卫放宽到 `183`，`BOTC_InitGloss()` 清零循环同步；`test_fibbin_182.py` 与 `test_hermit_completion.py` 的容量断言改为按最新脚本索引推导，`0..182` 行为不变。
 
+### Bug 修复
+- 【初始单位 · 巡逻（P）/ 潜地】F2 与攻击移动（A）恢复后，玩家反馈巡逻（P）仍无反应。根因在底图单位数据：`Base.SC2Data\GameData\UnitData.xml` 只给初始单位 `Zergling`（玩家俗称「小狗」）写了一条没有 `AbilCmd` 的 `qiehuan` 按钮（旧 mod 遗留，切换公聊私聊已改走脚本 Tab），指令卡因此不完整，攻击 / 移动等基础指令还能由引擎自动生成，巡逻没有按钮可触发。新增 `assets/game/Base.SC2Data/GameData/UnitData.xml`，**只补** `move,Patrol`（索引 4，Row 0 Column 3）与 `BurrowZerglingDown,Execute`（索引 6，Row 2 Column 3）两个按钮，索引与依赖里的官方 Zergling 指令卡对齐；`Move` / `Stop` / `Hold` / `Attack` / `Baneling` 一律不写，继续沿用依赖默认指令卡，保证 A / M 等现有按键不会被整份覆盖弄丢；旧的无 `AbilCmd` 的 `qiehuan` 按钮不再写回。构建时按同名成员整份替换底图 `UnitData`，观察者不可选 / 不可指挥 / 不可指向 / 不可探测与桥视野两条条目原样保留，武器仍然移除（狗不造成伤害）。改动只在单位数据：没有改 31 / 36 同步帧白名单、`ConsoleUIContainer` / `ArmyButton` 的 `Alpha=0` 挪屏、APM 隐藏与自绘 UI；`CommandStub` 只是控制台皮肤的占位帧，不承载指令卡（指令卡在 `ConsoleUIContainer/CommandPanel`），保持 0 高度不动。新增 `tools/tests/test_unit_card_patrol.py`（10 条：成员名、武器仍移除、只声明两条且只允许巡逻 / 潜地、基础指令不得覆盖、巡逻在索引 4 (0,3)、潜地在索引 6 (2,3)、AbilCmd 按钮必须带 AbilCmd、旧 `qiehuan` 已移除、观察者五条标记、桥视野），同步 [regression.md](docs/agents/regression.md) 回归项。本轮 `build` 无法完成（Linux 无 `ctypes.WinDLL`），未实机。
+
 ## 2026-12-23
 
 ### 新功能
