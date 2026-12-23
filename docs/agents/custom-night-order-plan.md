@@ -115,6 +115,9 @@
 
 预览面板应复用这套“位次升序 + 同位次按角色 ID”的显示口径。
 
+- 显示集合（2026-12-22 QA 修复）：装填逻辑从 `BOTC_NightOrderRender()` 拆成 `BOTC_NightOrderShowSet(b)`，内置角色按 `c_roleBuiltinMin..c_roleBuiltinMax`（0..300）收，不再用旧的 `r <= 172` 边界 —— 否则 173..181 整段被截掉，亡魂（180，首夜第 3 位 / 其他夜晚第 1 位）有位次也会真的执行，面板里却一行都没有；位次仍然是 0 的角色由 `BOTC_OrdSeqBuild()` 自然跳过。
+- 仅手动唤醒的角色不进预览：堤丰之首（111）在夜序表里有官方位次（首夜 1 / 其他夜晚 56），但 `BOTC_NightOrderOf()` 对他恒返回 0、实战永不自动唤醒，所以 `BOTC_OrdKeyOf()` 同样返回 0（两侧都是），避免“预览排第 1 位、实战不唤醒”两套口径；这里只过滤显示，夜序表、角色规格与 `role audit` 口径不变。
+
 ### 2.5 删除后会失去依据的路径
 
 删除 `nm` / `ab` 且没有替代数据时：
@@ -224,7 +227,7 @@ sub  = 50        内置角色自身
 | `g_cOrdFirstKey` | 长度 1001；自定义角色首夜编码键，0 = 未插入 |
 | `g_cOrdOtherKey` | 长度 1001；自定义角色其他夜编码键，0 = 未插入 |
 | `BOTC_CustomOrdBuild` | 按当前剧本 `nf` / `no` 重建两张键表；清空上一剧本残留 |
-| `BOTC_CustomOrdKeyOf` | 取某座位 / 某角色的有效键；自定义读键表，内置返回 `legacyPos × 100 + 50` |
+| `BOTC_CustomOrdKeyOf` | 取某座位 / 某角色的有效键；自定义读键表，内置返回 `legacyPos × 100 + 50`（仅手动唤醒的 111 返回 0，见 §2.4） |
 | `BOTC_CustomOrdBase` | 解出 `base`，供 `BOTC_NoFirstOf` / `BOTC_NoOtherOf` 返回 |
 | `BOTC_WakeKeyOfSeat` | 座位维度的唤醒键；保留疯子 `+0` 语义 |
 | `BOTC_WakeKeyOfRole` | 角色维度的唤醒键；供帽匠、书生等按角色取位次的附加唤醒点使用 |

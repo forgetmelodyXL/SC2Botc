@@ -3601,6 +3601,7 @@ void   BOTC_PmStore (int p, string s);
 void   BOTC_WraithReset ();               // 【亡魂（180）】跨夜 / 新局清空实时推送与入聊状态
 int    BOTC_WraithStepScore ();             // 【亡魂（180）】夜序排序分：第 1 位，且在投毒者之前
 bool   BOTC_WraithStep (int beforeOrd);     // 【亡魂（180）】自己的夜序位：判定今晚能不能发动并固定
+bool   BOTC_WraithBeforeOrd (int ord);      // 【亡魂（180）】这个位次之前是否还欠他一次判定（非唤醒节点让位）
 bool   BOTC_WraithJudgeTonight (int q);     // 【亡魂（180）】夜序那一刻的判定（死亡 / 中毒 / 醉酒都算不能）
 bool   BOTC_WraithSeesTonight (int w);      // 【亡魂（180）】今晚能不能参与（只看夜序时固定的标记）
 void   BOTC_WraithDeath (int q);            // 【亡魂（180）】死亡：退出所有私聊（死亡的亡魂不能参与）
@@ -4758,6 +4759,7 @@ bool   BOTC_LunaticMinionAsk (int seat);      // 【疯子·假爪牙】假疯�
 void   BOTC_LunaticFakeKillAsk ();            // 【疯子·假疯子】每晚询问是否告知「假疯子」杀了谁
 int    BOTC_LunFakeBelievedRole (int q);      // 疯子以为自己是什么恶魔
 int    BOTC_LunFakeNightOrder (int q);        // 【疯子·假能力】假能力的夜序
+bool   BOTC_LunFakeCanWakeAgain (int role);   // 【疯子·假能力】这份假能力之后还会不会再行动（与夜序同一口径）
 int    BOTC_LunFakeAskOrder (int q);          // 【疯子·假能力】独立夜序（首夜选角色 / 每夜继续提示）的位次
 void   BOTC_LunFakeAbilAsk (int seat);        // 【疯子·假能力】独立夜序：首夜问是否发给疯子
 void   BOTC_LunFakeAbilPick (int role);       // 【疯子·假能力】选定一个善良角色
@@ -19467,6 +19469,52 @@ void BOTC_NightOrderRow (int p, int col, int row, int r) {
     DialogControlSetVisible(g_noName[idx], PlayerGroupSingle(p), true);
 }
 
+// 【夜序面板 / 剧本页预览的显示集合】（用户 2026-12-20；2026-12-22 缺陷修复）
+//   内置 0..300 + 自定义 301..500 统一装进 g_ordShow，排序交给 BOTC_OrdSeqBuild
+//   （内置位次×100+50 / 自定义插入键），这样「预览里的顺序」和「游戏内夜序面板」是同一份口径。
+//   ⚠ 旧边界是 172，把 173..181 整段截掉了，亡魂（180，首夜第 3 位 / 其他夜晚第 1 位）明明
+//     有位次也会真的执行，面板里却一行都不显示。改成按内置角色区间收，位次为 0 的角色由
+//     BOTC_OrdSeqBuild 自然跳过；仅手动唤醒的角色（堤丰之首 111）由 BOTC_OrdKeyOf 过滤。
+void BOTC_NightOrderShowSet (int b) {
+    int i;
+    int r;
+    for (r = 0; r <= c_roleIdMax; r += 1) {
+        g_ordShow[r] = false;
+    }
+    for (i = 0; i < g_boardRoleN[b]; i += 1) {
+        r = g_boardRole[(b * 256) + i];
+        if (r >= c_roleBuiltinMin && r <= c_roleBuiltinMax) {
+            g_ordShow[r] = true;
+        }
+        // 【自定义角色进板子也显示】（用户 2026-12-12）：g_boardRole 里有 301+ 索引时列入；
+        //   没有插入键（两侧都是 0）时两侧都不会出现行（BOTC_OrdSeqBuild 会跳过）。
+        if (BOTC_RoleIsCustom(r) && g_roleName[r] != "") {
+            g_ordShow[r] = true;
+        }
+    }
+    // 实际发到玩家身上的角色也显示，避免手工改身份 / 自定义板漏角色。
+    for (i = 2; i <= 13; i += 1) {
+        r = g_mark[(g_teller * 14) + i] - 1;
+        if (r >= c_roleBuiltinMin && r <= c_roleBuiltinMax) {
+            g_ordShow[r] = true;
+        }
+        if (BOTC_RoleIsCustom(r) && g_roleName[r] != "") {
+            g_ordShow[r] = true;
+        }
+    }
+    for (r = c_roleBuiltinMin; r <= c_roleBuiltinMax; r += 1) {
+        if (g_legacyOn[r]) {
+            g_ordShow[r] = true;
+        }
+    }
+    // 【全员追忆 / 小怪宝】（用户 2026-11-07）：照看者本身的魔典身份是爪牙，
+    // 角色 112 不会发到任何玩家手里；只要本局已识别为小怪宝局，就保证夜序表列出它。
+    if (g_lmOn || b == 13) {
+        g_ordShow[112] = true;
+        // 位次由 BOTC_GrimInitData() 唯一登记（26 / 59）；渲染不再写表（用户 2026-12-15）。
+    }
+}
+
 // 铺内容：左栏「首夜」（第 0 行固定写爪牙与恶魔互相得知）、右栏「第二夜起」
 void BOTC_NightOrderRender (int p) {
     int i;
@@ -19490,44 +19538,7 @@ void BOTC_NightOrderRender (int p) {
     if (!BOTC_BoardValid(b)) {
         b = 1;
     }
-    // 【显示集合】（用户 2026-12-20）：内置 0..172 + 自定义 301..500 统一装进 g_ordShow，
-    //   排序交给 BOTC_OrdSeqBuild（内置位次×100+50 / 自定义插入键），
-    //   这样「预览里的顺序」和「游戏内夜序面板」用的是同一份口径。
-    for (r = 0; r <= c_roleIdMax; r += 1) {
-        g_ordShow[r] = false;
-    }
-    for (i = 0; i < g_boardRoleN[b]; i += 1) {
-        r = g_boardRole[(b * 256) + i];
-        if (r >= 0 && r <= 172) {
-            g_ordShow[r] = true;
-        }
-        // 【自定义角色进板子也显示】（用户 2026-12-12）：g_boardRole 里有 301+ 索引时列入；
-        //   没有插入键（两侧都是 0）时两侧都不会出现行（BOTC_OrdSeqBuild 会跳过）。
-        if (BOTC_RoleIsCustom(r) && g_roleName[r] != "") {
-            g_ordShow[r] = true;
-        }
-    }
-    // 实际发到玩家身上的角色也显示，避免手工改身份 / 自定义板漏角色。
-    for (i = 2; i <= 13; i += 1) {
-        r = g_mark[(g_teller * 14) + i] - 1;
-        if (r >= 0 && r <= 172) {
-            g_ordShow[r] = true;
-        }
-        if (BOTC_RoleIsCustom(r) && g_roleName[r] != "") {
-            g_ordShow[r] = true;
-        }
-    }
-    for (r = 0; r <= 172; r += 1) {
-        if (g_legacyOn[r]) {
-            g_ordShow[r] = true;
-        }
-    }
-    // 【全员追忆 / 小怪宝】（用户 2026-11-07）：照看者本身的魔典身份是爪牙，
-    // 角色 112 不会发到任何玩家手里；只要本局已识别为小怪宝局，就保证夜序表列出它。
-    if (g_lmOn || b == 13) {
-        g_ordShow[112] = true;
-        // 位次由 BOTC_GrimInitData() 唯一登记（26 / 59）；渲染不再写表（用户 2026-12-15）。
-    }
+    BOTC_NightOrderShowSet(b);
     g_noMaxRows[p] = 0;
     // 左栏第 0 行：固定（跟着翻页平移，翻下去就藏起来）
     libNtve_gf_SetDialogItemText(g_noName[base], StringToText("爪牙与恶魔互相得知"), PlayerGroupSingle(p));
@@ -53607,6 +53618,41 @@ int BOTC_WraithStepScore () {
     return (BOTC_NightOrder(180) * 100) - 1;
 }
 
+// 【亡魂 · 这个位次之前还欠他一次判定吗】（2026-12-22 缺陷修复）
+//   亡魂在夜序表里只有非唤醒节点、没有 g_roleAct（默认 0），BOTC_CanWakeAt() 会按「今晚不能唤醒」
+//   处理，于是所有按唤醒名单判断「要不要让位」的地方都看不到他：首夜第 3 位的判定会被整条
+//   邪恶信息链（11 / 13 / 15 / 17 / 19）和科学怪人（4）越过，说书人看到的顺序也不稳定
+//   （场上有哲学家 / 炼金术士时才碰巧正常）。这里把「非唤醒节点的位次」纳入更早步骤判定。
+//   ord <= 0 = 不限位次（黄昏之后、任何带位次角色之前的固定步骤）。
+bool BOTC_WraithBeforeOrd (int ord) {
+    int q;
+    int o;
+    if (!g_isNight) {
+        return false;
+    }
+    o = BOTC_NightOrder(180);
+    if (o <= 0) {
+        return false;
+    }
+    if (ord > 0 && o > ord) {
+        return false;
+    }
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q] || g_wraithStepDone[q]) {
+            continue;
+        }
+        if (!BOTC_HasAbility(q, 180)) {
+            continue;
+        }
+        // 死亡的亡魂这一步什么都不会发，不占「让位」：不能为了一个空节点把邪恶信息链拖后。
+        if (BOTC_SeatDead(q)) {
+            continue;
+        }
+        return true;
+    }
+    return false;
+}
+
 // 【亡魂 · 夜序非唤醒节点】到自己的夜序位算一次「今晚能不能发动」，把结论固定进 g_wraithCanSee
 //   并私聊告知本人（能 / 不能）。此后即使再中毒 / 醉酒也不影响当晚结论；死亡的亡魂直接判不能。
 //   位次：首夜第 3 位（卡扎力之后、科学怪人之前）/ 其他夜晚第 1 位（黄昏之后第一个）；
@@ -55985,6 +56031,15 @@ int BOTC_OrdKeyOf (int r, int side) {
     if (!BOTC_RoleIdValid(r)) {
         return 0;
     }
+    // 【堤丰之首（111）· 仅手动唤醒】（2026-12-22 缺陷修复）：夜序表保留官方位次
+    //   （首夜 1 / 其他夜晚 56，角色规格与 role audit 都按这张表核对），但 BOTC_NightOrderOf()
+    //   在入口处对他恒返回 0，实战永不自动唤醒。排序键必须同一口径：否则剧本页预览 / 夜序面板
+    //   把他排到首夜第 1 位，说书人按面板等一个永远不来的唤醒（面板与结算两套口径）。
+    //   选「预览侧过滤」而不是清位次：清成 0 会让角色规格、官方夜序表与文档三处对不上，
+    //   而这只影响显示集合，不影响任何实际结算。
+    if (r == 111) {
+        return 0;
+    }
     if (BOTC_RoleIsCustom(r)) {
         if (side == 0) {
             return g_cOrdFirstKey[r];
@@ -56298,13 +56353,14 @@ int BOTC_NonWakeNodeRole (int k) {
     if (k == 8)  { return 106; }    // 异教领袖
     if (k == 9)  { return 73; }     // 失忆者
     if (k == 10) { return 152; }    // 书生
+    if (k == 11) { return 180; }    // 亡魂（首夜第 3 位 / 其他夜晚第 1 位，判定后私聊告知本人）
     return 0;
 }
 
 // 这个角色是不是「非唤醒节点」（到点弹面板 / 结算，不唤醒本人）。
 bool BOTC_IsNonWakeNode (int r) {
     int k;
-    for (k = 0; k <= 10; k += 1) {
+    for (k = 0; k <= 11; k += 1) {
         if (BOTC_NonWakeNodeRole(k) == r) {
             return true;
         }
@@ -56347,7 +56403,44 @@ string BOTC_NonWakeNodeDesc (int r) {
     if (r == 106) { return "选相邻存活玩家阵营"; }
     if (r == 73) { return "首夜选能力"; }
     if (r == 152) { return "告知未得知的恶魔"; }
+    if (r == 180) { return "判定今晚能否发动，并私聊告知本人"; }
     return "";
+}
+
+// 【入夜提示 · 非唤醒节点】（用户 2026-12-15；2026-12-22 拆成独立函数）
+//   这些角色到自己的位次不唤醒本人，而是弹面板 / 结算。以前只有点【唤醒下一个】才看得到，
+//   入夜提示里完全没有 → 说书人以为漏了。亡魂（180）2026-12-22 也补进来：他有位次、会真的执行，
+//   但主列表被 BOTC_WakeSkipNow 过滤，旧扫描边界（r > 174）又把他整段截掉，提示里完全看不到。
+void BOTC_WakeHintNonWakeNodes () {
+    int i;
+    int q;
+    int r;
+    int o;
+    for (i = 0; i <= 11; i += 1) {
+        r = BOTC_NonWakeNodeRole(i);
+        q = BOTC_NonWakeNodeSeat(r);
+        if (q < 2 || q > 13) {
+            continue;
+        }
+        // 失忆者只在自己的首夜有这个节点，之后不再提示。
+        if (r == 73 && g_nightNum > g_seatFirstNight[q]) {
+            continue;
+        }
+        // 死亡的亡魂到这一步什么都不会发，不列。
+        if (r == 180 && BOTC_SeatDead(q)) {
+            continue;
+        }
+        o = BOTC_NightOrder(r);
+        if (o <= 0) {
+            continue;
+        }
+        if (g_nightNum == 1) {
+            BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + g_roleName[r] + "）：" + BOTC_NonWakeNodeDesc(r) + "。", 1);
+        }
+        else {
+            BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + g_roleName[r] + "）。", 1);
+        }
+    }
 }
 
 void BOTC_WakeListHint () {
@@ -56631,27 +56724,7 @@ void BOTC_WakeListHint () {
     }
     // 【非唤醒节点】（用户 2026-12-15）：这些角色到自己的位次不唤醒本人，而是弹面板 / 结算。
     //   以前只有点【唤醒下一个】才看得到，入夜提示里完全没有 → 说书人以为漏了。
-    for (i = 0; i <= 10; i += 1) {
-        r = BOTC_NonWakeNodeRole(i);
-        q = BOTC_NonWakeNodeSeat(r);
-        if (q < 2 || q > 13) {
-            continue;
-        }
-        // 失忆者只在自己的首夜有这个节点，之后不再提示。
-        if (r == 73 && g_nightNum > g_seatFirstNight[q]) {
-            continue;
-        }
-        o = BOTC_NightOrder(r);
-        if (o <= 0) {
-            continue;
-        }
-        if (g_nightNum == 1) {
-            BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + g_roleName[r] + "）：" + BOTC_NonWakeNodeDesc(r) + "。", 1);
-        }
-        else {
-            BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + g_roleName[r] + "）。", 1);
-        }
-    }
+    BOTC_WakeHintNonWakeNodes();
     // 【有位次但今夜不唤醒】（用户 2026-12-15）：主列表被 BOTC_WakeSkipNow 过滤、补充列表又按
     //   「位次 > 0」排除，这些角色以前在提示里彻底消失 → 说书人分不清「没他的事」还是脚本漏了。
     //   这里统一用 BOTC_WakeBlockStr 给出理由；已死亡的座位不列（魔典上本来就看得到）。
@@ -71074,6 +71147,31 @@ void BOTC_LunFakeContinueAsk () {
     BOTC_JudgeAsk(36, "疯子以为自己有「" + g_roleName[role] + "」的能力（科学怪人·演戏）。今晚还继续骗他吗？", g_lunFakeAbilTo, 0, 0);
 }
 
+// 【这份假能力之后还会不会再行动】（2026-12-22 缺陷修复）
+//   BOTC_LunFakeNightOrder() 的「有没有下一次」口径拆出来给「是否继续欺骗」共用：
+//   · act == 5（祖母 22 / 灵言师 85 / 小精灵 91 等）只在发放当夜演一次 → 之后不会再有下一次；
+//   · 自定义角色只看其他夜晚插入键（只有首夜键的一次性角色同样不会跨夜）；
+//   · 每夜行动类 / 条件类要求夜序表里确实有其他夜晚位次。
+//   过去继续提示不看这份判定，act == 5 的假能力每夜仍问一次「是否继续欺骗」，
+//   点「是」时 BOTC_LunFakeNightOrder() 的 act == 5 闸门仍返回 0，等于白问一次。
+bool BOTC_LunFakeCanWakeAgain (int role) {
+    int act;
+    if (!BOTC_RoleIdValid(role)) {
+        return false;
+    }
+    if (BOTC_RoleIsCustom(role)) {
+        return BOTC_CustomOrdBase(role, 1) > 0;
+    }
+    act = g_roleAct[role];
+    if (act == 5) {
+        return false;
+    }
+    if (act != 1 && act != 2 && act != 6) {
+        return false;
+    }
+    return BOTC_NoOtherOf(role) > 0;
+}
+
 // 【独立夜序节点】返回 true = 这一拍已经弹过面板，调用方收工等下一次点击。
 bool BOTC_LunFakeStep (int stepOrd) {
     int lu;
@@ -71115,6 +71213,15 @@ bool BOTC_LunFakeStep (int stepOrd) {
         return false;
     }
     if (g_lunFakeKeepNight == g_nightNum) {
+        return false;
+    }
+    // 【一次性假能力不再追问】（2026-12-22 缺陷修复）：act == 5 的假能力只在发放当夜演一次，
+    //   再问「是否继续欺骗」也不会有下一次（BOTC_LunFakeNightOrder() 的 act == 5 闸门返回 0，
+    //   点「是」不唤醒）。这里连问都不问，直接按「能力已用完」收口并私聊说明，之后整局不再提示。
+    if (!BOTC_LunFakeCanWakeAgain(g_lunFakeAbil - 1)) {
+        g_lunFakeStop = true;
+        g_lunFakeAskNight = g_nightNum;
+        BOTC_PmStore(g_teller, "【疯子·假能力】「" + BOTC_RoleNameSafe(g_lunFakeAbil - 1) + "」是一次性能力（只在发放当夜演一次），已经演完：之后不再询问是否继续欺骗，也不会再按这份假能力唤醒疯子。");
         return false;
     }
     key = BOTC_LunFakeAskOrder(lu);
@@ -71250,6 +71357,12 @@ bool BOTC_FirstNightInfoHasEarlierWake (int ord) {
     int r;
     int o;
     int bo;
+    // 【非唤醒节点也要让位】（2026-12-22 缺陷修复）：亡魂（180）没有 g_roleAct，下面的
+    //   BOTC_WakeSkipNow() 会把他当成「今晚不能唤醒」，首夜第 3 位的判定被整条邪恶信息链越过。
+    //   这里按位次先把他算成更早的步骤，让他先结算，邪恶信息再按 11 / 13 / 15 / 17 / 19 走。
+    if (BOTC_WraithBeforeOrd(ord)) {
+        return true;
+    }
     BOTC_BuildSeatList();
     for (i = 0; i < g_seatN; i += 1) {
         q = g_seatList[i];
@@ -75643,7 +75756,10 @@ void BOTC_AutoWakeNext () {
     }
     // 【食人族 / 变脸师 / 小精灵】（用户 2026-11-03）：夜间唤醒之前先走一步
     //   「不唤醒、不私聊」的能力发放；失忆者已改到自己的首夜夜序单独处理。
-    if (BOTC_PreGrantStep()) {
+    //   【亡魂（180）让位】（2026-12-22 缺陷修复）：亡魂只有非唤醒节点、没有 g_roleAct，
+    //   不能被 BOTC_WakeSkipNow 推迟；位次比这些固定步骤早时（其他夜晚第 1 位 / 首夜第 3 位）
+    //   先让他的判定结算，否则他会漏看这次发放。
+    if ((!BOTC_WraithBeforeOrd(0)) && BOTC_PreGrantStep()) {
         BOTC_WakeRender();
         return;
     }
@@ -75651,7 +75767,7 @@ void BOTC_AutoWakeNext () {
     //   首夜最早这一步不再弹窗让说书人选人，只私聊提醒被转的玩家他现在属于邪恶阵营。
     //   夜序第 71 位仍正常唤醒赏金猎人并告知一名邪恶玩家的座位（BOTC_WakeApply 的 r == 90）。
     //   酒鬼 / 提线木偶的「假赏金」不占这一步（BOTC_SeatOfRole 读的是真实身份）。
-    if (g_nightNum == 1 && !g_bountySetupDone[0]) {
+    if ((!BOTC_WraithBeforeOrd(0)) && g_nightNum == 1 && !g_bountySetupDone[0]) {
         bs = BOTC_SeatOfRole(90);
         if (bs >= 2 && bs <= 13) {
             g_bountySetupDone[0] = true;
@@ -75669,12 +75785,14 @@ void BOTC_AutoWakeNext () {
         }
     }
     // 【科学怪人（132）】首夜先按正常唤醒流程唤醒他并选择赐予恶魔的能力
-    if (BOTC_BoffinFirstWakeStep()) {
+    //   【亡魂（180）让位】（2026-12-22 缺陷修复）：科学怪人首夜第 4 位，亡魂第 3 位先判定。
+    if ((!BOTC_WraithBeforeOrd(BOTC_NightOrder(132))) && BOTC_BoffinFirstWakeStep()) {
         return;
     }
 
     // 【暴风捕手】（用户 2026-10-11）：在「邪恶互认」之前先走他这一步（你得知 A 是 B）
-    if (BOTC_StormEvilStep()) {
+    //   跟上面几步一样：位次比亡魂晚，先让亡魂结算，他才能看到这次信息。
+    if ((!BOTC_WraithBeforeOrd(0)) && BOTC_StormEvilStep()) {
         return;
     }
     if (BOTC_AutoWakeEvilStep()) {
@@ -76123,6 +76241,23 @@ void BOTC_AutoWakeNext () {
     if (g_nightNum == 1 && g_legacyOn[173] && !g_evilPartyDone && (stepOrd <= 0 || stepOrd > partyOrd)) {
         stepOrd = partyOrd;
     }
+    // 【亡魂（180）】到自己的夜序位（首夜第 3 位 / 其他夜晚第 1 位）：只判定今晚能不能发动，
+    //   把结论固定并私聊告知本人。
+    //   【按位次先结算】（2026-12-22 缺陷修复）：这里的调用顺序过去是 异教领袖(78) → 失忆者(5) →
+    //   亡魂(3)，位次靠后的非唤醒节点会先命中；排在最前面，位次 3 / 1 的判定才不会漏。
+    if (BOTC_WraithStep(stepOrd)) {
+        BOTC_WakeRender();
+        return;
+    }
+    // 【疯子 · 假科学怪人能力】（2026-12-22）：独立夜序 —— 首夜在科学怪人（132）位次之后问一次
+    //   要不要给疯子一份假的善良角色能力；之后每夜在假能力自己的夜序之前问是否继续欺骗。
+    //   【排到失忆者之前】（2026-12-22 缺陷修复）：它挂在 132（首夜第 4 位）后面，比失忆者（第 5 位）早；
+    //   过去排在失忆者之后，首夜 4 位之后最早可唤醒的是哲学家（6 → 650），失忆者每次都先命中，
+    //   说书人永远看不到「132 之后立刻选假能力」。
+    if (BOTC_LunFakeStep(stepOrd)) {
+        BOTC_WakeRender();
+        return;
+    }
     // 【异教领袖（106）】到夜序时不唤醒、不私聊，弹窗让说书人选相邻存活玩家的阵营。
     if (BOTC_CultChoiceStep(stepOrd)) {
         BOTC_WakeRender();
@@ -76130,18 +76265,6 @@ void BOTC_AutoWakeNext () {
     }
     // 【失忆者（73）· 首夜选能力】在自己的夜序只弹说书人角色网格，不唤醒本人。
     if (BOTC_AmneFirstNightStep(stepOrd)) {
-        BOTC_WakeRender();
-        return;
-    }
-    // 【亡魂（180）】到自己的夜序位（首夜第 3 位 / 其他夜晚第 1 位）：只判定今晚能不能发动，
-    //   把结论固定并私聊告知本人。
-    if (BOTC_WraithStep(stepOrd)) {
-        BOTC_WakeRender();
-        return;
-    }
-    // 【疯子 · 假科学怪人能力】（2026-12-22）：独立夜序 —— 首夜在科学怪人（132）位次之后问一次
-    //   要不要给疯子一份假的善良角色能力；之后每夜在假能力自己的夜序之前问是否继续欺骗。
-    if (BOTC_LunFakeStep(stepOrd)) {
         BOTC_WakeRender();
         return;
     }

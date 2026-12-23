@@ -532,6 +532,50 @@ class PreviewMatchesWakeTests(unittest.TestCase):
         self.assertEqual(h.call("BOTC_WakeKeyOfSeat", 3), 0)
 
 
+class ManualOnlyRolePreviewTests(unittest.TestCase):
+    """D5（2026-12-22 QA）：堤丰之首（111）预览排首夜第 1 位，实战永不自动唤醒。
+
+    `g_noAllFirst[111] = 1` 参与 BOTC_OrdKeyOf 排序，但 BOTC_NightOrderOf() 对 111 特判返回 0。
+    选择「预览侧过滤」：排序键返回 0，预览与实战同口径；夜序表与角色规格保留官方位次，
+    role audit 与文档不用跟着改，实际结算也不受影响。
+    """
+
+    def harness(self) -> Harness:
+        h = Harness(night=1)
+        h.pick(111, 132)
+        h.scope["g_noAllFirst"].set(111, 1)
+        h.scope["g_noAllOther"].set(111, 56)
+        h.scope["g_noAllFirst"].set(132, 4)
+        h.scope["g_noAllOther"].set(132, 0)
+        return h
+
+    def test_no_preview_key_on_either_side(self) -> None:
+        h = self.harness()
+        self.assertEqual(h.call("BOTC_OrdKeyOf", 111, 0), 0, "首夜不排进预览")
+        self.assertEqual(h.call("BOTC_OrdKeyOf", 111, 1), 0, "其他夜晚也不排")
+
+    def test_not_in_preview_sequence(self) -> None:
+        h = self.harness()
+        self.assertNotIn(111, [role for role, _ in h.seq(0)])
+        self.assertNotIn(111, [role for role, _ in h.seq(1)])
+
+    def test_other_roles_keep_their_keys(self) -> None:
+        # 只过滤仅手动唤醒的角色，同表其他位次不受影响。
+        h = self.harness()
+        self.assertEqual(h.call("BOTC_OrdKeyOf", 132, 0), 450)
+        self.assertEqual(h.call("BOTC_OrdKeyOf", 0, 0), 5350)
+
+    def test_preview_matches_the_wake_gate(self) -> None:
+        # 口径一致性：BOTC_NightOrderOf() 对 111 恒返回 0，预览排序键也必须是 0。
+        gate = function_body("BOTC_NightOrderOf")
+        self.assertIn("if (r == 111) {", gate)
+        self.assertIn("return 0;", gate)
+        key = function_body("BOTC_OrdKeyOf")
+        self.assertIn("if (r == 111) {", key)
+        # 注释里点明与 BOTC_NightOrderOf 同口径（注释已遮罩，改看原文）
+        self.assertIn("BOTC_NightOrderOf()", function_raw("BOTC_OrdKeyOf"))
+
+
 class SourceWiringTests(unittest.TestCase):
     """接线类断言：bank 键、旧字段删除、排序点迁移、UI 入口。"""
 
@@ -630,7 +674,10 @@ class SourceWiringTests(unittest.TestCase):
     def test_night_panel_uses_shared_sequence(self) -> None:
         body = function_body("BOTC_NightOrderRender")
         self.assertIn("BOTC_OrdSeqBuild(side)", body)
-        self.assertIn("g_ordShow", body)
+        # 2026-12-22：显示集合拆成独立函数（旧 172 边界把 173..180 整段截掉），
+        # 面板仍然只读同一份 g_ordShow → BOTC_OrdSeqBuild 的口径。
+        self.assertIn("BOTC_NightOrderShowSet(b);", body)
+        self.assertIn("g_ordShow", function_body("BOTC_NightOrderShowSet"))
 
     def test_preview_entry_and_click_isolation(self) -> None:
         self.assertTrue('"夜序预览"' in load_script())
