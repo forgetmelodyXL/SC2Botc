@@ -70,7 +70,7 @@
 - 哲学家复制异端分子（101）后死亡，仍然保留这份能力：`BOTC_PhiloKeepsHereticOnDeath()` 必须在 `BOTC_SourceGoneCleanup()` 清 token 70 / `g_philoRoleBy` **之前**判，`g_hereticKeptFromBorrow` 快照要被 `BOTC_HereticCount()` 计入；死亡瞬间中毒 / 醉酒 / 224 时不保留。哲学家复制其它角色死亡后仍按原语义收回，不得把快照扩到 101 之外。复活、换身份、第二局都要清掉快照，换座跟随座位对调。
 - 角色被换成其他身份时（理发师、麻脸巫婆等）必须清掉原座位上的「无法提名」token 101，包括借来的魔像能力；不得让新身份继续背着旧限制。
 - 面板点击不得只接在 `BOTC_ClickDo` 的一段上（2026-12-23）：说书人判定【是 / 否】、赌徒【死亡 / 存活 / X】、修行者两选一（含 X）、
-  猎手 / 贞洁者 / 魔像（含 X）、戏法师面板、灵言师关键词确认【是 / 否】、说书人【代理座位】都在 `BOTC_ClickPanelShared()` 里只接一次，
+  猎手 / 贞洁者 / 魔像（含 X）、戏法师面板、灵言师关键词确认【是 / 否】都在 `BOTC_ClickPanelShared()` 里只接一次，
   并在 `if (g_phase != 0)` 分段之前调用。夜间（`g_phase == 0`）点赌徒必须写回结论并收起面板；
   提名阶段打开戏法师面板时玩家点【确定 / 取消 / 类型行】必须响应；没有待判定状态时该函数返回 `false`，不得吞无关点击。
 
@@ -113,7 +113,8 @@
 - 一局一次：走完整段（`g_evilStep` 到 5）即置 `g_evilInfoDone`；只有「夜号 > 1 且天号 > 0」才视为真的过了首夜并记成已发。`BOTC_AutoWakeReset()` 无条件把 `g_evilStep` 归零（整段只会在正式开始后执行，不会被正式开始前的入夜 / 换夜打断）；新开一局由 `BOTC_ResetGameVars()` / `BOTC_GrimInitData()` 清零。
 - 第二夜起不再发：真正的第二夜（天号 > 0）直接记成已发并返回 false，不得补发首夜互认；首夜清单 `BOTC_WakeListHint()` 里要能看到「爪牙与恶魔互相得知」这一项。
 - 单人测试（电脑 / 假座位）（2026-12-23）：没有真人客户端的座位由 `BOTC_InfoSend()` 调用 `BOTC_TestSeatSink()`；即使没开测试模式，带 `srcTag` 的信息也必须给说书人留一条「没有真人客户端（电脑 / 假座位），内容：…」的审计回执，否则首夜互认看起来像完全没发。
-- 测试模式入口（2026-12-23）：`BOTC_TestSoloOn()` 只按当前在场人数（含说书人）判定——不足 6 人开启、6 人及以上关闭，说书人工具里只保留【代理座位】，没有【测试模式】开关；`BOTC_TestModeSync()` 在 tick、正式开局和重开一局各重算一次，人数补到 6 人时收起代理面板并清空 `g_proxySeat` / `g_proxyPick`，不残留上一局状态。
+- 测试模式入口（2026-12-23）：`BOTC_TestSoloOn()` 只按当前在场人数（含说书人）判定——不足 6 人开启、6 人及以上关闭，没有【测试模式】开关；`BOTC_TestModeSync()` 在 tick、正式开局和重开一局各重算一次，人数补到 6 人时收起代理面板并清空 `g_proxySeat`，不残留上一局状态。
+- 说书人工具入口精简（2026-12-24）：工具面板不再有【代理座位】与【小提琴手】两颗按钮——`g_specProxyBtn` / `g_proxyPick` / `BOTC_TestProxyArm` / `BOTC_TestSoloRender` 及相关点击、渲染分支一并删除；代理假座位仍由 `BOTC_WakeApply()` / `BOTC_SkillOpen()` 自动写 `g_proxySeat`，`BOTC_SkillPickerForPlayer()` 照旧按代理格结算。小提琴手（183）只从【添加传奇/奇遇角色】面板的 183 行进入（`BOTC_LegMidRole()` 白名单仍是 177 + 183），中途加入流程与 `BOTC_FiddlerStart()` 不变；称号污染规则本身未改（`BOTC_TitleLegacyPollute()` 仍按 `g_legacyOn` 现算），但删除工具面板直开入口后，183 只剩传奇面板这一条路，因此中途加入都会打污染标记（原工具面板直开不打）。
 - 边界：剧本没有爪牙、爪牙 / 恶魔没入座时不报错、不发给不存在的座位，且说书人仍要看到回执（`BOTC_SendFirstNightMinionInfo()` 的「本局没有可通知的爪牙」、`BOTC_SendFirstNightDemonInfo()` 的「场上没有可通知的恶魔」）；提线木偶（93）不写进爪牙名单。
 - 更早的角色（哲学家 56 / 炼金术士 95 / 科学怪人 132 / 自定义角色插入的早位次）必须先行动，`BOTC_FirstNightInfoHasEarlierWake(ord)` 让位而不是抢跑；位次排在互认之后的自定义角色不得挡住互认。
 - 覆盖见 `tools/tests/test_first_night_evil_info.py`（24 条：正常首夜 / 夜号 0 / 第二夜不重复 / 一局一次 / 让位 / 自定义位次 / 无爪牙 / 未入座 / 提线木偶 / 内置剧本手动唤醒补发 / 自定义剧本手动唤醒补发 / 补发幂等 / 补发让位 / 毕业考试不补发 / 自动与手动不重复 / 接线守卫）。

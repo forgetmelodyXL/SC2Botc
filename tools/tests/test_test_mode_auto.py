@@ -2,7 +2,8 @@
 
 锁定三点：
     · 本局人数不足 6 人（含说书人）时测试模式开启，6 人及以上关闭；
-    · 说书人工具里的【测试模式】按钮与手动开关状态已删除，只留【代理座位】；
+    · 说书人工具里的【测试模式】开关与【代理座位】按钮都已删除（2026-12-24 删除按钮），
+      代理改为按人数自动生效；
     · 开局 / 重开一局 / 有人进出都按当时人数重算，不残留上一局的开关与代理格。
 
 行为用例直接执行 ``scripts/BOTC.galaxy`` 的真实函数体（galaxy_lite）。
@@ -119,7 +120,7 @@ class TestModeAutoTests(unittest.TestCase):
 
 
 class TestModeEntryRemovedTests(unittest.TestCase):
-    """说书人工具入口：按钮与手动开关已删除，只留代理座位。"""
+    """说书人工具入口：手动开关与【代理座位】按钮都已删除，代理随人数自动生效。"""
 
     def test_manual_switch_removed(self) -> None:
         for gone in (
@@ -131,61 +132,61 @@ class TestModeEntryRemovedTests(unittest.TestCase):
         ):
             self.assertNotIn(gone, RAW, f"{gone} 应已删除")
 
-    def test_proxy_button_follows_auto_state(self) -> None:
-        render = executable_body("BOTC_TestSoloRender")
-        self.assertIn("BOTC_TestSoloOn()", render)
-        self.assertIn("g_specProxyBtn", render)
-        self.assertIn('"代理座位：未选"', render)
+    def test_proxy_button_and_its_branches_removed(self) -> None:
+        for gone in (
+            "g_specProxyBtn",
+            "g_proxyPick",
+            "BOTC_TestProxyArm",
+            "BOTC_TestSoloRender",
+            "代理座位：未选",
+        ):
+            self.assertNotIn(gone, RAW, f"{gone} 应已删除")
 
-    def test_proxy_arm_guard_uses_auto_state(self) -> None:
-        arm = executable_body("BOTC_TestProxyArm")
-        self.assertIn("!BOTC_TestSoloOn()", arm)
+    def test_fake_seat_is_still_proxied_automatically(self) -> None:
+        # 按钮删除后代理能力保留：唤醒假座位、打开假座位技能面板都会自动记下 g_proxySeat。
+        self.assertIn("g_proxySeat = q;", body("BOTC_WakeApply"))
+        self.assertIn("g_proxySeat = p;", body("BOTC_SkillOpen"))
+        self.assertIn("g_proxySeat >=", body("BOTC_SkillPickerForPlayer"))
 
 
 class TestModeRecomputeTests(unittest.TestCase):
     """重算时机：开局 / tick / 重开一局都在人数变化后重判一次。"""
 
-    def run_sync(self, humans: int, proxy: int, picking: bool = True):
-        """按当前人数执行一次 BOTC_TestModeSync，返回 (代理格, 是否在选代理, 调用记录)。"""
+    def run_sync(self, humans: int, proxy: int):
+        """按当前人数执行一次 BOTC_TestModeSync，返回 (代理格, 调用记录)。"""
         calls: list = []
         funcs = {
             "BOTC_TestSoloOn": lambda: solo_on(humans),
-            "BOTC_TestSoloRender": lambda: calls.append("render"),
             "DialogSetVisible": lambda dlg, group, visible: calls.append(("dialog", dlg, visible)),
             "PlayerGroupSingle": lambda p: ("group", p),
         }
         scope = {
             "g_teller": 1,
             "g_proxySeat": proxy,
-            "g_proxyPick": picking,
             "g_awake": Array(14, "g_awake"),
             "g_skillDlg": Array(14, "g_skillDlg"),
         }
         scope["g_awake"].set(proxy if 2 <= proxy <= 13 else 2, True)
         run_function_body(executable_body("BOTC_TestModeSync"), scope, funcs)
-        return scope["g_proxySeat"], scope["g_proxyPick"], calls
+        return scope["g_proxySeat"], calls
 
     def test_five_humans_keep_proxy(self) -> None:
-        proxy, picking, calls = self.run_sync(5, 5)
+        proxy, calls = self.run_sync(5, 5)
         self.assertEqual(proxy, 5)
-        self.assertTrue(picking)
-        self.assertIn("render", calls)
+        self.assertEqual(calls, [])
 
     def test_six_humans_clear_proxy(self) -> None:
-        proxy, picking, calls = self.run_sync(6, 5)
+        proxy, calls = self.run_sync(6, 5)
         self.assertEqual(proxy, 0)
-        self.assertFalse(picking)
         self.assertIn(("dialog", 0, False), calls)      # 代理面板被收起（g_skillDlg 桩为 0）
-        self.assertIn("render", calls)
 
     def test_restart_recomputes_without_leftover(self) -> None:
         # 上一局 5 人、代理着座位 5；重开时来了第 6 个人 → 立刻按 6 人重算，代理格不残留。
-        proxy, picking, _ = self.run_sync(6, 5)
-        self.assertEqual((proxy, picking), (0, False))
+        proxy, _ = self.run_sync(6, 5)
+        self.assertEqual(proxy, 0)
         # 第二局仍然是 5 人：自动重新开启，但代理格是空的，不继承上一局。
-        proxy, picking, calls = self.run_sync(5, 0, picking=False)
-        self.assertEqual((proxy, picking), (0, False))
-        self.assertIn("render", calls)
+        proxy, _ = self.run_sync(5, 0)
+        self.assertEqual(proxy, 0)
 
     def test_reset_and_tick_and_start_call_sync(self) -> None:
         reset = executable_body("BOTC_ResetGameVars")

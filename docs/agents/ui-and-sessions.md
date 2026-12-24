@@ -65,8 +65,9 @@
 
 ### 2.1 局内测试模式（按人数自动常驻，P0 / P1）
 
-- 入口不再手动开关（用户 2026-12-23）：说书人工具里删除【测试模式】按钮与 `g_testSolo` 开关，改为 `BOTC_TestSoloOn()` 按**当前在场人数（含说书人）**现算——不足 6 人常驻开启，6 人及以上自动关闭；`BOTC_TestModeSync()` 在 0.5 秒 tick、正式开局 `BOTC_GameStartGo()` 和重开一局 `BOTC_ResetGameVars()` 各重算一次，人数补齐后代理面板收起、`g_proxySeat` / `g_proxyPick` 清零，不残留。
-- 说书人工具第三行只保留【代理座位】（`g_specProxyBtn`，255×56，x=885、y=266），显隐跟 `BOTC_TestSoloOn()` 走；正常多人局（≥ 6 人）看不到入口，行为不变。
+- 入口不再手动开关（用户 2026-12-23）：说书人工具里删除【测试模式】按钮与 `g_testSolo` 开关，改为 `BOTC_TestSoloOn()` 按**当前在场人数（含说书人）**现算——不足 6 人常驻开启，6 人及以上自动关闭；`BOTC_TestModeSync()` 在 0.5 秒 tick、正式开局 `BOTC_GameStartGo()` 和重开一局 `BOTC_ResetGameVars()` 各重算一次，人数补齐后代理面板收起、`g_proxySeat` 清零，不残留。
+- 说书人工具里的【代理座位】按钮已删除（用户 2026-12-24）：不再有 `g_specProxyBtn`、`g_proxyPick`、`BOTC_TestProxyArm`、`BOTC_TestSoloRender`；代理能力保留且改为自动记录——`BOTC_WakeApply()` / `BOTC_SkillOpen()` 遇到测试模式下的假座位自动写 `g_proxySeat`，`BOTC_SkillPickerForPlayer()` 与 `BOTC_SeatGroup()` / `BOTC_SeatPid()` 照旧按代理格结算与转发，正常多人局（≥ 6 人）完全不受影响。
+- 说书人工具里的【小提琴手】按钮已删除（用户 2026-12-24）：183 的中途加入 / 取消 / 状态入口统一在【添加传奇/奇遇角色】面板的中途添加列表（`BOTC_LegMidRole()` 返回 177、183，`BOTC_LegacyRowToggle()` 的 `r == 183` 分支调用 `BOTC_FiddlerStart()`），工具面板不再单独出按钮。
 - P0 只读镜像：假座位本该收到的玩家情报统一经 `BOTC_InfoSend()` / `BOTC_InfoSeat()` 进入 `BOTC_TestSeatSink()`，以【测试·座位N】前缀写进说书人私聊（N 为魔典逻辑格 2..13）。写入的是说书人自己的 `g_pmLog`，赛后复盘 / 日志里同样可见；镜像不改任何游戏数据。
 - P1 代理面板：`g_proxySeat` 记录说书人当前代理的假座位；`BOTC_SeatGroup()` 把该格的面板 / 按钮发给说书人，`BOTC_SeatPid()` 把该格的提示转给说书人，`BOTC_SkillPickerForPlayer()` 在点魔典目标时识别代理格，确认后仍按该座位结算。
 - 代理格在收回唤醒、天亮 `BOTC_SkillRetractAll()`、人数补到 6 人（`BOTC_TestModeSync()`）和新一局 `BOTC_ResetGameVars()` 时清空。
@@ -76,7 +77,7 @@
 ### 2.2 博学小助手（只读信息面板）
 
 - 入口在说书人工具面板第三行，按钮文案【博学小助手】（`g_scholarBtn`，240×56，x=345、y=266），
-  与「添加传奇/奇遇角色」「代理座位」同一行，只说书人可见可点。
+  与「添加传奇/奇遇角色」同一行，只说书人可见可点。
 - 点开先收起说书人工具面板（`BOTC_ScholarOpen()` 先 `BOTC_SpecClose()`），再显示 `g_scholarDlg`；
   反向由 `BOTC_SpecOpen()` 顶部统一隐藏博学面板，两块大面板不会互相压住。
 - 面板为只读参考：标题「血染钟楼｜博学者常用信息」+ 原样说明行「按魔典选两条，确认一真一假。邻座按原座位。」，

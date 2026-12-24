@@ -286,12 +286,23 @@ class FiddlerAutomationTests(unittest.TestCase):
         )
         self.assertIn("TriggerAddEventTimer(g_tFidTrig, g_tFid);", self.script)
 
-    def test_storyteller_button_and_click_route(self) -> None:
-        self.assertIn('g_fidBtn = BOTC_NewButton(g_specDlg, 255, 56, 315, 336, "小提琴手");', self.script)
-        self.assertIn("if (c == g_fidBtn) {", self.script)
+    def test_storyteller_panel_button_removed(self) -> None:
+        # 2026-12-24：说书人工具面板不再单独给【小提琴手】按钮，入口统一在【添加传奇/奇遇角色】面板。
+        self.assertNotIn("g_fidBtn", self.script)
+        self.assertNotIn('BOTC_NewButton(g_specDlg, 255, 56, 315, 336, "小提琴手")', self.script)
         self.assertIn("BOTC_FiddlerDemonPick(q);", self.script)
         self.assertIn("BOTC_FiddlerFoePick(p, q);", self.script)
         self.assertIn("BOTC_FiddlerPick(p, q);", self.script)
+
+    def test_legend_panel_keeps_mid_join_entry(self) -> None:
+        # 中途加入流程入口仍可达：传奇/奇遇面板的 183 行 → BOTC_FiddlerStart()。
+        mid = function_body(self.script, "int BOTC_LegMidRole (int idx) {")
+        self.assertIn("return 183;", mid)
+        render = function_body(self.script, "void BOTC_LegacyPanelRender () {")
+        self.assertIn("BOTC_LegMidRole(idx)", render)
+        toggle = function_body(self.script, "void BOTC_LegacyRowToggle (int i) {")
+        self.assertIn("if (r == 183) {", toggle)
+        self.assertIn("BOTC_FiddlerStart();", toggle)
 
     def test_no_automation_when_unused(self) -> None:
         self.assertNotRegex(self.script, r"BOTC_(?:AutoWakeNext|WakeApply|SkillOpen)[^\n]*183")
