@@ -163,6 +163,16 @@ class PickCogAllowedTests(unittest.TestCase):
     def test_marionette_cannot_believe_wudao(self) -> None:
         self.assertFalse(self.run_allowed(3, 118))
 
+    def test_hermit_cognition_cannot_believe_wudao(self) -> None:
+        # k = 4 / 5 是隐士的酒鬼认知 / 疯子认知，与 k = 0 / 1 同源，同样不能套悟道者
+        self.assertFalse(self.run_allowed(4, 118))
+        self.assertFalse(self.run_allowed(5, 118))
+
+    def test_hermit_cognition_gate_is_explicit(self) -> None:
+        self.assertIn(
+            "if ((k == 0 || k == 3 || k == 4 || k == 5) && r == 118) {", self.body
+        )
+
     def test_other_townsfolk_still_allowed_for_drunk(self) -> None:
         # 口径不变：普通镇民照常可以当酒鬼 / 木偶的认知皮
         self.assertTrue(self.run_allowed(0, 1))
@@ -190,7 +200,7 @@ class PickCogAllowedTests(unittest.TestCase):
 
     def test_board_with_custom_roles_branch_is_after_the_gate(self) -> None:
         body = self.body
-        gate = body.index("if ((k == 0 || k == 3) && r == 118) {")
+        gate = body.index("if ((k == 0 || k == 3 || k == 4 || k == 5) && r == 118) {")
         self.assertLess(gate, body.index("if (BOTC_BoardHasCustomRole()) {"))
         self.assertIn("if (k == 2 && r == 174 && !BOTC_WudaoCogHermitOk()) {", body)
 
@@ -369,6 +379,28 @@ class PickModeRoleAllowedCogTests(unittest.TestCase):
                 self.assertFalse(
                     run_function_body(self.body, scope, funcs, params=["p", "r"], args=[1, role])
                 )
+
+    def test_hag_hermit_cognition_cannot_believe_wudao(self) -> None:
+        # kind = 174 / 175 是隐士的酒鬼 / 疯子认知，同样不能再套一层悟道者
+        for kind in (174, 175):
+            with self.subTest(kind=kind):
+                scope, funcs = self.mode_scope(16)
+                scope["g_cerenRole"] = kind
+                self.assertFalse(
+                    run_function_body(self.body, scope, funcs, params=["p", "r"], args=[1, 118])
+                )
+
+    def test_hag_hermit_cognition_normal_paths_untouched(self) -> None:
+        scope, funcs = self.mode_scope(16)
+        scope["g_cerenRole"] = 174                              # 隐士的酒鬼认知 → 以为自己是镇民
+        self.assertTrue(
+            run_function_body(self.body, scope, funcs, params=["p", "r"], args=[1, 3])
+        )
+        scope, funcs = self.mode_scope(16)
+        scope["g_cerenRole"] = 175                              # 隐士的疯子认知 → 以为自己是恶魔
+        self.assertTrue(
+            run_function_body(self.body, scope, funcs, params=["p", "r"], args=[1, 111])
+        )
 
     # ── 模式 26：悟道者首夜「以为的外来者」 ──────────────────
     def test_wudao_first_night_hermit_gate(self) -> None:
@@ -553,13 +585,13 @@ class HagBelieveWudaoTests(unittest.TestCase):
         cls.text = load_script()
         cls.body = executable_body(cls.text, "BOTC_HagBelieve")
 
-    def run_believe(self, role: int):
+    def run_believe(self, role: int, kind: int = 118):
         set_role = _Recorder()
         pm = _Recorder()
         names = Array(1001, "g_roleName")
         for role_id in TEAM_OF:
             names.set(role_id, role_id)
-        scope = {"g_hagWho": 7, "g_cerenRole": 118, "g_teller": 1, "g_roleName": names}
+        scope = {"g_hagWho": 7, "g_cerenRole": kind, "g_teller": 1, "g_roleName": names}
         funcs = {
             "BOTC_PmStore": pm,
             "BOTC_NameStr": lambda q: f"P{q}",
@@ -575,11 +607,21 @@ class HagBelieveWudaoTests(unittest.TestCase):
                 self.assertEqual(set_role.calls, [])             # 一点状态都没改
                 self.assertTrue(pm.calls)                        # 私聊告知说书人
 
+    def test_hermit_cognition_cannot_take_wudao(self) -> None:
+        # kind = 174 / 175（隐士的酒鬼 / 疯子认知）同样不能把悟道者写成认知身份
+        for kind in (174, 175):
+            with self.subTest(kind=kind):
+                set_role, pm = self.run_believe(118, kind)
+                self.assertEqual(set_role.calls, [])
+                self.assertTrue(pm.calls)
+
     def test_guard_sits_before_identity_changes(self) -> None:
         body = self.body
         guard = body.index("if (kind == 118 && (role == 14 || role == 38)) {")
+        hermit_guard = body.index("if ((kind == 174 || kind == 175) && role == 118) {")
         self.assertLess(guard, body.index("if (role == g_hagOldRole) {"))
-        self.assertLess(guard, body.index("BOTC_SetSeatRole(g_teller, who, role);"))
+        self.assertLess(hermit_guard, body.index("if (role == g_hagOldRole) {"))
+        self.assertLess(hermit_guard, body.index("BOTC_SetSeatRole(g_teller, who, role);"))
 
 
 # ---------------------------------------------------------------------------
