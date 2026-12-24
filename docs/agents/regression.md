@@ -570,8 +570,10 @@
   `BOTC_BuildAbility`、`BOTC_AbilityRender`、`BOTC_BuildRoleList`、`BOTC_RoleListEntry`、`BOTC_RoleListRender`。
   剧本角色表只走按玩家创建的 `g_abNewDlg` + `BOTC_AbNewRender()`；`g_abPage` / `g_jinxPage` 初值
   在 `BOTC_BuildAbNew()` 的建表循环里。回归脚本：`tools/tests/test_tools.py` 的 `DeadPanelCleanupTests`。
-- 选板页默认值（2026-12-24）：`g_setPmMin = 3` / `g_setPubMin = 3` / `g_setNomSec = 30` 只在
-  `BOTC_BoardOpen()` 写入；三项各自只应出现 2 次（声明 + 写入），删空壳函数时不得把它们一起删掉。
+- 选板页时段投票残留（2026-12-24 收尾）：`BOTC_BvCount` / `BOTC_BvWinner` / `BOTC_BvReset`、
+  `g_bvPm` / `g_bvPub` / `g_bvNom` 与只写不读的 `g_setPmMin` / `g_setPubMin` / `g_setNomSec`
+  必须为 0 引用；回归脚本：`tools/tests/test_tools.py` 的
+  `DeadPanelCleanupTests.test_board_open_has_no_setting_vote_leftovers`。
 - 换座位请求计时（2026-12-24）：入口下线后 `g_askFrom` / `g_askSec` 只剩清理归零，`BOTC_ReqTick()`
   不再递减；不得再补回 `BOTC_SeatAskStart` / `Send` / `Answer` / `Timeout` 一类空壳。
 - 教派投票写入点 `BOTC_CultVoteAt()` 虽然当前 UI 入口不可见，仍是角色 106 规格与 `role audit` 的必需函数，

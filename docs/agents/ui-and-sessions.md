@@ -561,9 +561,11 @@
 - 死 UI 已清理（2026-12-24）：伪装身份入口、炼金术士旧独立面板、教派提议旧面板、换座位申请、
   申请当说书人、已停用的换说书人 / 下台 / 换座三个空对话框、旧独立提示框、选板页时段投票
   （13 颗按钮）连同每拍文字刷新与走不到的点击分支一并删除；`g_hintLbl`、`BOTC_BuildCultChoice`、
-  `BOTC_CultVoteAt`、`BOTC_BvReset`（仍是 `g_setPmMin` / `g_setPubMin` / `g_setNomSec`
-  的唯一初始化点）保留。旧角色表 `g_abDlg` / `g_abListDlg` 标记为待确认：`g_abListIcon` 点击、
-  `BOTC_AbilityRender` 与 `HideAllUI` 仍按句柄引用，删除前必须先解耦。
+  `BOTC_CultVoteAt` 保留。选板页时段投票的残留统计（`BOTC_BvCount` / `BOTC_BvWinner` /
+  `BOTC_BvReset`）、只写不读的 `g_setPmMin` / `g_setPubMin` / `g_setNomSec` 与 `g_bvPm` /
+  `g_bvPub` / `g_bvNom` 也一并删除（2026-12-24 收尾）。旧角色表 `g_abDlg` / `g_abListDlg`
+  标记为待确认：`g_abListIcon` 点击、`BOTC_AbilityRender` 与 `HideAllUI` 仍按句柄引用，
+  删除前必须先解耦。
 
 ## 9. 资源与依赖边界
 

@@ -54,9 +54,9 @@ HANDLES = {
     "g_vizierAskYes": 291,
     "g_vizierAskNo": 292,
     "g_specProxyBtn": 272,
-    "g_taotieOk": 291,
-    "g_taotieCancel": 292,
-    "g_taotieHagAll": 293,
+    "g_taotieOk": 294,
+    "g_taotieCancel": 295,
+    "g_taotieHagAll": 296,
 }
 ALSA_TYPE_BASE = 251
 
@@ -467,6 +467,9 @@ class DeadUiRemovalTests(unittest.TestCase):
         "BOTC_BvRender",
         "BOTC_BvApply",
         "BOTC_BvStr",
+        "BOTC_BvCount",         # 时段投票统计（2026-12-24 收尾）
+        "BOTC_BvWinner",
+        "BOTC_BvReset",
         "BOTC_BuildCult",
         "BOTC_CultRender",
         "BOTC_BuildSeatAsk",

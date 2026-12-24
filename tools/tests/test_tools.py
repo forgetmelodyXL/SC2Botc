@@ -2409,18 +2409,14 @@ class DeadPanelCleanupTests(unittest.TestCase):
                 f"{symbol} 仍有引用，旧面板 / 空壳清理不彻底",
             )
 
-    def test_board_open_keeps_setting_defaults(self) -> None:
+    def test_board_open_has_no_setting_vote_leftovers(self) -> None:
         source = self._source()
-        start = source.index("void BOTC_BoardOpen () {")
-        end = source.index("\nvoid ", start + 1)
-        board_open = source[start:end]
-        # 初始化值必须原样搬到选板页入口，不能因为删空壳函数就丢掉默认值
-        self.assertIn("g_setPmMin = 3;", board_open)
-        self.assertIn("g_setPubMin = 3;", board_open)
-        self.assertIn("g_setNomSec = 30;", board_open)
-        # 三项设置只剩「声明 + 选板页写入」两处，读点原本就只有已废弃的投票结算
-        for name in ("g_setPmMin", "g_setPubMin", "g_setNomSec"):
-            self.assertEqual(2, len(re.findall(r"\b" + name + r"\b", source)))
+        # 2026-12-24 收尾：选板页时段投票整块删除，只写不读的三项设置与统计函数都不再保留
+        for name in ("g_setPmMin", "g_setPubMin", "g_setNomSec",
+                     "g_bvPm", "g_bvPub", "g_bvNom"):
+            self.assertEqual(0, len(re.findall(r"\b" + name + r"\b", source)), name)
+        for func in ("BOTC_BvCount", "BOTC_BvWinner", "BOTC_BvReset"):
+            self.assertEqual(0, len(re.findall(r"\b" + func + r"\b", source)), func)
 
     def test_script_page_state_still_initialised(self) -> None:
         source = self._source()
