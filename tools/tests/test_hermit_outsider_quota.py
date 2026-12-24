@@ -55,41 +55,48 @@ class DealHermitQuotaTests(unittest.TestCase):
         cls.body = function_body(cls.script, "BOTC_Deal", clean=False)
 
     def test_decision_runs_after_all_setup_adjustments(self) -> None:
-        apply_at = self.body.index("oc = oc + ocAdj;")
-        baron_at = self.body.index("ocAdj = ocAdj + 2;")            # 男爵
-        zombuul_at = self.body.index("BOTC_PmStore(g_teller, \"【配比】亡骨魔在场 → 外来者 -1、镇民 +1。\");")
-        sentinel_at = self.body.index("sentAdj = g_sentAdjust;")    # 哨兵
-        hermit_at = self.body.index("hermitPin = false;")
-        cap_at = self.body.index("// 【外来者配额不能超过当前剧本的可抽数量】")
-        self.assertLess(baron_at, apply_at)
-        self.assertLess(zombuul_at, apply_at)
-        self.assertLess(sentinel_at, apply_at)
-        self.assertLess(apply_at, hermit_at, "隐士必须在设置调整加总之后结算")
-        self.assertLess(hermit_at, cap_at)
+        # 2026-12-24 收口：设置调整统一进 BOTC_CompPlanBuild，隐士的 -0/-1 仍排在
+        #   男爵 / 亡骨魔 / 哨兵 之后、统一应用（oc = oc + ocAdj）之前结算。
+        plan = function_body(self.script, "BOTC_CompPlanBuild", clean=False)
+        baron_at = plan.index("ocAdj = ocAdj + 2;")                 # 男爵
+        zombuul_at = plan.index("亡骨魔在场 → 外来者 -1、镇民 +1")
+        sentinel_at = plan.index("ocAdj = ocAdj + g_cpSentAdj;")    # 哨兵
+        hermit_at = plan.index("if (g_cpHermit) {")
+        apply_at = plan.index("oc = oc + ocAdj;")
+        self.assertLess(baron_at, hermit_at)
+        self.assertLess(zombuul_at, hermit_at)
+        self.assertLess(sentinel_at, hermit_at)
+        self.assertLess(hermit_at, apply_at, "隐士必须在设置调整加总之后结算")
+        # 钉位仍在 BOTC_Deal 里，按 BOTC_CompPlanBuild 算出的最终名额判定
+        self.assertLess(self.body.index("BOTC_CompPlanBuild(n);"),
+                        self.body.index("hermitPin = false;"))
 
     def test_minus_only_when_two_or_more_slots(self) -> None:
-        block = self.body[self.body.index("hermitPin = false;") :]
-        block = block[: block.index("// 【外来者配额不能超过当前剧本的可抽数量】")]
-        plus = block.index("if (oc >= 2) {")
-        minus = block.index("oc = oc - 1;", plus)
-        townsfolk = block.index("tc = tc + 1;", minus)
-        pinned = block.index("hermitPin = true;", townsfolk)
-        self.assertLess(plus, minus)
-        self.assertLess(minus, townsfolk)
-        self.assertLess(townsfolk, pinned)
+        plan = function_body(self.script, "BOTC_CompPlanBuild", clean=False)
+        block = plan[plan.index("if (g_cpHermit) {") :]
+        block = block[: block.index("oc = oc + ocAdj;")]
+        self.assertIn("if (g_cpHermitPool && (oc + ocAdj) >= 2) {", block)
+        minus = block.index("ocAdj = ocAdj - 1;")
+        note = block.index("外来者 -1（减少其他外来者）、镇民 +1", minus)
+        self.assertLess(minus, note)
 
     def test_one_slot_keeps_the_hermit(self) -> None:
-        self.assertIn("else if (oc == 1 && bounty != 2) {", self.body)
-        self.assertIn("【配比】外来者只剩 1 个名额，留给隐士本人 → 隐士 -0、镇民不变。", self.body)
-        # 1 格分支只钉位，不得再改外来者 / 镇民数量
+        plan = function_body(self.script, "BOTC_CompPlanBuild", clean=False)
+        self.assertIn("else if ((oc + ocAdj) == 1) {", plan)
+        self.assertIn("外来者只剩 1 个名额，留给隐士本人 → 隐士 -0、镇民不变", plan)
+        # 1 格分支只改提示，不得再改外来者数量
+        start = plan.index("else if ((oc + ocAdj) == 1) {")
+        branch = plan[start : plan.index("else if (g_cpHermitPool) {", start)]
+        self.assertNotIn("ocAdj = ocAdj - 1;", branch)
+        # 钉位：1 格留给隐士本人
         start = self.body.index("else if (oc == 1 && bounty != 2) {")
-        branch = self.body[start : self.body.index("else if (oc == 1) {", start)]
-        self.assertNotIn("oc = oc - 1;", branch)
-        self.assertNotIn("tc = tc + 1;", branch)
-        self.assertIn("hermitPin = true;", branch)
+        pin = self.body[start : start + 120]
+        self.assertNotIn("oc = oc - 1;", pin)
+        self.assertNotIn("tc = tc + 1;", pin)
+        self.assertIn("hermitPin = true;", pin)
 
     def test_zero_slots_message_hides_hermit(self) -> None:
-        lines = [line for line in self.script.splitlines() if "外来者名额为 0，本局没有外来者。" in line]
+        lines = [line for line in self.script.splitlines() if "外来者名额为 0，本局没有外来者" in line]
         self.assertEqual(len(lines), 1)
         self.assertNotIn("隐士", lines[0], "名额为 0 的提示不得出现隐士字样")
         self.assertNotIn("没有其他外来者可减", self.script)
@@ -123,9 +130,9 @@ class DealHermitQuotaTests(unittest.TestCase):
         self.assertIn("if (r == 174) { continue; }", block)
 
     def test_custom_role_minus_reports_not_applied(self) -> None:
-        self.assertIn("if (crPick1 < 0 && oc == crOutBefore) {", self.body)
-        self.assertIn("外来者未减少（没有可顶掉的其他外来者）、镇民不变", self.body)
-        self.assertIn("crOutBefore = oc;", self.body)
+        # 2026-12-24 收口：自定义角色修正改按「实际差值」播报，顶不掉时写明未生效。
+        self.assertIn("未生效（受善良座位上限限制）", self.body)
+        self.assertNotIn("crOutBefore", self.body)
 
 
 class ManualQuotaAlignmentTests(unittest.TestCase):
@@ -136,10 +143,11 @@ class ManualQuotaAlignmentTests(unittest.TestCase):
         cls.script = load_script()
 
     def test_quota_update_has_hermit_branch(self) -> None:
+        # 2026-12-24 收口：手动配板的名额也走 BOTC_CompPlanBuild，隐士 -1 与外来者池同口径。
         body = function_body(self.script, "BOTC_RsQuotaUpdate")
-        self.assertIn("if (g_rsPick[174] && !(g_rsPick[135] || g_rsPick[111] || g_rsPick[147])) {", body)
-        self.assertIn("if (g_rsQuota[1] >= 2) {", body)
-        self.assertIn("g_rsQuota[1] = g_rsQuota[1] - 1;", body)
+        self.assertIn("g_cpHermit = (BOTC_BoardHasRole(174) && g_hermitMinus);", body)
+        self.assertIn("g_cpHermitPool = (pool > 0);", body)
+        self.assertIn("BOTC_CompPlanBuild(n);", body)
 
     def test_random_sync_keeps_hermit(self) -> None:
         body = function_body(self.script, "BOTC_RsRandomSyncOutsiders", clean=False)

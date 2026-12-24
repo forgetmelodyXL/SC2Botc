@@ -248,19 +248,24 @@ class AtheistRandomDealTests(unittest.TestCase):
 
     def test_bounty_hunter_skipped_in_atheist_game(self) -> None:
         deal = function_body(self.text, "BOTC_Deal")
-        self.assertIn("if (!g_athDeal) {", deal)
-        self.assertIn("BOTC_BountySetupEvil();", deal)
+        # 2026-12-24：赏金猎人转邪恶并入两条路径共用的收尾，无神论局跳过。
+        setup = function_body(self.text, "BOTC_SetupAdjustRun")
+        self.assertIn("if (!BOTC_AtheistOn()) {", setup)
+        self.assertIn("BOTC_BountySetupEvil();", setup)
+        self.assertIn("BOTC_SetupAdjustRun(oc);", deal)
 
     def test_single_atheist_teller_notice(self) -> None:
-        # 2026-12-24：无神论局只留纯善良分支开头那一条配比提示，
-        #   钉入 83 与换掉邪恶座位不再各发一条私聊（动作不变，只是不再重复播报）。
+        # 2026-12-24：无神论局只留一条配比提示（统一由 BOTC_CompPlanBuild 播报），
+        #   钉入 83 与换掉邪恶座位都不再各发一条私聊（动作不变，只是不再重复播报）。
         deal = function_body(self.text, "BOTC_Deal")
+        plan = function_body(self.text, "BOTC_CompPlanBuild")
+        setup = function_body(self.text, "BOTC_SetupAdjustRun")
         self.assertEqual(
-            deal.count("【配比】无神论者本局在场 → 随机配板不抽恶魔与爪牙，全部座位发放善良角色。"),
-            1,
+            plan.count("无神论者本局在场 → 不发放恶魔与爪牙，全部座位发放善良角色"), 1
         )
+        self.assertNotIn('BOTC_PmStore(g_teller, "【配比】无神论者', deal)
         self.assertNotIn("【配比】无神论者（83）本局在场。", deal)
-        self.assertNotIn("爪牙和恶魔的座位已换成不在场的善良角色", deal)
+        self.assertNotIn("爪牙和恶魔的座位已换成不在场的善良角色", deal + setup)
 
 
 class FangGuScarletRegressionTests(unittest.TestCase):

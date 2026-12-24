@@ -155,17 +155,22 @@ class ManualRsApplyCogTests(unittest.TestCase):
         self.assertIn("没有可用的剧本内认知角色，保留真实身份", raw)
 
     def test_rs_apply_runs_after_lunatic_fix(self) -> None:
-        body = function_body(load_script(), "BOTC_RsApply")
+        text = load_script()
+        body = function_body(text, "BOTC_RsApply")
         lunatic = body.find("+ 49] = true;")
-        puppet = body.find("BOTC_MarionetteSync();")
         drunk = body.find("cgTok = 8;")
+        tail = body.find("BOTC_SetupAdjustRun(g_rsKazOut);")
         self.assertGreaterEqual(lunatic, 0)
         self.assertGreaterEqual(drunk, 0)
+        self.assertGreaterEqual(tail, 0)
         self.assertLess(lunatic, drunk)
-        # 排在提线木偶同步之后：木偶的假身份已经落到 g_mark，酒鬼 / 悟道者不会挑到同一张牌
-        self.assertLess(puppet, drunk)
-        # 也要排在把身份下发给玩家副本之前（函数里有两处，取木偶同步之后的那一处）
-        self.assertLess(drunk, body.find("BOTC_GrimResetPerPlayer();", puppet))
+        # 2026-12-24：提线木偶同步已并入两条路径共用的收尾 BOTC_SetupAdjustRun，
+        # 必须排在酒鬼 / 悟道者认知皮之后（与 BOTC_Deal 的顺序一致），否则木偶假身份会被先占。
+        setup = function_body(text, "BOTC_SetupAdjustRun")
+        self.assertIn("BOTC_MarionetteSync();", setup)
+        self.assertLess(drunk, tail)
+        # 也要排在把身份下发给玩家副本之前
+        self.assertLess(tail, body.find("BOTC_GrimResetPerPlayer();", tail))
 
 
 class CannibalTokenDeprecatedTests(unittest.TestCase):
