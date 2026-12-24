@@ -476,6 +476,17 @@
 - 原生界面不露出（2026-12-23）：31 / 36 只负责热键，`ConsoleUIContainer` 与
   `ConsoleUIContainer/ArmyButton` 在 `BotcChatHide.SC2Layout` 里必须用 `Alpha=0` + 锚点挪出屏幕，
   不得写 `Visible val="false"`（会连 F2 / A / P 一起关掉）；F2 按钮、底部指令卡、状态栏都不应在画面上出现。
+- 旧角色能力表面板（2026-12-24）：`g_abDlg` / `g_abListDlg` 两套面板已整体删除，脚本里不得再出现
+  `g_abDlg`、`g_abListDlg`、`g_abListIcon`、`g_abTitle`、`g_abImg`、`g_abPrev`、`g_abNext`、`g_abClose`、
+  `BOTC_BuildAbility`、`BOTC_AbilityRender`、`BOTC_BuildRoleList`、`BOTC_RoleListEntry`、`BOTC_RoleListRender`。
+  剧本角色表只走按玩家创建的 `g_abNewDlg` + `BOTC_AbNewRender()`；`g_abPage` / `g_jinxPage` 初值
+  在 `BOTC_BuildAbNew()` 的建表循环里。回归脚本：`tools/tests/test_tools.py` 的 `DeadPanelCleanupTests`。
+- 选板页默认值（2026-12-24）：`g_setPmMin = 3` / `g_setPubMin = 3` / `g_setNomSec = 30` 只在
+  `BOTC_BoardOpen()` 写入；三项各自只应出现 2 次（声明 + 写入），删空壳函数时不得把它们一起删掉。
+- 换座位请求计时（2026-12-24）：入口下线后 `g_askFrom` / `g_askSec` 只剩清理归零，`BOTC_ReqTick()`
+  不再递减；不得再补回 `BOTC_SeatAskStart` / `Send` / `Answer` / `Timeout` 一类空壳。
+- 教派投票写入点 `BOTC_CultVoteAt()` 虽然当前 UI 入口不可见，仍是角色 106 规格与 `role audit` 的必需函数，
+  只能随角色 106 一起调整，不得当作死代码删除。
 
 ## 私聊与加入审批
 

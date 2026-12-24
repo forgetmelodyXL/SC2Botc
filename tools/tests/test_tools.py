@@ -2322,6 +2322,96 @@ class CultVoteTests(unittest.TestCase):
         )
 
 
+class DeadPanelCleanupTests(unittest.TestCase):
+    """旧角色能力表面板（g_abDlg / g_abListDlg）与已废逻辑壳的清理结果。"""
+
+    # 旧面板的全部句柄、控件数组和刷新函数：面板从建出来就一直是隐藏的，
+    # HideAllUI 里的显式收起是最后一个按句柄引用点，删掉后整条链路都不该再出现。
+    REMOVED_SYMBOLS = (
+        "g_abDlg",
+        "g_abTitle",
+        "g_abImg",
+        "g_abPrev",
+        "g_abNext",
+        "g_abClose",
+        "g_abListDlg",
+        "g_abListIcon",
+        "g_abListRole",
+        "g_abListImg",
+        "g_abListName",
+        "g_abListAb",
+        "g_abListSec",
+        "g_abListPrev2",
+        "g_abListNext2",
+        "g_abListClose2",
+        "BOTC_BuildAbility",
+        "BOTC_AbilityRender",
+        "BOTC_BuildRoleList",
+        "BOTC_RoleListEntry",
+        "BOTC_RoleListRender",
+        "BOTC_BvReset",
+        "BOTC_BoardTopVotes",
+        "BOTC_SeatAskStart",
+        "BOTC_SeatAskSend",
+        "BOTC_SeatAskAnswer",
+        "BOTC_SeatAskTimeout",
+        "BOTC_ClaimOpen",
+    )
+
+    def _source(self) -> str:
+        return (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+
+    def test_removed_symbols_have_zero_references(self) -> None:
+        source = self._source()
+        for symbol in self.REMOVED_SYMBOLS:
+            self.assertEqual(
+                0,
+                len(re.findall(r"\b" + symbol + r"\b", source)),
+                f"{symbol} 仍有引用，旧面板 / 空壳清理不彻底",
+            )
+
+    def test_board_open_keeps_setting_defaults(self) -> None:
+        source = self._source()
+        start = source.index("void BOTC_BoardOpen () {")
+        end = source.index("\nvoid ", start + 1)
+        board_open = source[start:end]
+        # 初始化值必须原样搬到选板页入口，不能因为删空壳函数就丢掉默认值
+        self.assertIn("g_setPmMin = 3;", board_open)
+        self.assertIn("g_setPubMin = 3;", board_open)
+        self.assertIn("g_setNomSec = 30;", board_open)
+        # 三项设置只剩「声明 + 选板页写入」两处，读点原本就只有已废弃的投票结算
+        for name in ("g_setPmMin", "g_setPubMin", "g_setNomSec"):
+            self.assertEqual(2, len(re.findall(r"\b" + name + r"\b", source)))
+
+    def test_script_page_state_still_initialised(self) -> None:
+        source = self._source()
+        build = source.index("void BOTC_BuildAbNew () {")
+        build_end = source.index("void BOTC_AbNewRender (int p) {", build)
+        body = source[build:build_end]
+        # 旧面板顺带的页签初始化必须搬进新面板的建表循环
+        self.assertIn("g_abPage[p] = 1;", body)
+        self.assertIn("g_jinxPage[p] = 1;", body)
+
+    def test_claim_button_kept_but_click_path_gone(self) -> None:
+        source = self._source()
+        # 伪装身份按钮仍由 BOTC_ClaimBtnRender 统一隐藏，控件与渲染保留
+        self.assertIn("void BOTC_ClaimBtnRender () {", source)
+        self.assertIn("g_claimBtnP[p] = BOTC_NewButton", source)
+        # 点击分支与空壳函数一起删除，脚本里不再有 g_claimBtnP 的点击判定
+        for line in source.splitlines():
+            if "g_claimBtnP" in line:
+                self.assertNotIn("if (c ==", line)
+
+    def test_cult_vote_kept_for_role_106(self) -> None:
+        source = self._source()
+        # 教派投票是角色 106 规格里的必需函数（role audit 也会核对），只清理不可达入口时不得误删
+        self.assertGreaterEqual(
+            len(re.findall(r"\bBOTC_CultVoteAt\b", source)), 3
+        )
+
+
 class HunDunPoisonRegressionTests(unittest.TestCase):
     """混沌（121）：全体善良中毒只在「这一刀真的杀死了目标」时触发。"""
 

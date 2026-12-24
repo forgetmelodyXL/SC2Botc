@@ -336,23 +336,6 @@ int         g_artBack;            // 左下角【规则百科】：切回规则�
 int[10]     g_artCatBtn;          // 左侧十篇文章按钮
 int         g_wikiArtBtn;         // 规则百科左下角【拓展阅读】
 int         g_tipRedN;           // 通用提示最后 N 行用红字（「死亡并不代表结束」那段）
-int         g_abDlg;
-int         g_abTitle;
-int         g_abImg;
-int         g_abPrev;
-int         g_abNext;
-int         g_abClose;
-// 新的角色能力表：自绘两页列表（每条 = 图标按钮 + 名字 + 能力一行）
-int         g_abListDlg;
-int[24]     g_abListIcon;        // 图标按钮（点进去看详情）
-int[24]     g_abListRole;        // 每个坑位对应哪个身份（点图标要用）
-int[24]     g_abListImg;         // 每个坑位的图标图片控件（必须跟按钮一起摆，否则会挤成一坨）
-int[24]     g_abListName;
-int[24]     g_abListAb;
-int[4]      g_abListSec;         // 第 2 页的三个小标题
-int         g_abListPrev2;
-int         g_abListNext2;
-int         g_abListClose2;
 // 角色能力表（重做）：两页列表，每条 = 图标按钮 + 名字 + 能力
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_abNewDlg;           // 每个玩家一份剧本角色表，拖动位置互不影响
@@ -4988,7 +4971,6 @@ void   BOTC_PromoteHide ();
 
 void   BOTC_InitMode ();
 string BOTC_SeatListStr ();
-void   BOTC_ClaimOpen (int ob, int who);
 void   BOTC_ClaimBtnRender ();
 void   BOTC_PickFilter (int p, bool goodOnly);
 void   BOTC_ClaimHint ();
@@ -5093,9 +5075,7 @@ void   BOTC_PreNoticeRender ();
 void   BOTC_FakeBtnRender ();
 bool   BOTC_BoardTimer_Func (bool testConds, bool runActions);
 void   BOTC_BvRender ();
-void   BOTC_BvReset ();
 void   BOTC_BvApply ();
-int    BOTC_BoardTopVotes ();
 bool   BOTC_TokClick (int p, int c);
 int    BOTC_TokTabFilter (int i);   // 底部筛选按钮第 i 格 → 筛选值（0 格为「全部」）
 void   BOTC_TokOpen (int ob, int who);
@@ -5243,10 +5223,7 @@ void   BOTC_ShopIntroQueueDrop ();
 void   BOTC_ShopIntroTick ();
 
 void   BOTC_BuildLog ();
-void   BOTC_BuildAbility ();
-void   BOTC_AbilityRender (int p);
 void   BOTC_AbilityOpen (int p);
-void   BOTC_BuildRoleList ();
 void   BOTC_BuildAbNew ();
 void   BOTC_AbNewRender (int p);
 void   BOTC_InitGloss ();                   // 名词解释：角色关键词表 + 词条数据
@@ -5333,7 +5310,6 @@ void   BOTC_RevForceAlign (int q, int align);
 void   BOTC_AngelNewbieInfo ();
 void   BOTC_BluffFirstNightReminder ();   // 【首夜不在场身份】进入第 1 夜时给说书人发汇总提醒
 void   BOTC_LegacyAnnounce ();              // 【传奇角色】正式开局播一句「本局有哪些传奇角色」
-void   BOTC_RoleListRender (int p);
 void   BOTC_NightOrderOpen (int p);
 void   BOTC_NightOrderClose (int p);
 void   BOTC_NightOrderRender (int p);
@@ -5398,9 +5374,6 @@ void   BOTC_SeatSwap (int x, int y);          // 【测试·换座位】：真�
 void   BOTC_AfterSeatChange (int who);        // 【换位后统一重刷】（用户 2026-10-07）
 void   BOTC_BluffTellerUI ();                 // 【换说书人后，把"不在场身份"那两块面板的说书人专属控件重发一遍】
 void   BOTC_BuildSeatAsk ();                  // 【换座位 · 请求框】（用户 2026-10-07）
-void   BOTC_SeatAskStart (int p);             // 点【换座位】→ 进"点座位"模式
-void   BOTC_SeatAskSend (int p, int cell);    // 点中某一格 → 向那一格的人发请求
-void   BOTC_SeatAskAnswer (int p, bool yes);  // 对方点【同意】/【拒绝】
 void   BOTC_BuildHandAsk ();                  // 【申请当说书人 · 请求框】（2026-12-11）
 void   BOTC_HandAskStart (int p);             // 玩家点【申请当说书人】→ 发请求给说书人
 void   BOTC_HandAskAnswer (int p, bool yes);  // 说书人点【同意】/【拒绝】
@@ -14202,34 +14175,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             BOTC_NoteClose(p);
             return true;
         }
-        if (c == g_abPrev) {
-            if (g_abPage[p] > 1) {
-                g_abPage[p] = g_abPage[p] - 1;
-            }
-            BOTC_AbilityRender(p);
-            return true;
-        }
-        if (c == g_abNext) {
-            if (g_abPage[p] < 2) {
-                g_abPage[p] = g_abPage[p] + 1;
-            }
-            BOTC_AbilityRender(p);
-            return true;
-        }
-        if (c == g_abListPrev2 || c == g_abPrev) {
-            if (g_abPage[p] > 1) {
-                g_abPage[p] = g_abPage[p] - 1;
-            }
-            BOTC_RoleListRender(p);
-            return true;
-        }
-        if (c == g_abListNext2 || c == g_abNext) {
-            if (g_abPage[p] < 2) {
-                g_abPage[p] = g_abPage[p] + 1;
-            }
-            BOTC_RoleListRender(p);
-            return true;
-        }
         if (c == g_abNewClose[p]) {          BOTC_AbClose(p);             return true;         }
         for (q = 0; q < 4; q += 1) {
             if (c == g_abCatPrev[(p * 4) + q]) {
@@ -14316,23 +14261,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
                 // 【剧本角色表 → 帮助详情】（用户 2026-11-04）：剧本角色表保持打开，帮助面板直接显示该角色详情
                 g_tipForce[p] = g_abNewRole[(p * 26) + q];
                 g_tipMode[p] = 1;
-                BOTC_TipOpen(p);
-                return true;
-            }
-        }
-        if (c == g_abListClose2) {
-            BOTC_AbClose(p);
-            return true;
-        }
-        if (c == g_abClose) {
-            BOTC_AbClose(p);
-            return true;
-        }
-        for (q = 0; q < 22; q += 1) {
-            if (c == g_abListIcon[q]) {
-                BOTC_AbClose(p);
-                g_tipForce[p] = g_abListRole[q];
-                g_tipMode[p] = 1;              // 【角色介绍】（用户 2026-11-04）：确保从场次统计/规则页点角色也能切回详情
                 BOTC_TipOpen(p);
                 return true;
             }
@@ -14473,11 +14401,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             BOTC_GrimClose(p);
             return true;
         }
-        if (c == g_claimBtnP[p]) {
-            BOTC_ClaimOpen(p, BOTC_PosOf(p));
-            return true;
-        }
-
         if (c == g_wakeBtn) {
             if (p == g_teller) {
                 BOTC_WakeBtnPress();
@@ -15341,34 +15264,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         BOTC_NoteClose(p);
         return true;
     }
-    if (c == g_abPrev) {
-        if (g_abPage[p] > 1) {
-            g_abPage[p] = g_abPage[p] - 1;
-        }
-        BOTC_AbilityRender(p);
-        return true;
-    }
-    if (c == g_abNext) {
-        if (g_abPage[p] < 2) {
-            g_abPage[p] = g_abPage[p] + 1;
-        }
-        BOTC_AbilityRender(p);
-        return true;
-    }
-    if (c == g_abListPrev2 || c == g_abPrev) {
-        if (g_abPage[p] > 1) {
-            g_abPage[p] = g_abPage[p] - 1;
-        }
-        BOTC_RoleListRender(p);
-        return true;
-    }
-    if (c == g_abListNext2 || c == g_abNext) {
-        if (g_abPage[p] < 2) {
-            g_abPage[p] = g_abPage[p] + 1;
-        }
-        BOTC_RoleListRender(p);
-        return true;
-    }
     if (c == g_abNewClose[p]) {      BOTC_AbClose(p);         return true;     }
     for (q = 0; q < 4; q += 1) {
         if (c == g_abCatPrev[(p * 4) + q]) {
@@ -15455,23 +15350,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             // 【剧本角色表 → 帮助详情】（用户 2026-11-04）：剧本角色表保持打开，帮助面板直接显示该角色详情
             g_tipForce[p] = g_abNewRole[(p * 26) + q];
             g_tipMode[p] = 1;
-            BOTC_TipOpen(p);
-            return true;
-        }
-    }
-    if (c == g_abListClose2) {
-        BOTC_AbClose(p);
-        return true;
-    }
-    if (c == g_abClose) {
-        BOTC_AbClose(p);
-        return true;
-    }
-    for (q = 0; q < 22; q += 1) {
-        if (c == g_abListIcon[q]) {
-            BOTC_AbClose(p);                  // 先收起能力表（它建得晚，会盖住详情面板）
-            g_tipForce[p] = g_abListRole[q];
-            g_tipMode[p] = 1;                 // 【角色介绍】（用户 2026-11-04）：确保从场次统计/规则页点角色也能切回详情
             BOTC_TipOpen(p);
             return true;
         }
@@ -16056,12 +15934,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         BOTC_SkipClick(BOTC_PosOf(p));
         return true;
     }
-    // 邪恶玩家自己的【伪装身份】：给自己选一个善良身份当掩护
-    if (c == g_claimBtnP[p]) {
-        BOTC_ClaimOpen(p, BOTC_PosOf(p));
-        return true;
-    }
-
     // 说书人：【唤醒】按钮（自由阶段也能用 ---- 晚上就在这个阶段）
     //   夜里 g_phase 通常是 0，会走到这里；必须和 BOTC_ClickDo 里的同名分支一样走
     //   BOTC_WakeBtnPress()，否则【结束手动唤醒】点了只会往下唤醒，按钮文字卡住不变。
@@ -18540,25 +18412,6 @@ void BOTC_BuildLogPick () {
     g_logPickList = BOTC_NewList(g_logPickDlg, 290, 350, 5, 5);
 }
 
-//--------------------------------------------------------------------------------------------------
-// 角色能力表：居中大面板，分两页
-//--------------------------------------------------------------------------------------------------
-void BOTC_AbilityRender (int p) {
-    if (g_abPage[p] <= 1) {
-        // 第 1 页：善良阵营镇民（贴图 1111 x 706）
-        DialogControlSetSize(g_abImg, PlayerGroupSingle(p), 1111, 706);
-        DialogControlSetPosition(g_abImg, PlayerGroupSingle(p), c_anchorTopLeft, 34, 42);
-        libNtve_gf_SetDialogItemImage(g_abImg, "botc_ability1.dds", PlayerGroupSingle(p));
-    }
-    else {
-        // 第 2 页：外来者 / 爪牙 / 恶魔 / 备注（贴图 1111 x 794）
-        DialogControlSetSize(g_abImg, PlayerGroupSingle(p), 1111, 794);
-        DialogControlSetPosition(g_abImg, PlayerGroupSingle(p), c_anchorTopLeft, 34, 42);
-        libNtve_gf_SetDialogItemImage(g_abImg, "botc_ability2.dds", PlayerGroupSingle(p));
-    }
-    libNtve_gf_SetDialogItemText(g_abTitle, StringToText("角色能力表  " + IntToString(g_abPage[p]) + " / 2"), PlayerGroupSingle(p));
-}
-
 void BOTC_AbilityOpen (int p) {
     int ox;
     int oy;
@@ -20276,6 +20129,8 @@ void BOTC_BuildAbNew () {
     for (p = 1; p <= 13; p += 1) {
         base = p * 26;
         gbase = p * 8;
+        g_abPage[p] = 1;               // 剧本角色表页签初始值
+        g_jinxPage[p] = 1;             // 相克页页号初始值（同上）
         DialogCreate(1180, 1080, c_anchorCenter, 0, 0, false);
         g_abNewDlg[p] = DialogLastCreated();
         DialogSetVisible(g_abNewDlg[p], PlayerGroupAll(), false);
@@ -21544,141 +21399,6 @@ void BOTC_AbNewRender (int p) {
             }
             BOTC_AbCatCtrlRender(p, t);
         }
-    }
-}
-void BOTC_BuildRoleList () {
-    int i;
-    DialogCreate(1180, 920, c_anchorCenter, 0, 0, false);
-    g_abListDlg = DialogLastCreated();
-    DialogSetVisible(g_abListDlg, PlayerGroupAll(), false);
-    g_abTitle = BOTC_NewLabel(g_abListDlg, 1140, 30, 20, 6, StringToText("角色能力表"));
-    libNtve_gf_SetDialogItemStyle(g_abTitle, "ModLeftSize20", PlayerGroupAll());
-    libNtve_gf_SetDialogItemAcceptMouse(g_abTitle, false, PlayerGroupAll());
-    for (i = 0; i < 3; i += 1) {
-        g_abListSec[i] = BOTC_NewLabel(g_abListDlg, 560, 26, 20, 44, StringToText(""));
-        libNtve_gf_SetDialogItemStyle(g_abListSec[i], "ModLeftSize20", PlayerGroupAll());
-        libNtve_gf_SetDialogItemAcceptMouse(g_abListSec[i], false, PlayerGroupAll());
-        DialogControlSetVisible(g_abListSec[i], PlayerGroupAll(), false);
-    }
-    for (i = 0; i < 22; i += 1) {
-        g_abListIcon[i] = BOTC_NewButton(g_abListDlg, 85, 85, 20, 60, "");
-        libNtve_gf_CreateDialogItemImage(g_abListDlg, 85, 85, c_anchorCenter, 0, 0, StringToText(""), null, c_triggerImageTypeNormal, true, Color(100, 100, 100), c_triggerBlendModeNormal);
-        g_abListImg[i] = DialogControlLastCreated();
-        DialogControlSetSize(g_abListImg[i], PlayerGroupAll(), 85, 85);
-        libNtve_gf_SetDialogItemAcceptMouse(g_abListImg[i], false, PlayerGroupAll());   // 图片层不接鼠标：点下去穿到下面的按钮（跟魔典座位一样）
-        libNtve_gf_SetDialogItemImage(g_abListImg[i], BOTC_NightIconName(i), PlayerGroupAll());
-        DialogControlSetPosition(g_abListImg[i], PlayerGroupAll(), c_anchorTopLeft, 20, 60);
-        DialogControlSetVisible(g_abListImg[i], PlayerGroupAll(), false);
-        g_abListName[i] = BOTC_NewLabel(g_abListDlg, 340, 26, 110, 64, StringToText(g_roleName[i]));
-        libNtve_gf_SetDialogItemStyle(g_abListName[i], "ModLeftSize20", PlayerGroupAll());
-        libNtve_gf_SetDialogItemAcceptMouse(g_abListName[i], false, PlayerGroupAll());
-        g_abListAb[i] = BOTC_NewLabel(g_abListDlg, 440, 54, 110, 92, StringToText(""));
-        libNtve_gf_SetDialogItemStyle(g_abListAb[i], "ModLeftSize16", PlayerGroupAll());
-        libNtve_gf_SetDialogItemAcceptMouse(g_abListAb[i], false, PlayerGroupAll());
-        DialogControlSetVisible(g_abListIcon[i], PlayerGroupAll(), false);
-        DialogControlSetVisible(g_abListName[i], PlayerGroupAll(), false);
-        DialogControlSetVisible(g_abListAb[i], PlayerGroupAll(), false);
-    }
-    g_abListPrev2 = BOTC_NewButton(g_abListDlg, 200, 40, 20, 860, "上一页");
-    g_abListNext2 = BOTC_NewButton(g_abListDlg, 200, 40, 240, 860, "下一页");
-    g_abListClose2 = BOTC_NewButton(g_abListDlg, 160, 40, 1000, 860, "关闭");
-}
-
-// 每条摆到 (col,row)：图标按钮 + 名字 + 能力（能力文字取提示数据里【角色能力】的下一行）
-void BOTC_RoleListEntry (int p, int slot, int r, int col, int row) {
-    int x;
-    int y;
-    x = 20 + (col * 580);
-    y = 50 + (row * 84);
-    g_abListRole[slot] = r;
-    libNtve_gf_SetDialogItemText(g_abListName[slot], StringToText(g_roleName[r]), PlayerGroupSingle(p));
-    DialogControlSetPosition(g_abListIcon[slot], PlayerGroupSingle(p), c_anchorTopLeft, x, y);
-    DialogControlSetPosition(g_abListImg[slot], PlayerGroupSingle(p), c_anchorTopLeft, x, y);
-    libNtve_gf_SetDialogItemImage(g_abListImg[slot], BOTC_NightIconName(r), PlayerGroupSingle(p));
-    DialogControlSetVisible(g_abListImg[slot], PlayerGroupSingle(p), true);
-    DialogControlSetPosition(g_abListName[slot], PlayerGroupSingle(p), c_anchorTopLeft, x + 92, y + 4);
-    DialogControlSetPosition(g_abListAb[slot], PlayerGroupSingle(p), c_anchorTopLeft, x + 92, y + 34);
-    libNtve_gf_SetDialogItemText(g_abListAb[slot], g_tipAbility[r], PlayerGroupSingle(p));
-    DialogControlSetVisible(g_abListIcon[slot], PlayerGroupSingle(p), true);
-    DialogControlSetVisible(g_abListName[slot], PlayerGroupSingle(p), true);
-    DialogControlSetVisible(g_abListAb[slot], PlayerGroupSingle(p), true);
-}
-
-void BOTC_RoleListRender (int p) {
-    int i;
-    int r;
-    int col;
-    int row;
-    for (i = 0; i < 22; i += 1) {
-        DialogControlSetVisible(g_abListIcon[i], PlayerGroupSingle(p), false);
-        DialogControlSetVisible(g_abListName[i], PlayerGroupSingle(p), false);
-        DialogControlSetVisible(g_abListAb[i], PlayerGroupSingle(p), false);
-        DialogControlSetVisible(g_abListImg[i], PlayerGroupSingle(p), false);
-    }
-    for (i = 0; i < 3; i += 1) {
-        DialogControlSetVisible(g_abListSec[i], PlayerGroupSingle(p), false);
-    }
-    if (g_abPage[p] <= 1) {
-        libNtve_gf_SetDialogItemText(g_abTitle, StringToText("角色能力表  1 / 2 ---- 善良阵营·镇民"), PlayerGroupSingle(p));
-        for (i = 0; i <= 12; i += 1) {
-            if (i < 7) { col = 0; row = i; }
-            else { col = 1; row = i - 7; }
-            BOTC_RoleListEntry(p, i, i, col, row);
-        }
-    }
-    else {
-        libNtve_gf_SetDialogItemText(g_abTitle, StringToText("角色能力表  2 / 2 ---- 外来者 / 爪牙 / 恶魔"), PlayerGroupSingle(p));
-        // 每段两列：外来者 2+2、爪牙 2+2、恶魔 1，一共只用 8 行，不会压到下面的按钮
-        libNtve_gf_SetDialogItemText(g_abListSec[0], StringToText("善良阵营·外来者"), PlayerGroupSingle(p));
-        DialogControlSetPosition(g_abListSec[0], PlayerGroupSingle(p), c_anchorTopLeft, 20, 46);
-        DialogControlSetVisible(g_abListSec[0], PlayerGroupSingle(p), true);
-        BOTC_RoleListEntry(p, 0, 13, 0, 1);
-        BOTC_RoleListEntry(p, 1, 14, 0, 2);
-        BOTC_RoleListEntry(p, 2, 15, 1, 1);
-        BOTC_RoleListEntry(p, 3, 16, 1, 2);
-        libNtve_gf_SetDialogItemText(g_abListSec[1], StringToText("邪恶阵营·爪牙"), PlayerGroupSingle(p));
-        DialogControlSetPosition(g_abListSec[1], PlayerGroupSingle(p), c_anchorTopLeft, 20, 46 + (3 * 84));
-        DialogControlSetVisible(g_abListSec[1], PlayerGroupSingle(p), true);
-        BOTC_RoleListEntry(p, 4, 17, 0, 4);
-        BOTC_RoleListEntry(p, 5, 18, 0, 5);
-        BOTC_RoleListEntry(p, 6, 19, 1, 4);
-        BOTC_RoleListEntry(p, 7, 20, 1, 5);
-        libNtve_gf_SetDialogItemText(g_abListSec[2], StringToText("邪恶阵营·恶魔"), PlayerGroupSingle(p));
-        DialogControlSetPosition(g_abListSec[2], PlayerGroupSingle(p), c_anchorTopLeft, 20, 46 + (6 * 84));
-        DialogControlSetVisible(g_abListSec[2], PlayerGroupSingle(p), true);
-        BOTC_RoleListEntry(p, 8, 21, 0, 7);
-    }
-    for (i = 13; i < 22; i += 1) {
-        DialogControlSetVisible(g_abListIcon[i], PlayerGroupSingle(p), false);
-        DialogControlSetVisible(g_abListName[i], PlayerGroupSingle(p), false);
-        DialogControlSetVisible(g_abListAb[i], PlayerGroupSingle(p), false);
-        DialogControlSetVisible(g_abListImg[i], PlayerGroupSingle(p), false);
-    }
-}
-
-void BOTC_BuildAbility () {
-    int p;
-    DialogCreate(1180, 920, c_anchorCenter, 0, 0, false);
-    g_abDlg = DialogLastCreated();
-    DialogSetVisible(g_abDlg, PlayerGroupAll(), false);
-
-    g_abTitle = BOTC_NewLabel(g_abDlg, 1140, 30, 20, 6, StringToText("角色能力表"));
-    libNtve_gf_SetDialogItemStyle(g_abTitle, "ModLeftSize20", PlayerGroupAll());
-    libNtve_gf_SetDialogItemAcceptMouse(g_abTitle, false, PlayerGroupAll());
-
-    libNtve_gf_CreateDialogItemImage(g_abDlg, 1140, 800, c_anchorCenter, 0, 0, StringToText(""), null, c_triggerImageTypeNormal, true, Color(100, 100, 100), c_triggerBlendModeNormal);
-    g_abImg = DialogControlLastCreated();
-    DialogControlSetPosition(g_abImg, PlayerGroupAll(), c_anchorTopLeft, 20, 42);
-    libNtve_gf_SetDialogItemAcceptMouse(g_abImg, false, PlayerGroupAll());
-    libNtve_gf_SetDialogItemImage(g_abImg, "botc_ability1.dds", PlayerGroupAll());
-
-    g_abPrev = BOTC_NewButton(g_abDlg, 200, 40, 20, 860, "上一页");
-    g_abNext = BOTC_NewButton(g_abDlg, 200, 40, 240, 860, "下一页");
-    g_abClose = BOTC_NewButton(g_abDlg, 160, 40, 1000, 860, "关闭");
-
-    for (p = 1; p <= 13; p += 1) {
-        g_abPage[p] = 1;
-        g_jinxPage[p] = 1;
     }
 }
 
@@ -37090,8 +36810,6 @@ void BOTC_PhaseUiForceClose (bool keepPanels) {
     if (!keepPanels) {
         DialogSetVisible(g_wikiDlg, PlayerGroupAll(), false);
         DialogSetVisible(g_artDlg, PlayerGroupAll(), false);
-        DialogSetVisible(g_abDlg, PlayerGroupAll(), false);
-        DialogSetVisible(g_abListDlg, PlayerGroupAll(), false);
     }
     DialogSetVisible(g_rateDlg, PlayerGroupAll(), false);
     for (q = 0; q < 5; q += 1) {
@@ -56169,17 +55887,6 @@ void BOTC_MarkInfoTokens (int ob, int t, bool lie) {
 // 【智能说书】邪恶阵营互通信息（这不是唤醒，不记作唤醒）：恶魔知道爪牙是谁（不说他们的具体角色），
 //   爪牙知道恶魔和其他爪牙是谁；顺便把 3 个「不在场身份」发给恶魔（新恶魔诞生时再抽一次）。
 //==================================================================================================
-
-
-// 打开「自称身份」面板：ob = 谁来选（说书人 1 或邪恶玩家自己），who = 给哪个座位设
-// 邪恶玩家自己设的时候，面板里只留善良身份（镇民 / 外来者），因为他们要伪装成好人。
-void BOTC_ClaimOpen (int ob, int who) {
-    if (who < 2 || who > 13) {
-        return;
-    }
-    // 【真人说书不开放伪装身份】（用户 2026-09-20）：那个按钮本来只给邪恶玩家，但真人说书时伪装由说书人自己安排
-    BOTC_Notice(ob, "真人说书：伪装身份由说书人自己安排，不需要你选。");
-}
 
 
 // 【小精灵】按角色找「在场且活着」的玩家座位（真身 = r 的第一个存活座位；没有 = 0）
@@ -92531,7 +92238,6 @@ void BOTC_HideAllUI () {
 
     DialogSetVisible(g_logDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_logPickDlg, PlayerGroupAll(), false);
-    DialogSetVisible(g_abDlg, PlayerGroupAll(), false);
     for (p = 1; p <= 13; p += 1) {
         DialogSetVisible(g_noDlg[p], PlayerGroupAll(), false);
         DialogSetVisible(g_abNewDlg[p], PlayerGroupAll(), false);
@@ -93553,8 +93259,6 @@ void BOTC_SeatChangeUiCancel () {
     DialogSetVisible(g_congratsDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_wikiDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_artDlg, PlayerGroupAll(), false);
-    DialogSetVisible(g_abDlg, PlayerGroupAll(), false);
-    DialogSetVisible(g_abListDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_rateDlg, PlayerGroupAll(), false);
     for (q = 0; q < 5; q += 1) {
         DialogControlSetVisible(g_rateBtn[q], PlayerGroupAll(), false);
@@ -94137,27 +93841,6 @@ void BOTC_BuildCopyAsk () {
     DialogControlSetVisible(g_copyNo, PlayerGroupAll(), false);
 }
 
-// 【点【换座位】】（用户 2026-10-07）：正式开始前，任何玩家（含说书人）都能用。
-void BOTC_SeatAskStart (int p) {
-    // 【换座位已停用】（2026-12-12）：换座位功能整体下线，保留空函数避免悬空引用。
-    return;
-}
-
-// 【点中某一格 → 发请求已停用】（2026-12-12）
-void BOTC_SeatAskSend (int p, int cell) {
-    return;
-}
-
-// 【对方点同意 / 拒绝已停用】（2026-12-12）
-void BOTC_SeatAskAnswer (int p, bool yes) {
-    return;
-}
-
-// 【换座位请求 15 秒超时已停用】（2026-12-12）
-void BOTC_SeatAskTimeout (int p) {
-    return;
-}
-
 // 【私聊请求 15 秒超时】（用户 2026-11-02）：无操作默认拒绝；超时只记 5 秒发起冷却（用户 2026-11-17）。
 void BOTC_ReqTimeout (int p) {
     int from;
@@ -94369,16 +94052,6 @@ void BOTC_ReqTick () {
         for (q = 1; q <= 13; q += 1) {
             if (g_pmCool[(p * 14) + q] > 0) {
                 g_pmCool[(p * 14) + q] = g_pmCool[(p * 14) + q] - 1;
-            }
-        }
-    }
-    for (p = 1; p <= 13; p += 1) {
-        if (g_askFrom[p] != 0) {
-            if (g_askSec[p] > 0) {
-                g_askSec[p] = g_askSec[p] - 1;
-                if (g_askSec[p] <= 0) {
-                    BOTC_SeatAskTimeout(p);
-                }
             }
         }
     }
@@ -94901,7 +94574,7 @@ void BOTC_SeatSwap (int x, int y) {
     t = g_who[x];          g_who[x] = g_who[y];               g_who[y] = t;
     // ⑤ 【说书人格不再走普通换座】（2026-12-11）：格子 1 是说书人格，任何「坐到格子 1」
     //   都必须是「交接说书人」，走 BOTC_TellerHandover 专用通道。普通换座流程已经在
-    //   BOTC_SeatAskSend 里就禁止以格子 1 为目标，这里只做兜底：万一仍被调用到，
+    //   【换座位申请入口已下线】：不能再从面板发起换座请求，这里只做兜底：万一仍被调用到，
     //   直接把刚对调的 g_who 还原并提示，绝不再走 BoardSwitch 把整局清回选板页。
     if (x == 1 || y == 1) {
         t = g_who[x];      g_who[x] = g_who[y];             g_who[y] = t;
@@ -95183,7 +94856,10 @@ void BOTC_BoardOpen () {
     g_uiGuardN = 0;                // 【界面兜底】新一局重新计数，最多补 5 次
     DialogSetVisible(g_introDlg, PlayerGroupAll(), false);
     BOTC_ResetPlayerNames();
-    BOTC_BvReset();                // 本局设置投票：每局重新来（顺便把默认值填上）
+    // 本局设置的默认值：每次打开选板页面都重新写一遍
+    g_setPmMin = 3;                // 私聊 3 分钟（0 = 换成自由发言）
+    g_setPubMin = 3;               // 公聊 3 分钟
+    g_setNomSec = 30;              // 提名阶段的自由提名时间 30 秒（用户 2026-09-19 要求，原来 20）
     g_boardPage = 1;               // 每次打开选板页都先回到官方剧本分类
     g_boardPageIdx = 0;            // 【分页】同时回到该分类第一页（2026-12-23）
     g_boardSel = 0;
@@ -115967,17 +115643,6 @@ bool BOTC_BoardTimer_Func (bool testConds, bool runActions) {
 //   · 选板子结束那一刻结算（BOTC_BvApply）：票多的赢；平票取「离默认值最近」的，再平取小的
 //   · 没人投的那一项 = 用默认值（私聊 3 分钟 / 公聊 3 分钟 / 提名 20 秒 / 不开小窗）
 //--------------------------------------------------------------------------------------------------
-void BOTC_BvReset () {
-    int i;
-    for (i = 1; i <= 13; i += 1) {
-        g_bvPm[i] = 0;
-        g_bvPub[i] = 0;
-        g_bvNom[i] = 0;
-    }
-    g_setPmMin = 3;                // 私聊 3 分钟（0 = 换成自由发言）
-    g_setPubMin = 3;               // 公聊 3 分钟
-    g_setNomSec = 30;              // 提名阶段的自由提名时间 30 秒（用户 2026-09-19 要求，原来 20）
-}
 
 // 某一项、某个选项拿了几票（kind：0 私聊 / 1 公聊 / 2 提名）
 int BOTC_BvCount (int kind, int val) {
@@ -116113,27 +115778,6 @@ void BOTC_BvRender () {
 // 结算（选板子结束那一刻）：把投票结果写成「本局设置」，智能说书人的白天节奏照它走
 void BOTC_BvApply () {
     // 本局设置投票已废弃（真人说书由说书人手动控场）
-}
-
-// 得票最多的板子拿了几票（提前结束用：超过本局玩家的一半就直接进入）
-int BOTC_BoardTopVotes () {
-    int i;
-    int k;
-    int v;
-    int best;
-    best = 0;
-    for (i = 1; i <= 12; i += 1) {  // 板子号最大到 12（7 = 自定义剧本，没人能投票）
-        v = 0;
-        for (k = 2; k <= 13; k += 1) {
-            if (g_boardVote[k] == i) {
-                v = v + 1;
-            }
-        }
-        if (v > best) {
-            best = v;
-        }
-    }
-    return best;
 }
 
 void BOTC_BoardInfoRender () {
@@ -127623,8 +127267,6 @@ void BOTC_Init () {
     BOTC_BuildNight();
     BOTC_RevealAll();
 
-    BOTC_BuildAbility();       // 旧面板照样建出来（只是不显示）---- 不建的话它的控件 id 是 0，HideAllUI 等处会报错
-    BOTC_BuildRoleList();     // 新版自绘能力表：第一步（只建面板 + 图标 + 文字，先验证不崩）
     // 左侧那个面板：留在魔典**下面**（跟以前一样，免得挡住圆桌上的点击）
     for (p = 1; p <= 13; p += 1) {
         BOTC_BuildPanel(p);
