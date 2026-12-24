@@ -3159,9 +3159,10 @@ int         g_boardTabHuadeng;     // 【华灯初上】分类按钮
 int         g_boardTabDlc;         // 【DLC剧本】分类按钮（2026-12-12：分类使用非官方剧本角色，角色编号从 300 起）
 int         g_seatInfoLbl;         // 当前参与人数（只读，按实际在场人数自动刷新）
 int         g_board;
-// 【毕业考试（18）· 手动处理提醒去重】（用户 2026-12-23）：同一次死亡 / 同一条声称只提醒说书人一次；
-//   索引 = 座位 * 14 + 类别（类别 9 = 声称、10 = 死后声称、11 = 胜负手动、12 = 说书人座位，
-//   见各 BOTC_BoardManualNotice() 调用点；死亡触发那批 1..8 / 13 已按用户 2026-12-25 要求停发）。
+// 【毕业考试（18）· 手动处理提醒去重】（用户 2026-12-23）：同一条提醒只给说书人一次；
+//   索引 = 座位 * 14 + 类别，见各 BOTC_BoardManualNotice() 调用点。现只剩 12 = 说书人座位；
+//   死亡触发那批 1..8 / 13 按用户 2026-12-25 要求停发，声称 9 / 10 随入口放开改发公开声明，
+//   胜负 11 改为入夜一次性提醒（BOTC_ManualWinHintOnce）。
 bool[196]   g_manualHint;
 int[15]     g_boardVote;
 timer       g_tBoard;
@@ -93704,7 +93705,6 @@ bool BOTC_ToolPanelBlocked (int p, int c) {
     if (c == g_specLegacyBtn) { hit = true; }     // 添加传奇 / 奇遇（可中途添加）
     if (c == g_scholarBtn) { hit = true; }        // 博学小助手
     if (c == g_pointBtn) { hit = true; }          // 全体指认
-    if (c == g_fidBtn) { hit = true; }            // 小提琴手
     if (c == g_specInfoClear) { hit = true; }     // 发送特定信息 · 清空全部
     if (c == g_specInfoOk) { hit = true; }        // 发送特定信息 · 发送给他
     for (q = 0; q < 6; q += 1) {

@@ -237,13 +237,13 @@
 - 拦截点只有一处：`BOTC_ClickDo()` 顶部（校验玩家号之后、`BOTC_BrewerAskClick()` /
   `BOTC_ClickPanelShared()` / 提名阶段与自由 / 夜晚两段分发之前）调用
   `BOTC_ToolPanelBlocked(p, c)`，返回真即 `return true`，所以提名阶段与自由 / 夜晚
-  两条分支不必各写一份，也不会漏掉 `BOTC_ClickPanelShared()` 里的【代理座位】。
+  两条分支不必各写一份，`BOTC_ClickPanelShared()` 里的工具派生入口也一并拦到。
 - 被拦下的控件（只认说书人 `p == g_teller`）：面板入口【说书人工具】`g_specBtn`、
   【自定义文本】`g_specBtn1`、【玩家号 + 身份】`g_specBtn2`、【发送互认】`g_specRecogBtn`、
   【快捷发送互认】`g_specQuickBtn`、【赋予能力】`g_specGrantBtn`、【伪造魔典】`g_fakeOpenBtn`、
   【锁定胜负】`g_winAdminLockBtn`、【添加传奇/奇遇角色（可中途添加）】`g_specLegacyBtn`、
-  【博学小助手】`g_scholarBtn`、【代理座位】`g_specProxyBtn`、【全体指认】`g_pointBtn`、
-  【小提琴手】`g_fidBtn`，以及【发送特定信息】子模式的 `g_specInfoClear` / `g_specInfoOk` /
+  【博学小助手】`g_scholarBtn`、【全体指认】`g_pointBtn`，以及【发送特定信息】子模式的
+  `g_specInfoClear` / `g_specInfoOk` /
   `g_specRoleBtn[0..5]`。**面板的【关闭】`g_specClose` 不在其中**：它只收面板，
   拦掉会让面板卡在桌上。
 - 不拦的东西（按「按钮实际作用」区分，均为赛前或非工具面板）：

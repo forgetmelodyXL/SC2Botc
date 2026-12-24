@@ -48,9 +48,7 @@ BLOCKED_BUTTONS = {
     "g_winAdminLockBtn": 1108,  # 锁定胜负
     "g_specLegacyBtn": 1109,  # 添加传奇 / 奇遇（可中途添加）
     "g_scholarBtn": 1110,     # 博学小助手
-    "g_specProxyBtn": 1111,   # 代理座位（测试类）
     "g_pointBtn": 1112,       # 全体指认
-    "g_fidBtn": 1113,         # 小提琴手
     "g_specInfoClear": 1114,  # 发送特定信息 · 清空全部
     "g_specInfoOk": 1115,     # 发送特定信息 · 发送给他
 }
@@ -256,7 +254,7 @@ class DispatchWiringTests(unittest.TestCase):
         self.gate = self.clickdo.index(marker)
 
     def test_gate_precedes_shared_panel_dispatch(self) -> None:
-        # 【代理座位】在 BOTC_ClickPanelShared 里分发，拦截必须更早。
+        # 定稿面板（伪造魔典 / 全体指认等）在 BOTC_ClickPanelShared 里分发，拦截必须更早。
         self.assertLess(self.gate, self.clickdo.index("BOTC_ClickPanelShared(p, c)"))
 
     def test_gate_precedes_phase_split(self) -> None:
@@ -265,7 +263,6 @@ class DispatchWiringTests(unittest.TestCase):
     def test_gate_precedes_every_tool_dispatch(self) -> None:
         markers = [
             "if (c == g_pointBtn) {",
-            "if (c == g_fidBtn) {",
             "BOTC_FakeClick(p, c)",
             "BOTC_WinAdminClick(p, c)",
             "if (c == g_specBtn) {",
@@ -288,7 +285,7 @@ class DispatchWiringTests(unittest.TestCase):
         """工具入口函数只允许从受拦截的点击分发里调用，避免另开入口绕过拦截。"""
         allowed = [
             function_span("BOTC_ClickDo"),
-            function_span("BOTC_ClickPanelShared"),   # 代理座位
+            function_span("BOTC_ClickPanelShared"),   # 定稿 / 指认等工具派生入口
             function_span("BOTC_FakeClick"),
             function_span("BOTC_WinAdminClick"),
             # 传奇面板的行开关：局内入口 g_specLegacyBtn 已被拦截，
@@ -307,7 +304,6 @@ class DispatchWiringTests(unittest.TestCase):
             "BOTC_PointStart",
             "BOTC_FiddlerStart",
             "BOTC_ScholarOpen",
-            "BOTC_TestProxyArm",
         ]
         for name in entries:
             def_start, def_end = function_span(name)

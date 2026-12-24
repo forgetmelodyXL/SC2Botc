@@ -201,11 +201,6 @@ class TestSeatNumberLabelTests(unittest.TestCase):
         self.assertIn("BOTC_SeatNum(seat)", body)
         self.assertNotIn('IntToString(seat)', body)
 
-    def test_proxy_button_uses_the_same_number(self) -> None:
-        render = executable_body("BOTC_TestSoloRender")
-        self.assertIn("BOTC_SeatNum(g_proxySeat)", render)
-        self.assertNotIn("IntToString(g_proxySeat)", render)
-
 
 class TestModeRecomputeTests(unittest.TestCase):
     """重算时机：开局 / tick / 重开一局都在人数变化后重判一次。"""
