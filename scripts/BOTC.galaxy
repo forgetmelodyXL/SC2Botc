@@ -17209,7 +17209,11 @@ void BOTC_MezeResolve (int seat, int sayer) {
         return;
     }
     if (!BOTC_AbilityWorks(seat, 85)) {
-        BOTC_PmStore(g_teller, "【灵言师】" + BOTC_NameStr(sayer) + " 已说出关键词，但灵言师当前不生效，本次不转阵营。");
+        // 【提示标记 · 失去能力】放置条件：「即使灵言师此时失去能力，只要满足他的能力本身的
+        //   触发条件，就需要放置。」（用户 2026-12-24）能力已在上方消耗，这里补落 104。
+        g_tokOn[(((g_teller * 14) + seat) * 256) + 104] = true;
+        BOTC_PmStore(g_teller, "【灵言师】" + BOTC_NameStr(sayer) + " 已说出关键词，但灵言师当前不生效：本次不转阵营，能力已消耗。");
+        BOTC_GrimRender(g_teller);
         return;
     }
     if (BOTC_SeatAlign(sayer) != 0) {
@@ -17306,7 +17310,18 @@ bool BOTC_MezeNightStep (int best, int bestOrd) {
             continue;
         }
         if (!BOTC_AbilityWorks(q, 85)) {
-            BOTC_PmStore(g_teller, "【灵言师】" + BOTC_NameStr(sayer) + " 已说出关键词，但灵言师当前不生效，顺延到他清醒的夜晚再确认。");
+            // 【能力失效 = 当次即消耗】（用户 2026-12-24，角色页【规则细节】原文）：「如果一名玩家
+            //   即将在夜里转为邪恶时灵言师醉酒中毒了，那么那名玩家会仍然保持善良阵营不变——灵言师
+            //   会因此消耗他的能力的使用次数，并且无法在随后再让其他玩家转为邪恶阵营。」
+            //   【提示标记 · 失去能力】放置条件也写明「即使灵言师此时失去能力，只要满足他的能力
+            //   本身的触发条件，就需要放置」。所以这里不再顺延，直接消耗这一格的关键词并打 104。
+            g_mezeSay[q] = 0;
+            g_mezeDone[q] = true;
+            g_mezeUsed[q] = true;
+            g_mezeWord[q] = "";
+            g_tokOn[(((g_teller * 14) + q) * 256) + 104] = true;   // 失去能力（灵言师）
+            BOTC_PmStore(g_teller, "【灵言师】" + BOTC_NameStr(sayer) + " 已说出关键词，但灵言师当前不生效：他保持善良，灵言师的能力已消耗。");
+            BOTC_GrimRender(g_teller);
             continue;
         }
         BOTC_MezeAskOpen(q, sayer);
