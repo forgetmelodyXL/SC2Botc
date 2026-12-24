@@ -1628,6 +1628,7 @@ int         g_winAdminClose;  // 关闭胜负面板
 bool        g_winPanelOn;     // 胜负面板是否展开
 bool        g_winLocked;      // 锁定后所有胜利出口都不生效
 bool        g_manualWin;      // 说书人手动胜利：跳过自动改写，按所选阵营结算
+bool        g_manualWinHinted; // 【毕业考试（18）】「胜负必须手动宣布」的入夜提醒已经发过（整局一次）
 int         g_dclaimBtn;      // 魔典上的【死后声称】按钮（跟【声称】**同一个位置**；死了才出现，用户 2026-09-20）
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 bool[14]    g_declarePick;    // 正在点头像选声称目标
@@ -5076,6 +5077,7 @@ string BOTC_BoardPic (int b);
 bool   BOTC_BoardManualWakeOnly ();
 bool   BOTC_BoardManualOnly ();
 void   BOTC_BoardManualNotice (int seat, int kind, string what);
+void   BOTC_ManualWinHintOnce ();
 string BOTC_BoardLightName ();
 void   BOTC_BuildBoard ();
 void   BOTC_PmVisRender ();
@@ -24022,14 +24024,20 @@ void BOTC_GameStartGo () {
     // 【诺-达鲺（70）/ 店小二（115）】（用户 2026-11-09）：配板期间不再提前打标记，
     //   游戏正式开始、进入首夜时立刻结算；放在 g_started / g_isNight 置位之前，
     //   避免开局已成型的效果被当成「游戏中途新产生」去触发悟道者 / 和尚。
-    BOTC_NoDashiiSync();
-    BOTC_DxeSetup(0, 0);
+    //   【毕业考试（18）· 不自动分配 token】（用户 2026-12-25）：本板这两处的「中毒 80 / 熟客 135 /
+    //   醉酒 136」自动标记整段跳过（不执行、不播报），改由说书人手动放；其它剧本照旧。
+    if (!BOTC_BoardManualOnly()) {
+        BOTC_NoDashiiSync();
+        BOTC_DxeSetup(0, 0);
+    }
     // 【正式开始前再对齐一次座位表】（用户 2026-11-21）：g_seatOn 是开局标记 / 死亡结算 / 能力判定的
     //   共同口径；只调 BuildSeatList 不刷新它。这里整圈重排一次，保证有人中途退出 / 洗座之后
     //   首夜标记落在真正的在座玩家身上。
     BOTC_GrimRelayout();
     // 【正式开局 · 首夜标记】（用户 2026-11-09）：占卜师 / 半兽人 / 解谜大师 / 水手 / 弄臣 /
     //   茶艺师 / 酒保 / 暴风捕手 全部改到这一刻结算；配板 / 随机发牌 / 确认发放不再提前打标记。
+    //   【毕业考试（18）· 不自动分配 token】（用户 2026-12-25）：本板跳过整段自动标记（闸门在函数内），
+    //   这些 token 改由说书人手动放，也不播报。
     BOTC_OpeningMarkSync();
     // 【测试模式 · 人数不足 6 人】（用户 2026-11-18）：说书人 + 5 名真玩家才算正常局；
     //   进图时不足 6 人的对局标记为测试模式：公聊提示，且不记场次统计与说书人评分。
@@ -24050,11 +24058,16 @@ void BOTC_GameStartGo () {
         BOTC_PubAnnounceWrap("【测试模式】", "本局人数不足 6 人（说书人 + 5 名玩家），不记录场次统计、积分与说书人评分。");
     }
     g_isNight = true;
+    // 【毕业考试（18）· 胜负必须手动宣布 · 整局一次】（用户 2026-12-25）：正式开局这一刻
+    //   （10 秒倒计时走完 → 进入第 1 夜）给说书人一条提醒；不放在每夜入夜里，整局只发一次，
+    //   重开一局由 BOTC_ResetGameVars() 把 g_manualWinHinted 清回假。其它剧本直接返回。
+    BOTC_ManualWinHintOnce();
     // 【天使 · 萌新提醒】仅开局前已添加天使时，在进入首夜时私聊说书人。
     if (first) {
         BOTC_AngelNewbieInfo();
         // 【首夜不在场身份 · 说书人提醒】（用户 2026-12-11）：正式进入第 1 夜时，
         //   按本局在场的恶魔 / 疯子 / 告密者汇总一条私聊提醒，告知需要给哪些玩家发不在场身份。
+        //   【毕业考试（18）· 不发这条提醒】（用户 2026-12-25）：只停提醒，弹窗与发送流程不变。
         BOTC_BluffFirstNightReminder();
     }
     // 【戏子（改）（169）】（用户 2026-11-28）：正式开始直接进第 1 夜（不经过 BOTC_NightGo），
@@ -24207,6 +24220,8 @@ void BOTC_ResetGameVars () {
     BOTC_DeathChoiceResetAll();    // 【呆瓜 / 月之子】换局不带走死亡选择倒计时 / 说书人代选状态
     g_statsDone = false;           // 新一局重新允许结算统计累计
     g_winDraw = false;             // 新一局取消平局封盘标记
+    // 【毕业考试（18）】「胜负必须手动宣布」的入夜提醒按局只发一次：换局 / 重新配板 / 取消正式开始都归零
+    g_manualWinHinted = false;
     g_testGame = false;            // 【测试模式】新一局按实际人数重新判定
     g_proxySeat = 0;               // 【测试模式】新一局不保留代理格
     g_proxyPick = false;
@@ -36216,6 +36231,7 @@ g_tcTab[6] = 3;   g_ocTab[6] = 1;   g_mcTab[6] = 1;
     for (i = 0; i < 196; i += 1) {
         g_manualHint[i] = false;
     }
+    g_manualWinHinted = false;         // 【毕业考试（18）】入夜那条「胜负手动宣布」提醒整局一次
     g_boardCount = BOTC_BoardMax();      // 编号上限：1..50 官方 / 51..100 半原创 DLC / 101..150 完全原创 DLC
     g_boardFade = 0;
     g_boardLastSec = -1;
@@ -46624,6 +46640,11 @@ void BOTC_ActorSync () {
     int q;
     int acSeat;
     bool acOn;
+    // 【毕业考试（18）· 不自动分配 token】（用户 2026-12-25）：本板不自动打「醉酒（戏子（改））」
+    //   217，改由说书人手动放；其它剧本照旧。
+    if (BOTC_BoardManualOnly()) {
+        return;
+    }
     acSeat = 0;
     for (q = 2; q <= 13; q += 1) {
         if (!g_seatOn[q] || BOTC_TargetLeft(q)) {
@@ -61748,9 +61769,15 @@ void BOTC_AlignTokenFirstNightNotice () {
 //         酒鬼 / 中毒占卜师的「假干扰项」、开局前阵营 token 的「阵营已改变」首夜提醒。
 //   不归入：小怪宝检测、私货商人 / 传奇播报、革命者登记等需要唤醒或公开的步骤。
 void BOTC_FirstNightMarkerSetup () {
-    BOTC_DamselPoisonSync();       // 只先结算落难少女相克中毒，不提前告诉爪牙
-    BOTC_HfSetupFirstNight();      // 【何方教众（板子 9）】：村夫醉酒 / 暴风捕手
-    BOTC_FtFakeSync();             // 占卜师开局就中毒 / 是酒鬼时，先把「假干扰项」打上
+    // 【毕业考试（18）· 不自动分配 token】（用户 2026-12-25）：本板首夜的被动标记
+    //   （落难少女相克中毒 7 / 村夫醉酒 126 / 暴风捕手免死 133 / 占卜师假干扰项 6）
+    //   全部交回说书人手动放，这里整段不执行、也不播报；其它剧本照旧。
+    //   「开局前阵营 token 已改变」那条提醒只是转述说书人自己打过的 token，保留。
+    if (!BOTC_BoardManualOnly()) {
+        BOTC_DamselPoisonSync();       // 只先结算落难少女相克中毒，不提前告诉爪牙
+        BOTC_HfSetupFirstNight();      // 【何方教众（板子 9）】：村夫醉酒 / 暴风捕手
+        BOTC_FtFakeSync();             // 占卜师开局就中毒 / 是酒鬼时，先把「假干扰项」打上
+    }
     BOTC_AlignTokenFirstNightNotice();   // 【开局前的善良 / 邪恶 token】真翻转了才私聊提醒一次
 }
 
@@ -91758,10 +91785,11 @@ void BOTC_ShowWin (int side, string why1, string why2) {
         return;
     }
     // 【毕业考试（18）· 胜负只由说书人宣布】（用户 2026-12-23）：本板锁定一切自动胜负结算，
-    //   系统算出的结果在这里拦下，只提醒说书人；说书人自己点【宣布胜负】时 g_manualWin 已置真，
-    //   走的是手动宣布那条路，不受这条影响。
+    //   系统算出的结果在这里拦下，必须由说书人在【宣布胜负】面板手动宣布；说书人自己点【宣布胜负】
+    //   时 g_manualWin 已置真，走的是手动宣布那条路，不受这条影响。
+    //   【不再逐次提醒】（用户 2026-12-25）：这里原来每判一次就留一条 kind 11 提醒，本板改为
+    //   正式开局进入第 1 夜时全局只提醒一次（BOTC_ManualWinHintOnce），这里只静默拦截。
     if (BOTC_BoardManualOnly() && !g_manualWin) {
-        BOTC_BoardManualNotice(1, 11, "系统判出了胜负结果，但本剧本要你手动宣布");
         return;
     }
     // 【双方同时达成胜利条件 → 优先善良胜】（用户 2026-10-10）：全图胜负只有这一个出口，所以规则挂在这里 ——
@@ -93255,6 +93283,20 @@ void BOTC_BoardManualNotice (int seat, int kind, string what) {
     BOTC_PmStore(g_teller, "【毕业考试】" + what + "：本剧本不自动处理，请你自己在私聊 / 公聊里手动结算。");
 }
 
+// 【毕业考试（18）· 胜负手动宣布 · 整局一次】（用户 2026-12-25）：本板不自动结算胜负，
+//   BOTC_ShowWin 的自动结果会被静默拦下，所以在正式开局（10 秒倒计时走完 → 进入第 1 夜）
+//   这一次性告诉说书人「本局胜负必须由你手动宣布」。整局只发一次；重开一局由
+//   BOTC_ResetGameVars()（换局 / 重新配板 / 取消正式开始）与 BOTC_GrimInitData() 清零。
+void BOTC_ManualWinHintOnce () {
+    if (!BOTC_BoardManualOnly()) {
+        return;
+    }
+    if (g_manualWinHinted) {
+        return;
+    }
+    g_manualWinHinted = true;
+    BOTC_PmStore(g_teller, "【毕业考试】本局胜负必须由你手动宣布：系统不会自动结算，请在【宣布胜负】面板自己宣布结果（本提醒整局只发一次）。");
+}
 
 // 【智能说书支持的板子】（用户 2026-09-20）：黯月初升（2）那些角色的自动判定还没做完，
 //   智能说书跑这张板子会发错身份 / 中途卡住 ---- 先只让智能说书用暗流涌动（1）。
@@ -119752,6 +119794,13 @@ void BOTC_OpeningMarkSync () {
     int k;
     int n;
     int pick;
+    // 【毕业考试（18）· 不自动分配 token】（用户 2026-12-25）：本板开局 / 首夜的全部被动标记
+    //   （占卜师干扰项 6 / 半兽人失足 127 / 解谜大师醉酒 129 / 水手·痢蛭·茶艺师·弄臣·酒保·
+    //    暴风捕手·涡流·隐士等常驻标记）改由说书人手动放，这里整段不执行、也不播报；
+    //   其它剧本照旧。说书人在配板阶段手动放好的 token 也不会被这里的清空循环顺手抹掉。
+    if (BOTC_BoardManualOnly()) {
+        return;
+    }
     // 占卜师（5）：干扰项
     for (i = 2; i <= 13; i += 1) {
         g_tokOn[(((g_teller * 14) + i) * 256) + 6] = false;
@@ -123732,6 +123781,11 @@ void BOTC_BluffFirstNightReminder () {
     bool hasInformant;
     bool any;
     string line;
+    // 【毕业考试（18）· 不发这条提醒】（用户 2026-12-25）：本板只取消「首夜不在场身份」这条
+    //   私聊提醒；弹窗（BOTC_BuildBluffAsk）与【发送】的实际发放流程完全不变，说书人照旧手动发。
+    if (BOTC_BoardManualOnly()) {
+        return;
+    }
     dm = BOTC_EvilSeatAt(1);
     lu = BOTC_RealLunaticSeat();
     hasInformant = BOTC_BluffMinBtnOn();

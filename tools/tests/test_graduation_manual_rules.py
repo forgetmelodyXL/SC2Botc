@@ -418,6 +418,8 @@ class WinLockTests(unittest.TestCase):
         }
 
     def test_auto_result_blocked_on_board_18(self) -> None:
+        # 【2026-12-25】本板的 kind 11 逐次提醒已删除：自动结果仍然静默拦下、不封盘，也不再播任何提示；
+        #   「胜负必须手动宣布」改由正式入夜时 BOTC_ManualWinHintOnce() 整局只提醒一次。
         hints: list = []
         funcs = {
             "BOTC_BoardManualOnly": lambda: True,
@@ -425,8 +427,8 @@ class WinLockTests(unittest.TestCase):
             "BOTC_WinFinalize": lambda side, a, b: self.fail("板 18 不该自动封盘"),
         }
         run_body("BOTC_ShowWin", self.show_win_scope(False), funcs, ["side", "why1", "why2"], [0, "善良胜", ""])
-        self.assertEqual(len(hints), 1, hints)
-        self.assertIn("手动宣布", hints[0][2])
+        self.assertEqual(hints, [], "板 18 不再逐次播 kind 11 提醒")
+        self.assertNotIn("BOTC_BoardManualNotice(1, 11", body("BOTC_ShowWin"))
 
     def test_manual_declaration_not_blocked(self) -> None:
         text = body("BOTC_ShowWin")

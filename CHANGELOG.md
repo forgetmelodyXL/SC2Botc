@@ -2,6 +2,14 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-25
+
+### 行为变更
+- 【毕业考试（18）· 胜负提醒改为入夜一次】`BOTC_ShowWin()` 里「系统判出胜负但要求手动宣布」的 kind 11 提醒删除：自动算出的胜负仍然静默拦下、不封盘，但不再每判一次就往说书人私聊刷一条。改为正式开局、10 秒倒计时走完进入第 1 夜的那一刻，由新增 `BOTC_ManualWinHintOnce()` 私聊说书人一次「本局胜负必须由你手动宣布」，整局只发一次（`g_manualWinHinted`）；不挂在每夜入夜的 `BOTC_NightGo()` 上，换局 / 重新配板 / 取消正式开始由 `BOTC_ResetGameVars()` 清零。其它剧本的胜负结算与提醒不变。
+- 【毕业考试（18）· 不再自动分配 token】开局 / 首夜自动打 token 的来源在本板全部不执行、也不播报，全部改由说书人手动放：`BOTC_OpeningMarkSync()`（占卜师干扰项 6 / 半兽人失足 127 / 解谜大师醉酒 129 / 水手·痢蛭·茶艺师·弄臣·酒保·暴风捕手·涡流·隐士等常驻标记）、`BOTC_FirstNightMarkerSetup()` 的三段被动标记（落难少女相克中毒 7 / 村夫醉酒 126 / 暴风捕手免死 133 / 占卜师假干扰项 6）、开局那一刻的 `BOTC_NoDashiiSync()`（中毒 80）/ `BOTC_DxeSetup()`（熟客 135 / 醉酒 136）与 `BOTC_ActorSync()`（醉酒 217）。「开局前阵营 token 已改变」提醒只是转述说书人自己打过的 token，保留；其它剧本照旧。
+- 【毕业考试（18）· 不再发「首夜不在场身份」提醒】`BOTC_BluffFirstNightReminder()` 在本板直接返回，不再发那条「本局需要发放的不在场身份：…」汇总；弹窗 `BOTC_BuildBluffAsk()` 与【发送】的实际发放流程一行未改，仍然照旧发放。
+- 新增 `tools/tests/test_graduation_quiet_board.py`（14 条：kind 11 不再播、入夜提醒整局一次且重开重置、板 18 不自动打 token 且零播报、非 18 照旧、首夜不在场身份提醒只在板 18 停发而发放逻辑未关闭），并同步 `docs/agents/graduation-exam-board-plan.md`、`docs/agents/regression.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+
 ## 2026-12-24
 
 ### 新功能

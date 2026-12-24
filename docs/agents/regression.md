@@ -94,7 +94,7 @@
 - 召唤师与麻脸巫婆同夜各自造出新恶魔时合并成一次判定、一轮面板：`g_hagJudgeNight` 记当前夜次，`BOTC_HagPhase1Open()` 开口即记账，同一夜再有人造恶魔只记私聊、不重复弹窗；跨夜由 `BOTC_NightSkillReset()` 清零。
 - 首夜「不在场身份」面板：场上只有召唤师、没有恶魔时，原【发送给所有恶魔】改发召唤师（`BOTC_BluffSummonerMode()` / `BOTC_BluffSendToDemons()`），按钮与目标弹窗文案由 `BOTC_BluffSendBtnText()` 按实际接收对象拼接（召唤师 / 恶魔 / 爪牙 / 疯子逐项列出）；无召唤师或场上已有恶魔时保持原行为，3 个身份的校验与回执不变。
 - 召唤师把已死亡玩家变成僵怖时，保留公开的假死外观，但 `g_zombFake` 必须为真、内部按存活处理，清除旧死亡 token / 日期 / 待公布状态，并且首次假死已经消耗；不得因为暂时没有“存活恶魔”而立即判善良胜。
-- 召唤失败即判善良胜（2026-12-24 定稿）：第三夜中毒 / 醉酒、或被圣洁之魂挡下而没能创造恶魔时，`BOTC_SummonerFail()` 先清掉待召唤状态，再经 `BOTC_ShowWin()` 判善良胜并播报「召唤师没能创造出恶魔」；召唤师在成功创造恶魔前死亡 / 离场时，`BOTC_SummonerWaiting()` 不再阻止「场上没有恶魔」判定，由 `BOTC_CheckWin()` 用召唤师口径播报，不得再落到「处决了所有恶魔」的文案。毕业考试（18）仍只提醒说书人手动宣布。
+- 召唤失败即判善良胜（2026-12-24 定稿）：第三夜中毒 / 醉酒、或被圣洁之魂挡下而没能创造恶魔时，`BOTC_SummonerFail()` 先清掉待召唤状态，再经 `BOTC_ShowWin()` 判善良胜并播报「召唤师没能创造出恶魔」；召唤师在成功创造恶魔前死亡 / 离场时，`BOTC_SummonerWaiting()` 不再阻止「场上没有恶魔」判定，由 `BOTC_CheckWin()` 用召唤师口径播报，不得再落到「处决了所有恶魔」的文案。毕业考试（18）仍只由说书人手动宣布（`BOTC_ShowWin()` 静默拦下，入夜时 `BOTC_ManualWinHintOnce()` 整局提醒一次）。
 - 反方向同理：麻脸巫婆（`BOTC_HagApplyReal` → `BOTC_SetSeatRole`）、理发师或说书人把假死中的僵怖换成另一种恶魔时，必须保留 `g_zombFake` 与 token 58（只清已真死座位的 `g_zombUsed`）：新恶魔照常被 `BOTC_CanWakeAt` 唤醒、击杀与使用能力，`BOTC_SeatRegDead` 仍按已死登记；只有真正再死一次（`BOTC_MarkDeadPlainCore` / `BOTC_MarkDeathRowTokCore` 落账前）才撤掉假死并计入 `BOTC_SettledDead`。
 
 ### 熊孩子
@@ -237,7 +237,9 @@
 - 本板【唤醒下一个】与【手动唤醒】都只提示并拒绝：两条系统提醒都让说书人改用【发起私聊】选人；`BOTC_WakeManualAt()` / `BOTC_WakeApply()` 在本板不写 `g_awake` / `g_wokeTonight`、不开面板、不发信息、不建私聊；换到其他板或新开一局后唤醒恢复。
 - 本板所有死亡触发能力的自动化都关掉：月之子 / 呆瓜死亡选择、心上人、理发师、帽匠、贤者、农夫、报丧女妖、瘟疫医生、罂粟种植者只给说书人一条私聊提醒（同一座位同一类别只提醒一次），不得弹面板、不得自动结算。其他板子必须仍走原分支（如 `BOTC_DeathChoiceStart()` 照常弹面板）。
 - 本板白天【声称 / 猜测】与【死后声称】按钮不弹面板，只提示玩家在公聊里声明、并提醒说书人手动处理；其他板子照常打开声称面板。
-- 本板锁定自动胜负：`BOTC_ShowWin()` 在 `g_manualWin` 为假时只提醒说书人（`g_winLocked` 不参与，避免连说书人自己的【宣布胜负】一起挡掉）；说书人手动宣布善良胜 / 邪恶胜 / 平局照常封盘。
+- 本板锁定自动胜负：`BOTC_ShowWin()` 在 `g_manualWin` 为假时**静默拦下**（2026-12-25 起不再播 kind 11 逐次提醒，`g_winLocked` 不参与，避免连说书人自己的【宣布胜负】一起挡掉）；「本局胜负必须由说书人手动宣布」改由正式开局（10 秒倒计时走完 → 进入第 1 夜）的 `BOTC_ManualWinHintOnce()` 私聊提醒，整局只发一次，换局 / 重新配板 / 取消正式开始由 `BOTC_ResetGameVars()` 清零 `g_manualWinHinted`。说书人手动宣布善良胜 / 邪恶胜 / 平局照常封盘。
+- 本板不自动分配 token（2026-12-25）：`BOTC_OpeningMarkSync()`（占卜师干扰项 6 / 半兽人失足 127 / 解谜大师醉酒 129 / 水手·痢蛭·茶艺师·弄臣·酒保·暴风捕手·涡流·隐士常驻标记）、`BOTC_FirstNightMarkerSetup()` 的三段被动标记（落难少女中毒 7 / 村夫醉酒 126 / 暴风捕手免死 133 / 占卜师假干扰项 6）、开局那一刻的 `BOTC_NoDashiiSync()`（中毒 80）/ `BOTC_DxeSetup()`（熟客 135 / 醉酒 136）和 `BOTC_ActorSync()`（醉酒 217）在本板都不执行、不播报，全部改由说书人手动放；其它剧本照旧。「开局前阵营 token 已改变」提醒只是转述说书人自己打过的 token，保留。
+- 本板不发「首夜不在场身份」汇总提醒（`BOTC_BluffFirstNightReminder()` 直接返回）；弹窗 `BOTC_BuildBluffAsk()` 与【发送】（`BOTC_BluffSendStart()` / `BOTC_BluffSendToDemons()` / `BOTC_BluffAskSend()`）的实际发放流程一行未改，仍然照旧发放。
 - 本板夜间夜序提醒（`BOTC_WakeListHint()` 与非唤醒节点 `BOTC_WakeHintNonWakeNodes()`）整段不发说书人私聊；其他剧本照常逐条发。
 - 本板点说书人自己的座位只提示「无法使用技能」，不打开使用技能面板、不给座位 1 赋临时角色（`BOTC_TellerCastOpen()` / `BOTC_TellerCastRole()`）。
 - 本板不提供随机配板：魔典【随机配板】（`BOTC_Deal()`）与手动配板面板的【随机选择】（`BOTC_RsRandom()`）只给提示「不提供随机配板，请逐个角色打勾后【发给座位】」；手动打勾 `BOTC_RsToggle()`、`BOTC_RsApply()`、【确认发放】`BOTC_ConfirmDeal()` 必须照常可用。

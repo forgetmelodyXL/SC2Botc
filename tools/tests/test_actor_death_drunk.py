@@ -131,6 +131,9 @@ class ActorHarness:
         }
         self.scope["g_deadShown"].set(ACTOR, dead)
         self.funcs = {
+            # 【毕业考试（18）· 不自动分配 token】BOTC_ActorSync 现在先问板号（板 18 直接返回），
+            #   这里按「其它剧本」跑，保持原有醉酒 token 口径。
+            "BOTC_BoardManualOnly": lambda: False,
             "BOTC_HasAbility": lambda q, r: q == ACTOR and r == 169,
             "BOTC_TargetLeft": lambda q: left and q == ACTOR,
             "BOTC_SeatDead": lambda q: dead and q == ACTOR,
