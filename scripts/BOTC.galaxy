@@ -79629,6 +79629,11 @@ void BOTC_SkillOpen (int p) {
     blocked = false;
     if (p >= 2 && p <= 13) {
         blocked = BOTC_SeatAbilityLost(p);
+        // 【小提琴手（183）】（用户 2026-12-24）：比赛流程激活期间统一禁用其他角色的能力面板，
+        //   与 BOTC_PointStart 的提名 / 全体指认拦截保持一致。
+        if (!blocked && g_fidStage != 0) {
+            blocked = true;
+        }
         if (!blocked && BOTC_ExoBlockedNow(p) && !g_grantActing[p] && !g_boffinActing[p] && !g_bnestActing[p] && p != g_barberFrom) {
             blocked = true;
         }
@@ -79642,7 +79647,10 @@ void BOTC_SkillOpen (int p) {
         g_skillT3[p] = 0;
         DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), false);
         BOTC_SkillBtnRender();
-        if (BOTC_ExoBlockedNow(p)) {
+        if (g_fidStage != 0) {
+            BOTC_PmStore(g_teller, "【小提琴手】比赛流程进行中：所有角色的能力面板统一收起，这次不打开 " + BOTC_NameStr(p) + " 的技能面板。");
+        }
+        else if (BOTC_ExoBlockedNow(p)) {
             BOTC_PmStore(g_teller, "【驱魔人】" + BOTC_NameStr(p) + " 今晚被点名：不能因自身能力行动，这次不打开技能面板（只当夜有效，天亮恢复）。");
         }
         else {
