@@ -1577,6 +1577,11 @@ int         g_vizierSeat;        // 当前这次提名的被提名者
 int         g_vizierGood;        // 这次投票中有多少善良玩家投票
 bool[14]    g_vizierClaimed;     // 本轮可声称维齐尔时，各玩家是否已经点过声称入口
 bool[14]    g_vizierAnnounced;   // 维齐尔身份是否已向全场公开
+int         g_vizierAskDlg;      // 【维齐尔 · 立即处决二次确认】弹窗本体
+int         g_vizierAskTitle;
+int         g_vizierAskYes;
+int         g_vizierAskNo;
+int         g_vizierAskSeat;     // 正在等说书人确认立即处决的座位（0 = 没有）
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_deadKind;
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
@@ -4255,6 +4260,11 @@ void   BOTC_VizierClaim (int p);
 void   BOTC_VizierAnnounce ();
 bool   BOTC_VizierDayImmune (int q);
 void   BOTC_VizierSync ();
+void   BOTC_BuildVizierAsk ();
+bool   BOTC_VizierCanExecNow ();
+void   BOTC_VizierAskOpen (int nominee);
+void   BOTC_VizierAskAnswer (int ans);
+void   BOTC_VizierAskClear ();
 bool   BOTC_XaanCanAct (int q);
 int    BOTC_XaanAutoSeat ();
 void   BOTC_XaanApply (int q);
@@ -13075,6 +13085,19 @@ bool BOTC_ClickPanelShared (int p, int c) {
     if (c == g_slayNo || c == g_slayNo2 || c == g_slayX) {
         if (p == g_teller) {
             BOTC_SlayAnswer(0);
+        }
+        return true;
+    }
+    // 【维齐尔 · 立即处决二次确认】（用户 2026-12-24 定稿）：是 = 走常规处决 / 否 = 不处决。
+    if (c == g_vizierAskYes) {
+        if (p == g_teller) {
+            BOTC_VizierAskAnswer(1);
+        }
+        return true;
+    }
+    if (c == g_vizierAskNo) {
+        if (p == g_teller) {
+            BOTC_VizierAskAnswer(0);
         }
         return true;
     }
@@ -24647,6 +24670,7 @@ void BOTC_ResetGameVars () {
     }
     g_vizierSeat = 0;
     g_vizierGood = 0;
+    BOTC_VizierAskClear();
     for (i = 0; i <= 13; i += 1) {
         g_harpyFirstBy[i] = 0;
         g_harpySecondBy[i] = 0;
@@ -48686,6 +48710,7 @@ void BOTC_SourceGoneCleanup (int q, bool dying) {
         g_vizierSeat = 0;
         g_vizierGood = 0;
         g_vizierAnnounced[q] = false;
+        BOTC_VizierAskClear();
         for (q = 1; q <= 13; q += 1) {
             g_vizierClaimed[q] = false;
             g_tokOn[(((g_teller * 14) + q) * 256) + 166] = false;
@@ -54080,6 +54105,104 @@ void BOTC_VizierAfterVote (int nominee, int goodVotes) {
             BOTC_PmStore(g_teller, "【维齐尔×政客】" + BOTC_NameStr(i) + " 是政客，其票可能被维齐尔当作邪恶阵营；请裁定是否计入善良票。");
         }
     }
+    // 【立即处决 · 二次确认】（用户 2026-12-24 定稿）：有善良票且场上存在生效的维齐尔能力时，
+    //   弹给说书人确认；确认后走常规处决路径并占用今天的处决次数。
+    if (goodVotes > 0) {
+        BOTC_VizierAskOpen(nominee);
+    }
+}
+
+// 【维齐尔 · 现在能不能立即处决】条件与常规处决一致：白天、没封盘、今天还没处决过、
+//   场上至少有一份生效的维齐尔能力（中毒 / 醉酒 / 传教士压制时 AbilityWorks 为假）。
+bool BOTC_VizierCanExecNow () {
+    int q;
+    if (!g_started || g_gameOver || g_isNight) {
+        return false;
+    }
+    if (g_execUsedToday) {
+        return false;
+    }
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q] || BOTC_SeatDead(q)) {
+            continue;
+        }
+        if (BOTC_AbilityWorks(q, 141)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void BOTC_BuildVizierAsk () {
+    DialogCreate(684, 153, c_anchorRight, 185, -70, false);
+    g_vizierAskDlg = DialogLastCreated();
+    DialogSetVisible(g_vizierAskDlg, PlayerGroupAll(), false);
+    g_vizierAskTitle = BOTC_NewLabel(g_vizierAskDlg, 666, 44, 18, 13, StringToText("【维齐尔】是否立即处决被提名者？"));
+    libNtve_gf_SetDialogItemStyle(g_vizierAskTitle, g_nomBigStyle, PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_vizierAskTitle, false, PlayerGroupAll());
+    g_vizierAskYes = BOTC_NewButton(g_vizierAskDlg, 306, 50, 27, 81, "是：立即处决");
+    g_vizierAskNo = BOTC_NewButton(g_vizierAskDlg, 306, 50, 351, 81, "否：不处决");
+    DialogControlSetVisible(g_vizierAskYes, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_vizierAskNo, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_vizierAskYes, PlayerGroupSingle(g_teller), true);
+    DialogControlSetVisible(g_vizierAskNo, PlayerGroupSingle(g_teller), true);
+}
+
+void BOTC_VizierAskClear () {
+    g_vizierAskSeat = 0;
+    if (g_vizierAskDlg > 0) {
+        DialogSetVisible(g_vizierAskDlg, PlayerGroupAll(), false);
+    }
+}
+
+// 二次确认：只在有善良票、且有生效的维齐尔能力时弹；被提名者已经是尸体时不弹。
+void BOTC_VizierAskOpen (int nominee) {
+    if (nominee < 2 || nominee > 13) {
+        return;
+    }
+    if (!BOTC_VizierCanExecNow()) {
+        return;
+    }
+    if (BOTC_SeatDead(nominee)) {
+        return;
+    }
+    g_vizierAskSeat = nominee;
+    libNtve_gf_SetDialogItemText(g_vizierAskTitle, StringToText("【维齐尔】这次提名有善良玩家投票：是否让 " + BOTC_NameStr(nominee) + " 立即被处决？（会占用今天的处决次数）"), PlayerGroupSingle(g_teller));
+    DialogControlSetVisible(g_vizierAskYes, PlayerGroupSingle(g_teller), true);
+    DialogControlSetVisible(g_vizierAskNo, PlayerGroupSingle(g_teller), true);
+    DialogSetVisible(g_vizierAskDlg, PlayerGroupSingle(g_teller), true);
+    BOTC_PmStore(g_teller, "【维齐尔】有善良玩家投票 → 等你确认是否立即处决 " + BOTC_NameStr(nominee) + "（确认 = 走常规处决并占用今天的处决次数）。");
+}
+
+// 说书人的二次确认：1 = 确认立即处决 / 0 = 不处决。不写角色独特播报，按普通处决显示。
+void BOTC_VizierAskAnswer (int ans) {
+    int q;
+    q = g_vizierAskSeat;
+    g_vizierAskSeat = 0;
+    if (g_vizierAskDlg > 0) {
+        DialogSetVisible(g_vizierAskDlg, PlayerGroupAll(), false);
+    }
+    if (q < 2 || q > 13) {
+        return;
+    }
+    if (ans == 0) {
+        BOTC_PmStore(g_teller, "【维齐尔】已放弃这次立即处决，按普通提名流程继续。");
+        return;
+    }
+    if (!BOTC_VizierCanExecNow()) {
+        BOTC_PmStore(g_teller, "【维齐尔】现在已经不能立即处决（已入夜 / 今天已经处决过 / 没有生效的维齐尔能力）。");
+        return;
+    }
+    if (BOTC_SeatDead(q)) {
+        BOTC_PmStore(g_teller, "【维齐尔】" + BOTC_NameStr(q) + " 已经死亡，本次不处决。");
+        return;
+    }
+    // 占用今天的处决名额，并走常规处决结算（MarkDeath → 处决播报 → 胜负判定）。
+    g_execUsedToday = true;
+    g_execByCorpse = false;
+    g_exec[q] = true;
+    BOTC_PmStore(g_teller, "【维齐尔】说书人确认立即处决 " + BOTC_NameStr(q) + "（占用今天的处决次数）。");
+    BOTC_ExecApplyKill(q);
 }
 
 void BOTC_VizierClaim (int p) {
@@ -124087,6 +124210,8 @@ void BOTC_NomOpen () {
     BOTC_RiotDayBegin();
     // 【进入提名前强制收尾】（用户 2026-11-08）：取消所有人还开着的弹窗和正在选座位的状态
     BOTC_PhaseUiForceClose(true);
+    // 【维齐尔 · 立即处决二次确认】上一轮没答完的确认框随新环节作废（用户 2026-12-24）
+    BOTC_VizierAskClear();
     // 【教派投票兜底】（用户 2026-11-08）：万一教派投票还挂着，先作废再开提名，
     //   避免 g_cultOn 残留把【进入提名环节】一直藏住。
     if (g_cultOn) {
@@ -127715,6 +127840,7 @@ void BOTC_Init () {
     BOTC_BuildMezeAsk();        // 【灵言师（85）】关键词是 / 否确认框（用户 2026-12-24）
     BOTC_BuildHagAsk();         // 【麻脸巫婆】跨阵营改造二次确认框（用户 2026-11-03）
     BOTC_BuildLleechSelfAsk();  // 【痢蛭】把自己选为宿主 → 说书人二次确认框（用户 2026-12-16）
+    BOTC_BuildVizierAsk();      // 【维齐尔】有善良票时是否立即处决 → 说书人二次确认框（用户 2026-12-24）
     BOTC_BuildPsyRps();         // 【精神病患者】处决猜拳：石头 / 剪刀 / 布（用户 2026-11-03）
     BOTC_BuildShugenja();       // 【修行者（114）】说书人两选一面板（用户 2026-10-16）
     BOTC_BuildGambleDecide();   // 【赌徒】说书人「死亡 / 存活」面板（用户 2026-11-01）

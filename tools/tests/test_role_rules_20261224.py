@@ -198,6 +198,63 @@ class SummonerFailTests(unittest.TestCase):
         self.assertIn('BOTC_ShowWin(0, "召唤师没能创造出恶魔，", "善良阵营获胜。")', self.raw)
 
 
+class VizierInstantExecTests(unittest.TestCase):
+    """4 维齐尔：二次确认后真处决，并占用当天处决次数。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.can = function_body("BOTC_VizierCanExecNow")
+        cls.answer = function_body("BOTC_VizierAskAnswer")
+        cls.after_vote = function_body("BOTC_VizierAfterVote")
+        cls.init = function_body("BOTC_Init")
+
+    def _run(self, *, started: bool = True, game_over: bool = False, night: bool = False,
+             used: bool = False, alive_vizier: bool = True) -> bool:
+        seat_on = Array(14, "g_seatOn")
+        seat_on.set(5, True)
+        scope = {
+            "g_started": started,
+            "g_gameOver": game_over,
+            "g_isNight": night,
+            "g_execUsedToday": used,
+            "g_seatOn": seat_on,
+            "alive": alive_vizier,
+        }
+        funcs = {
+            "BOTC_SeatDead": lambda q: not scope["alive"],
+            "BOTC_AbilityWorks": lambda q, role: role == 141 and scope["alive"],
+        }
+        return bool(run_function_body(self.can, scope, funcs))
+
+    def test_allows_when_day_and_not_used(self) -> None:
+        self.assertTrue(self._run())
+
+    def test_rejects_after_execution(self) -> None:
+        self.assertFalse(self._run(used=True))
+
+    def test_rejects_at_night(self) -> None:
+        self.assertFalse(self._run(night=True))
+
+    def test_rejects_without_working_vizier(self) -> None:
+        self.assertFalse(self._run(alive_vizier=False))
+
+    def test_confirm_spends_execution_before_kill(self) -> None:
+        # 结构断言：确认后先占当天处决次数，再走常规处决结算；不加角色独特公聊播报。
+        self.assertIn("g_execUsedToday = true;", self.answer)
+        self.assertLess(
+            self.answer.index("g_execUsedToday = true;"),
+            self.answer.index("BOTC_ExecApplyKill(q);"),
+        )
+        self.assertNotIn("BOTC_PubAnnounce", self.answer)
+
+    def test_after_vote_opens_confirmation(self) -> None:
+        # 结构断言：有善良票时弹说书人二次确认，而不是只写一句提示。
+        self.assertIn("BOTC_VizierAskOpen(nominee);", self.after_vote)
+
+    def test_dialog_is_built(self) -> None:
+        self.assertIn("BOTC_BuildVizierAsk();", self.init)
+
+
 class MayorRedirectRuleTests(unittest.TestCase):
     """1 镇长：替死目标必须今晚必死（既定规则，只补规格与文档，不改逻辑）。"""
 
