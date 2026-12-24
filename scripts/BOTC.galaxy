@@ -63879,14 +63879,13 @@ void BOTC_MiFnSend () {
     if (role == 26) {
         // 【小精灵】（用户 2026-11-10）：先点【选镇民】选一个在场且活着的镇民角色，
         //   确认后给该角色对应的玩家打「疯狂（小精灵）」token。
-        // 【能力失效】（用户 2026-11-12 统一口径）：中毒 / 酒鬼 / 提线木偶 → 不放置标记。
+        // 【能力失效仍照常打标记】（用户 2026-12-24，角色页【规则细节】原文）：
+        //   「如果小精灵在得知信息时，因为醉酒中毒等原因导致得知了错误信息时，仍然会正常将他的
+        //     「疯狂」标记放置在一名镇民玩家的角色标记旁。」
+        //   所以中毒 / 酒鬼 / 提线木偶时不再整段作废：信息可以为假，但 g_pixieRoleBy 与
+        //   「疯狂（小精灵）」token 照常记录，之后仍可按页面的「清醒健康 + 足够疯狂」获得能力。
         if (!BOTC_SkillWorks(seat)) {
-            BOTC_PmStore(g_teller, "【小精灵】" + BOTC_NameStr(seat) + " 中毒/酒鬼/提线木偶 → 这次能力失效，不放置「疯狂（小精灵）」标记。");
-            g_pixiePickRole = 0;
-            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
-            g_miSeat = 0;
-            g_miRole = -1;
-            return;
+            BOTC_PmStore(g_teller, "【小精灵】" + BOTC_NameStr(seat) + " 中毒/酒鬼/提线木偶：这次得知的角色可以为假，但仍照常放置「疯狂（小精灵）」标记。");
         }
         if (g_pixiePickRole <= 0) {
             BOTC_Notice(g_teller, "先点【选镇民】选一个在场且活着的镇民角色。");
