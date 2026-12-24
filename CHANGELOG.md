@@ -13,6 +13,7 @@
 
 ### 调整
 - 【传奇角色 · 中途加入白名单】「添加传奇角色（可中途添加）」不再写死「只有天使」：`BOTC_LegMidRole()` 白名单为 177 天使 + 183 小提琴手，列表按白名单显示，玩家侧传奇角色表扫描上限同步到 `0..183`；天使中途添加 / 移除行为不变，骗人精（182）仍拒绝中途加入。
+- 【自定义角色 · 传奇/奇遇图标白名单】自定义传奇 / 奇遇角色可用的图标基底改为白名单制：只有私货商人（130）与灯神（176），其余传奇 / 奇遇（88/89/113/173/175/177/178/182/183 及以后新增的）默认都不进图标候选。候选表 `BOTC_CIconCatalogBuild()` 不再扫描 0..178 后逐个排除，改由 `BOTC_CIconLegendSourceCount()` / `BOTC_CIconLegendSourceRole()` / `BOTC_CIconLegendSourceOk()` 提供；图标选择弹窗（`BOTC_CIconPickOpen()` / `BOTC_CIconPickRender()`）与配板「强制入场角色」（`BOTC_CForcePickRender()`）共用同一份候选表。`BOTC_CRoleIconMatchTeam()` 同步收紧，旧存档里的其它传奇 / 奇遇基底在读档 / 切阵营时回落到默认 130。新增 `tools/tests/test_custom_icon_whitelist.py`（8 条），同步 `test_legend_miracle_merge.py`、`test_fibbin_182.py` 与 `docs/agents/ui-and-sessions.md`、`regression.md`、`icon-usage-and-fallback.md`。本轮未 build、未实机。
 
 ### 内部
 - 角色容量扩容到 `184`：15 个 `g_tip*` / `g_tipAbility*`、`g_roleKey` 扩到 `184`（`0..183`），`g_roleAbilCat` 扩到 `5704`（`184 × 31`），`BOTC_AbilCatMark` 守卫放宽到 `183`，`BOTC_InitGloss()` 清零循环同步；`test_fibbin_182.py` 与 `test_hermit_completion.py` 的容量断言改为按最新脚本索引推导，`0..182` 行为不变。

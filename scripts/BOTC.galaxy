@@ -110177,19 +110177,49 @@ bool BOTC_CRoleIsLegendTeam (int team) {
     return team == 4 || team == 5;
 }
 
+// 【自定义传奇/奇遇图标白名单】（用户 2026-12-24）：自定义传奇 / 奇遇角色只允许用下面两张
+//   基底图标：私货商人（130）与灯神（176）。其它内置传奇/奇遇（含以后新增的）默认都不进候选，
+//   不靠扫描上限或逐个排除，新增角色不会自动漏进图标列表。
+//   说明：175 是「疯子助手」，素材复用私货商人 130（`BOTC_IconName` 映射到 130），不是独立图标。
+int BOTC_CIconLegendSourceCount () {
+    return 2;
+}
+
+int BOTC_CIconLegendSourceRole (int idx) {
+    if (idx == 0) {
+        return 130;
+    }
+    if (idx == 1) {
+        return 176;
+    }
+    return -1;
+}
+
+bool BOTC_CIconLegendSourceOk (int r) {
+    int i;
+    for (i = 0; i < BOTC_CIconLegendSourceCount(); i += 1) {
+        if (BOTC_CIconLegendSourceRole(i) == r) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // 【2026-12-11 用户新规则】：图标必须与角色类型同组——
 //   【传奇/奇遇合并】（用户 2026-12-20）：界面上 team 4 / team 5 合成「传奇/奇遇」一个入口，
 //     所以两类图标互相通用（传奇角色也能用私货商人 130，奇遇角色也能用灯神 176）；
 //     其余阵营仍然只能用 0..3 类图标，不能跨到传奇/奇遇。
+//   【白名单收紧】（用户 2026-12-24）：自定义传奇 / 奇遇角色只能用 130 / 176 两个基底，
+//     旧存档里其它传奇/奇遇基底会在读档 / 切阵营时回落到默认图标。
 bool BOTC_CRoleIconMatchTeam (int team, int icon) {
     int iconTeam;
     if (icon < 0 || icon > 178) {
         return false;
     }
-    iconTeam = BOTC_RoleTeam(icon);
     if (BOTC_CRoleIsLegendTeam(team)) {
-        return BOTC_CRoleIsLegendTeam(iconTeam);
+        return BOTC_CIconLegendSourceOk(icon);
     }
+    iconTeam = BOTC_RoleTeam(icon);
     return iconTeam >= 0 && iconTeam <= 3;
 }
 
@@ -112483,29 +112513,36 @@ void BOTC_CRolesLoadBank () {
 //   把图标候选按 镇民 / 外来者 / 爪牙 / 恶魔 四类分块列出，而不是 0..175 一锅乱排。
 //   排除失忆占位 143..147。
 //   【第 5 类「传奇/奇遇」】（用户 2026-12-07）：team=4/5 合并为第 5 个分类「传奇/奇遇」。
-//   现阶段仅开放私货商人（130）和灯神（176）作为自定义角色图标，其余传奇/奇遇图标全部隐藏。
+//   【白名单驱动】（用户 2026-12-24）：传奇/奇遇两类只从 BOTC_CIconLegendSourceRole 取，
+//     不再扫描 0..178 后逐个排除；88/89/113/173/175/177/178/182/183 及以后新增的
+//     传奇/奇遇角色默认都不进候选。
 //   复用 g_gridCatRole / g_gridCatN 这套目录（与失忆者首夜、失忆角色表同结构）。
 void BOTC_CIconCatalogBuild () {
     int r;
     int t;
+    int i;
     BOTC_GridCatalogClear();
+    // 传奇 / 奇遇：只放白名单里的基底图标，不扫描、不逐个排除。
+    for (i = 0; i < BOTC_CIconLegendSourceCount(); i += 1) {
+        r = BOTC_CIconLegendSourceRole(i);
+        t = BOTC_RoleTeam(r);
+        if (t < 4 || t > 5) {
+            continue;
+        }
+        if (g_gridCatN[t] >= 128) {
+            continue;
+        }
+        g_gridCatRole[(t * 128) + g_gridCatN[t]] = r;
+        g_gridCatN[t] = g_gridCatN[t] + 1;
+    }
+    // 镇民 / 外来者 / 爪牙 / 恶魔：仍按内置角色表 0..178 扫描；传奇/奇遇已在上面的白名单里放入。
     for (r = 0; r <= 178; r += 1) {
         if (r >= 143 && r <= 147) {
             continue;
         }
-        // 【骗人精（182）】只是传奇角色，不是自定义角色图标集成员（用户 2026-12-23）；
-        //   上面的循环上限虽已停在 178，这里仍显式锁死，防止以后放大扫描范围时误收。
-        if (r == 182) {
-            continue;
-        }
         t = BOTC_RoleTeam(r);
-        // 【只保留私货商人 130（奇遇）和灯神 176（传奇）进图标库】（用户 2026-12-11）：
-        //   其他内置传奇/奇遇（88/89/113/173/175/177/178 等）不进自定义角色图标库。
-        if ((t == 4 || t == 5) && r != 130 && r != 176) {
-            continue;
-        }
         // 【拆分传奇/奇遇为第 5/6 类】（用户 2026-12-11）：team=4 → 传奇索引 4，team=5 → 奇遇索引 5，不再合并。
-        if (t < 0 || t > 5) {
+        if (t < 0 || t > 3) {
             continue;
         }
         if (g_gridCatN[t] >= 128) {

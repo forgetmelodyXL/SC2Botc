@@ -183,7 +183,7 @@ token 面板的格子是 83×83，图片固定 43×43；`g_tokIcon[t] == ""` 时
 | 179 / 180 / 181 角色图与夜序图不在 main | `assets/game` 只有 `botc_role/night126、148..172、174、176..178`；用户说明 179..181 素材在未合并分支 `feat/role-icons-179-181`（`e579169`） | 魔典头像、身份卡、唤醒选择、详情页、角色表、配板网格、身份选择器全部空白；这三个角色在 `g_tipRoleAt`、选择器分类和角色表里已经可达 |
 | 隐士 token `botc_tk174.dds` 不在 main | `g_tokIcon[179] = "botc_tk174.dds"`（34290），仓库无此文件；用户说明素材在未合并分支 `fix/hermit-detail-and-residuals`（`6293290`） | “是隐士”token 只显示文字 |
 | 173 / 175 没有独立图标 | `BOTC_IconName` / `BOTC_NightIconName` 主动映射到 130 | 属设计选择，不应派生 `botc_role173/175` |
-| 179..181 不能作为自定义角色图标基底 | `BOTC_IconName` 与 `BOTC_NightIconName` 把自定义基底钳到 `0..178`；`BOTC_CRoleIconMatchTeam` 也是 `> 178` 直接拒绝 | 选择器能列出 179..181，但选中后 `g_cRoleIcon` 会被重置为默认；补图后仍需改这三处上限，否则图标仍不生效 |
+| 179..181 不能作为自定义角色图标基底 | `BOTC_IconName` 与 `BOTC_NightIconName` 把自定义基底钳到 `0..178`；`BOTC_CIconLegendSourceOk()` 白名单只放行 130 / 176，`BOTC_CRoleIconMatchTeam()` 对传奇 / 奇遇同样只认白名单 | 选择器只列 130 / 176，179..181 及其他传奇 / 奇遇图标不会出现；补图后若要开放，必须先改白名单与上述钳位 |
 | 魔典板子图 230×230 与 256 封面不一致 | 38650 创建 230×230，`BOTC_BoardPic` 源是 256×256 | 魔典内封面被裁边，属既有资源口径问题 |
 
 ### 5.2 需要 build / LFS 后才能确认

@@ -112,6 +112,9 @@ def bind_scripted(name: str, scope: dict, funcs: dict):
 
 
 SCRIPT_DEPENDENCIES = (
+    "BOTC_CIconLegendSourceCount",
+    "BOTC_CIconLegendSourceRole",
+    "BOTC_CIconLegendSourceOk",
     "BOTC_CUIRoleCatHas",
     "BOTC_CRoleIsLegendTeam",
     "BOTC_CatCap",
@@ -305,6 +308,10 @@ class IconRuleTest(unittest.TestCase):
         self.assertFalse(match(5, 21))
         self.assertFalse(match(0, 130))
         self.assertTrue(match(0, 73))
+        # 白名单之外的传奇 / 奇遇图标同样不能当自定义角色基底（2026-12-24）。
+        self.assertFalse(match(4, 88))
+        self.assertFalse(match(4, 177))
+        self.assertFalse(match(5, 175))
         # 179..181 仍不能当图标基底。
         self.assertFalse(match(4, 179))
 
@@ -377,9 +384,11 @@ class RoleEditorWiringTest(unittest.TestCase):
         self.assertIn("BOTC_CRoleEditCatName(i)", render)
         click = function_body("BOTC_CMgrClick")
         self.assertIn("BOTC_CRoleIsLegendTeam(g_roleTeam[g_cMgrSel])", click)
-        # 图标候选池仍按 team 4 / team 5 分两个分类（灯神 176 / 私货商人 130）。
+        # 图标候选池仍按 team 4 / team 5 分两个分类（灯神 176 / 私货商人 130），
+        # 但两类候选只来自白名单，不再靠扫描上限 / 逐个排除（2026-12-24）。
         catalog = function_body("BOTC_CIconCatalogBuild")
-        self.assertIn("(t == 4 || t == 5) && r != 130 && r != 176", catalog)
+        self.assertIn("BOTC_CIconLegendSourceRole(i)", catalog)
+        self.assertNotIn("r != 130 && r != 176", catalog)
 
 
 class UnderlyingLogicUntouchedTest(unittest.TestCase):

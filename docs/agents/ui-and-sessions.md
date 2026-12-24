@@ -93,6 +93,12 @@
   已有角色的灯神 176 / 私货商人 130 都保留（`BOTC_CRoleIconMatchTeam()` 允许两类图标互通）。
 - 图标选择页（`BOTC_CIconPickRender()`）仍按「传奇角色」「奇遇角色」两个分类展示候选，
   编辑传奇 / 奇遇角色时这两个按钮同时可见、可切换；选图标只改图标，不改角色的底层 team。
+- 【传奇/奇遇图标白名单】（2026-12-24）：两类候选只来自 `BOTC_CIconLegendSourceCount()` /
+  `BOTC_CIconLegendSourceRole()` / `BOTC_CIconLegendSourceOk()` 三个函数，固定为私货商人 130
+  与灯神 176；不再扫描 0..178 后逐个排除，新增传奇 / 奇遇角色（182、183 及以后）默认不进候选。
+  图标选择弹窗（`BOTC_CIconPickOpen()` / `BOTC_CIconPickRender()`）与配板「强制入场角色」
+  （`BOTC_CForcePickRender()`）共用同一份 `BOTC_CIconCatalogBuild()` 候选表，只改这一处即可；
+  `BOTC_CRoleIconMatchTeam()` 对传奇 / 奇遇也只认这两个基底，旧存档里的其它基底会回落到默认 130。
 
 ### 2.4 自定义剧本页 · 夜序预览二级面板（2026-12-20）
 
@@ -312,7 +318,7 @@
 | 失忆者首夜（mode 46） | `BOTC_GridBuildAmne()`（0..172 全角色） | 全角色（角色规则：任意不在场善良角色的能力） | 例外，保持 | 不动，见下 |
 | 说书人自己拿身份测试（`g_testSelfOn`） | 全角色 | 测试开关，非正式对局入口 | 例外，保持 | 不动 |
 | 伪造魔典（`g_tokFake`） | 全 token | 伪造视图，只给说书人看 | 例外，保持 | 不动 |
-| 配板 / 自定义角色池（`BOTC_RsLayout()`、`BOTC_CIconCatalogBuild()`） | 全角色 | 配板编辑器，不是对局内选角 | 例外，保持 | 不动 |
+| 配板 / 自定义角色池（`BOTC_RsLayout()`、`BOTC_CIconCatalogBuild()`） | 全角色（图标候选的传奇/奇遇仅白名单 130/176） | 配板编辑器，不是对局内选角 | 例外，保持 | 2026-12-24 图标候选改为白名单 |
 - 【玩家管理：禁言 / 屏蔽 / 踢出玩家】（用户 2026-12-21）：底部那排 `g_blockBtnPick` / `g_kickBtnPick`
   对说书人与普通玩家分工不同 —— 说书人那一份的【屏蔽】改叫【禁言】（`BOTC_MuteOpen()`：
   身份标记面板里有目标才弹 1 / 2 / 3 / 4 / 5 分钟的原生下拉（`c_triggerControlTypePulldown`），

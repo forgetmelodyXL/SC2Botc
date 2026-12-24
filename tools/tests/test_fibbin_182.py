@@ -241,8 +241,14 @@ class FibbinBoardCandidateTests(unittest.TestCase):
     def test_custom_role_icon_catalog_excludes_fibbin(self) -> None:
         start = self.script.index("void BOTC_CIconCatalogBuild () {")
         catalog = self.script[start : self.script.index("\n}", start)]
-        self.assertIn("for (r = 0; r <= 178; r += 1) {", catalog)
-        self.assertIn("if (r == 182) {", catalog)
+        # 2026-12-24 起传奇/奇遇候选只来自白名单，182 不在白名单里，天然不会出现。
+        self.assertIn("BOTC_CIconLegendSourceRole(i)", catalog)
+        self.assertNotIn("r == 182", catalog)
+        start = self.script.index("int BOTC_CIconLegendSourceRole (int idx) {")
+        whitelist = self.script[start : self.script.index("\n}", start)]
+        self.assertIn("return 130;", whitelist)
+        self.assertIn("return 176;", whitelist)
+        self.assertNotIn("182", whitelist)
 
 
 class FibbinMidGameBlockTests(unittest.TestCase):
