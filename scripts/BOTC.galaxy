@@ -52014,8 +52014,8 @@ bool BOTC_SeatIsPoisonedOther (int q) {
         return false;
     }
     // 【僧侣保护】（用户 2026-11-18）：被保护的玩家当晚免疫恶魔能力造成的中毒 ----
-    //   普卡 63 / 诺-达鲺 80 / 亡骨魔 81 / 混沌 138 都是恶魔能力；
-    //   （痢蛭 120 在 BOTC_SeatIsPoisoned 里单独判。）
+    //   普卡 63 / 诺-达鲺 80 / 亡骨魔 81 都是恶魔能力；
+    //   （混沌 138 在 BOTC_SeatIsPoisoned 里按当前阵营单独判，痢蛭 120 也在那里判。）
     // 【借能力恶魔】（用户 2026-12-11）：投毒者 7 / 舞蛇人 85 / 寡妇 96 / 限 169 /
     //   食人族 178 / 蛊雕 198 本来不是恶魔能力 ---- 但如果当前场上有个恶魔座位
     //   （姑获鸟 168 / 科学怪人挂载等）正在使用这份能力打这枚 token，也算恶魔造成。
@@ -52023,7 +52023,7 @@ bool BOTC_SeatIsPoisonedOther (int q) {
         if (g_tokOn[(((g_teller * 14) + q) * 256) + 63] && BOTC_PukkaPoisonOn()) {
             return true;
         }
-        if (g_tokOn[(((g_teller * 14) + q) * 256) + 80] || g_tokOn[(((g_teller * 14) + q) * 256) + 81] || g_tokOn[(((g_teller * 14) + q) * 256) + 138]) {
+        if (g_tokOn[(((g_teller * 14) + q) * 256) + 80] || g_tokOn[(((g_teller * 14) + q) * 256) + 81]) {
             return true;
         }
     }
@@ -52074,6 +52074,7 @@ bool BOTC_LleechPoisonOnCore () {
 }
 
 bool BOTC_SeatIsPoisoned (int q) {
+    int i;
     if (q < 1 || q > 13) {
         return false;                     // 允许 1：说书人自己那一格
     }
@@ -52093,10 +52094,16 @@ bool BOTC_SeatIsPoisoned (int q) {
             return true;
         }
     }
-    // 【混沌（121）】（用户 2026-10-16）：他那一刀杀了邻近镇民 → 所有善良玩家中毒；
-    //   这枚 token 面板上就叫「中毒」---- 带着它就算中毒（用户 2026-10-16 简化，不再按阵营现算）
-    if (g_tokOn[(((g_teller * 14) + q) * 256) + 138]) {
-        return true;
+    // 【混沌（121）】（用户 2026-10-16；2026-12-24 按页面改为随阵营重算）：角色页【角色简介】
+    //   原文：「在效果期间，如果玩家转变为了善良阵营，就会立即中毒。如果玩家转变为了邪恶阵营，
+    //   就会立即解除中毒。」所以只在当前真身阵营为善良时算中毒，阵营变化由 BOTC_SeatAlign 实时重算；
+    //   效果是否还在，看场上是否还有任意座位带着 138（混沌离场 / 天亮清掉后自然失效）。
+    if (q >= 2 && q <= 13 && BOTC_SeatAlign(q) == 0) {
+        for (i = 2; i <= 13; i += 1) {
+            if (g_tokOn[(((g_teller * 14) + i) * 256) + 138]) {
+                return true;
+            }
+        }
     }
     return false;
 }

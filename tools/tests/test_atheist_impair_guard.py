@@ -164,6 +164,7 @@ def base_funcs(scope: dict, roles=None, dead=None) -> dict:
         "BOTC_SeatDead": lambda q: q in dead_set,
         "BOTC_SeatImpaired": lambda q: False,
         "BOTC_SeatImpairedRaw": lambda q: False,
+        "BOTC_SeatAlign": lambda q: 0,
         "BOTC_PhiloDrunkTargetOf": lambda q: False,
         "BOTC_DxeDrunkOn": lambda q: bool(scope["g_tokOn"].get(tok(q, 136))),
         "BOTC_MonkSafe": lambda q: False,
