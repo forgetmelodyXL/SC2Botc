@@ -3157,7 +3157,8 @@ int         g_boardTabDlc;         // 【DLC剧本】分类按钮（2026-12-12�
 int         g_seatInfoLbl;         // 当前参与人数（只读，按实际在场人数自动刷新）
 int         g_board;
 // 【毕业考试（18）· 手动处理提醒去重】（用户 2026-12-23）：同一次死亡 / 同一条声称只提醒说书人一次；
-//   索引 = 座位 * 14 + 类别（类别 1..13，见各 BOTC_BoardManualNotice() 调用点）。
+//   索引 = 座位 * 14 + 类别（类别 9 = 声称、10 = 死后声称、11 = 胜负手动、12 = 说书人座位，
+//   见各 BOTC_BoardManualNotice() 调用点；死亡触发那批 1..8 / 13 已按用户 2026-12-25 要求停发）。
 bool[196]   g_manualHint;
 int[15]     g_boardVote;
 timer       g_tBoard;
@@ -23821,9 +23822,9 @@ void BOTC_HatGroupChat () {
 
 void BOTC_HatDeath (int q) {
     int ord;
-    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：帽匠死了不再自动插入茶会 / 换角节点。
+    // 【毕业考试（18）· 死亡触发能力不播报】（用户 2026-12-25）：帽匠死了不再自动插入茶会 / 换角节点，
+    //   也不再往说书人私聊里逐条播「【毕业考试】… 的死亡触发能力」，仍由说书人手动结算。
     if (BOTC_BoardManualOnly()) {
-        BOTC_BoardManualNotice(q, 4, "【帽匠】" + BOTC_NameStr(q) + " 的死亡触发能力（茶会 / 交换角色）");
         return;
     }
     if (q < 2 || q > 13 || !g_started || g_hatDone[q] || g_hatParty[q]) {
@@ -49627,10 +49628,9 @@ void BOTC_BansheeAnnounce (int q) {
     bool hasReal;
     bool hasBorrow;
     bool works;
-    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：报丧女妖被恶魔杀死后
-    //   不再自动公屏播报、也不自动打「具有能力」token。
+    // 【毕业考试（18）· 死亡触发能力不播报】（用户 2026-12-25）：报丧女妖被恶魔杀死后
+    //   不再自动公屏播报、也不自动打「具有能力」token，也不再给说书人逐条死亡触发提醒。
     if (BOTC_BoardManualOnly()) {
-        BOTC_BoardManualNotice(q, 7, "【报丧女妖】" + BOTC_NameStr(q) + " 的死亡触发能力（死亡后能力）");
         return;
     }
     if (q < 2 || q > 13 || g_bansheeSaid[q] || !BOTC_PublicDead(q)) {
@@ -53558,9 +53558,9 @@ void BOTC_PlagueDoctorDeath (int q) {
     if (q < 2 || q > 13) {
         return;
     }
-    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：瘟疫医生死了不再自动弹「选一个爪牙能力」面板。
+    // 【毕业考试（18）· 死亡触发能力不播报】（用户 2026-12-25）：瘟疫医生死了不再自动弹「选一个爪牙能力」面板，
+    //   也不再给说书人逐条死亡触发提醒。
     if (BOTC_BoardManualOnly()) {
-        BOTC_BoardManualNotice(q, 8, "【瘟疫医生】" + BOTC_NameStr(q) + " 的死亡触发能力（说书人获得爪牙能力）");
         return;
     }
     if (!g_started) {
@@ -54947,9 +54947,9 @@ void BOTC_PoppyDeathMark (int q) {
     if (q < 2 || q > 13) {
         return;
     }
-    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：罂粟种植者死了不再自动插入邪恶互认。
+    // 【毕业考试（18）· 死亡触发能力不播报】（用户 2026-12-25）：罂粟种植者死了不再自动插入邪恶互认，
+    //   也不再给说书人逐条死亡触发提醒。
     if (BOTC_BoardManualOnly()) {
-        BOTC_BoardManualNotice(q, 13, "【罂粟种植者】" + BOTC_NameStr(q) + " 的死亡触发能力（邪恶互认）");
         return;
     }
     if (!BOTC_AbilityWorks(q, 86)) {
@@ -67513,9 +67513,9 @@ void BOTC_FarmerOpen (int seat, bool viaLevi) {
     if (seat < 2 || seat > 13) {
         return;
     }
-    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：农夫死了不再自动开「换一名农夫」面板。
+    // 【毕业考试（18）· 死亡触发能力不播报】（用户 2026-12-25）：农夫死了不再自动开「换一名农夫」面板，
+    //   也不再给说书人逐条死亡触发提醒。
     if (BOTC_BoardManualOnly()) {
-        BOTC_BoardManualNotice(seat, 6, "【农夫】" + BOTC_NameStr(seat) + " 的死亡触发能力（换一名农夫）");
         return;
     }
     BOTC_TellerFocus();
@@ -71411,15 +71411,9 @@ void BOTC_DeathChoiceStart (int q, int role, int srcRole, bool cog) {
     if (q < 2 || q > 13) {
         return;
     }
-    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：月之子 / 呆瓜的死亡选择面板
-    //   在本板不再自动弹出、也不计时，改成一条说书人提醒，回报按说书人口径手动处理。
+    // 【毕业考试（18）· 死亡触发能力不播报】（用户 2026-12-25）：月之子 / 呆瓜的死亡选择面板
+    //   在本板不再自动弹出、也不计时，也不再给说书人逐条死亡触发提醒，回报按说书人口径手动处理。
     if (BOTC_BoardManualOnly()) {
-        if (cog) {
-            BOTC_BoardManualNotice(q, 1, "【认知偏差·" + BOTC_RoleNameSafe(role) + "】" + BOTC_NameStr(q) + " 的死亡触发选择（只走流程、不结算）");
-        }
-        else {
-            BOTC_BoardManualNotice(q, 1, "【" + BOTC_RoleNameSafe(role) + "】" + BOTC_NameStr(q) + " 的死亡触发选择");
-        }
         return;
     }
     if (!g_seatOn[q]) {
@@ -71859,9 +71853,9 @@ void BOTC_SageOpen (int q, bool viaLevi) {
     if (q < 2 || q > 13) {
         return;
     }
-    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：贤者被恶魔杀死后不再自动开选人面板。
+    // 【毕业考试（18）· 死亡触发能力不播报】（用户 2026-12-25）：贤者被恶魔杀死后不再自动开选人面板，
+    //   也不再给说书人逐条死亡触发提醒。
     if (BOTC_BoardManualOnly()) {
-        BOTC_BoardManualNotice(q, 5, "【贤者】" + BOTC_NameStr(q) + " 的死亡触发能力（得知两名玩家）");
         return;
     }
     // 【暴乱×贤者】（2026-12-18）：相克触发时正确答案必须指向暴乱本人。
@@ -71933,9 +71927,9 @@ void BOTC_SweetDeath (int q) {
     if (q < 2 || q > 13) {
         return;
     }
-    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：心上人死了不再自动弹说书人面板。
+    // 【毕业考试（18）· 死亡触发能力不播报】（用户 2026-12-25）：心上人死了不再自动弹说书人面板，
+    //   也不再给说书人逐条死亡触发提醒。
     if (BOTC_BoardManualOnly()) {
-        BOTC_BoardManualNotice(q, 2, "【心上人】" + BOTC_NameStr(q) + " 的死亡触发能力");
         return;
     }
     // 【方古转化】（用户 2026-11-15）：他没死、只是变成邪恶的方古 → 死亡能力不触发。
@@ -72151,10 +72145,9 @@ void BOTC_BarberDeath (int q) {
     if (q < 2 || q > 13) {
         return;
     }
-    // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：理发师死了不再自动打「今晚理发」，
-    //   也不在夜序里插入恶魔交换这一步。
+    // 【毕业考试（18）· 死亡触发能力不播报】（用户 2026-12-25）：理发师死了不再自动打「今晚理发」，
+    //   也不在夜序里插入恶魔交换这一步，也不再给说书人逐条死亡触发提醒。
     if (BOTC_BoardManualOnly()) {
-        BOTC_BoardManualNotice(q, 3, "【理发师】" + BOTC_NameStr(q) + " 的死亡触发能力（当晚理发换角）");
         return;
     }
     // 【方古转化】（用户 2026-11-15）：他没死、只是变成邪恶的方古 → 死亡能力不触发。
@@ -93240,7 +93233,8 @@ bool BOTC_BoardManualWakeOnly () {
 }
 
 // 【毕业考试（18）· 手动处理提醒】（用户 2026-12-23）：所有被关掉的自动化在这里只留一条说书人提醒；
-//   同一次触发只提醒一次（索引 = 座位 * 14 + 类别，类别 1..13 见各调用点）。
+//   同一次触发只提醒一次（索引 = 座位 * 14 + 类别）。死亡触发能力那批提醒已按用户 2026-12-25 要求停发，
+//   现在只剩白天声称（9 / 10）、手动宣布胜负（11）与说书人座位（12）在用。
 void BOTC_BoardManualNotice (int seat, int kind, string what) {
     if (!BOTC_BoardManualOnly()) {
         return;
