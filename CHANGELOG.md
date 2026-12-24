@@ -12,6 +12,12 @@
 ### 修复
 - 【死后声称按钮盖住存活声称 / 猜测】根因是两组入口共用了同一段 UI：死后声称面板借用存活声称 / 猜测的固定槽 57..60 与公共 `g_gridSlot`，魔典上两个按钮又是同一矩形（207,54，240×36）上的两个句柄，只靠「约定不同时出现」维持互斥 —— `BOTC_DeclareRender()` 每个座位只写「该显示的那个」句柄，同一物理玩家在座位表里出现两次（换座残留 / 测试代理）时两边都会被显示，后创建的 `g_dclaimBtn` 就盖住了 `g_declareBtn`。现在改为结构性互斥：① 渲染对每个座位**双向**写 `g_declareBtn` / `g_dclaimBtn` 可见性（死只显示死后、活只显示声称）；② 死后声称换成独立一行 6 格控件 `g_dcSlotBtn[0..5]`（`BOTC_BuildDClaimRow()` / `BOTC_DClaimSlot()`）+ 按玩家快照 `g_dcSlotRole`，不再复用固定槽 50..63、不写 `g_gridSlot`，点击 `BOTC_DClaimRowClick()` 只认自己的句柄后再走统一的 mode 3 分发；③ `BOTC_PickFilter()` 每次打开任何身份面板前按玩家收起这一行，`BOTC_PmPickApply()` 的选座模式收起死后入口。其他剧本同时受益（同一处叠位风险一并修掉）。新增 `tools/tests/test_graduation_claim_entry.py`（20 条），并同步 `docs/agents/graduation-exam-board-plan.md`、`docs/agents/ui-and-sessions.md`、`docs/agents/regression.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
 
+### 行为变更
+- 【毕业考试（18）· 胜负提醒改为入夜一次】`BOTC_ShowWin()` 里「系统判出胜负但要求手动宣布」的 kind 11 提醒删除：自动算出的胜负仍然静默拦下、不封盘，但不再每判一次就往说书人私聊刷一条。改为正式开局、10 秒倒计时走完进入第 1 夜的那一刻，由新增 `BOTC_ManualWinHintOnce()` 私聊说书人一次「本局胜负必须由你手动宣布」，整局只发一次（`g_manualWinHinted`）；不挂在每夜入夜的 `BOTC_NightGo()` 上，换局 / 重新配板 / 取消正式开始由 `BOTC_ResetGameVars()` 清零。其它剧本的胜负结算与提醒不变。
+- 【毕业考试（18）· 不再自动分配 token】开局 / 首夜自动打 token 的来源在本板全部不执行、也不播报，全部改由说书人手动放：`BOTC_OpeningMarkSync()`（占卜师干扰项 6 / 半兽人失足 127 / 解谜大师醉酒 129 / 水手·痢蛭·茶艺师·弄臣·酒保·暴风捕手·涡流·隐士等常驻标记）、`BOTC_FirstNightMarkerSetup()` 的三段被动标记（落难少女相克中毒 7 / 村夫醉酒 126 / 暴风捕手免死 133 / 占卜师假干扰项 6）、开局那一刻的 `BOTC_NoDashiiSync()`（中毒 80）/ `BOTC_DxeSetup()`（熟客 135 / 醉酒 136）与 `BOTC_ActorSync()`（醉酒 217）。「开局前阵营 token 已改变」提醒只是转述说书人自己打过的 token，保留；其它剧本照旧。
+- 【毕业考试（18）· 不再发「首夜不在场身份」提醒】`BOTC_BluffFirstNightReminder()` 在本板直接返回，不再发那条「本局需要发放的不在场身份：…」汇总；弹窗 `BOTC_BuildBluffAsk()` 与【发送】的实际发放流程一行未改，仍然照旧发放。
+- 新增 `tools/tests/test_graduation_quiet_board.py`（14 条：kind 11 不再播、入夜提醒整局一次且重开重置、板 18 不自动打 token 且零播报、非 18 照旧、首夜不在场身份提醒只在板 18 停发而发放逻辑未关闭），并同步 `docs/agents/graduation-exam-board-plan.md`、`docs/agents/regression.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+
 ## 2026-12-24
 
 ### 新功能
