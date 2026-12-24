@@ -315,8 +315,8 @@ class RoleSpecTests(unittest.TestCase):
             "BOTC_GoonTouch(p, chosen[i]);",
             "BOTC_WudTryTrigger(chosen[i], p)",
             "BOTC_TaotieToggle(g_who[p], q);",
-            "if (demonPick == 154)",
-            "if (g_rsPick[154])",
+            "g_cpTaotie = (demonPick == 154);",
+            "g_cpTaotie = g_rsPick[154];",
             "g_noAllOther[154] = 63;",
         ):
             self.assertIn(marker, source)
@@ -2048,10 +2048,20 @@ class SetupCompositionTests(unittest.TestCase):
         deal_start = source.index("void BOTC_Deal () {")
         deal_end = source.index("void BOTC_Init", deal_start)
         deal = source[deal_start:deal_end]
+        # 气球驾驶员×提线木偶（72）/ 巡山人→落难少女（77）已抽到两条路径共用的
+        # BOTC_SetupAdjustRun（2026-12-24 收口），不再各写一份。
+        setup_start = source.index("void BOTC_SetupAdjustRun (int ocTarget) {")
+        setup_end = source.index("bool BOTC_BountyTargetExists () {", setup_start)
+        setup = source[setup_start:setup_end]
+        ranger_start = source.index("void BOTC_RangerEnsure () {")
+        ranger = source[ranger_start:source.index("void BOTC_ChoirboyEnsure () {", ranger_start)]
         self.assertEqual(
-            set(re.findall(r"BOTC_MarionetteFakeIs\((\d+)\)", deal)),
-            {"72", "77"},
+            set(re.findall(r"BOTC_MarionetteFakeIs\((\d+)\)", setup)),
+            {"72"},
         )
+        self.assertIn("BOTC_MarionetteFakeIs(77)", ranger)
+        self.assertIn("BOTC_RangerEnsure();", setup)
+        self.assertIn("BOTC_SetupAdjustRun(oc);", deal)
 
         comp_start = source.index("bool BOTC_StartCompCheck () {")
         comp_end = source.index("void BOTC_GameStart () {", comp_start)
@@ -2079,17 +2089,22 @@ class SetupCompositionTests(unittest.TestCase):
         self.assertLess(
             quota.index("g_rsBaseOutPlus"), quota.index("g_rsPick[20]")
         )
-        self.assertIn("maxOc = n - g_rsQuota[2] - g_rsQuota[3];", quota)
-        self.assertIn("g_rsQuota[0] = maxOc - g_rsQuota[1];", quota)
+        # 名额收敛统一交给两条路径共用的 BOTC_CompPlanBuild（2026-12-24 收口）
+        self.assertIn("BOTC_CompPlanBuild(n);", quota)
+        self.assertIn("g_cpBaseOc = g_ocTab[n] + ocAdd;", quota)
+        self.assertIn("g_cpBaseMc = g_mcTab[n] + mcAdd;", quota)
+        self.assertIn("g_rsQuota[0] = g_cpTc;", quota)
+        self.assertIn("g_rsQuota[1] = g_cpOc;", quota)
+        self.assertIn("g_rsQuota[2] = g_cpMc;", quota)
 
         deal = source[source.index("void BOTC_Deal () {"):]
         for marker in (
-            "if (pick == 20)",
-            "if (pick == 39)",
-            "if (demonPick == 68)",
-            "if (demonPick == 69)",
-            "if (demonPick == 154)",
-            "if (BOTC_SeatOfRole(126) >= 2)",
+            "g_cpBaron = (baron == 1);",
+            "g_cpGfOn = (godfather == 1);",
+            "g_cpFanggu = (demonPick == 68);",
+            "g_cpWanggu = (demonPick == 69);",
+            "g_cpTaotie = (demonPick == 154);",
+            "g_cpZhaishiren = (BOTC_SeatOfRole(126) >= 2);",
         ):
             self.assertIn(marker, deal)
         self.assertIn("if (g_balPlus)", deal)
@@ -2195,9 +2210,17 @@ class SetupCompositionTests(unittest.TestCase):
             encoding="utf-8-sig"
         )
         deal_start = source.index("void BOTC_Deal () {")
+        deal = source[deal_start:source.index("void BOTC_Init", deal_start)]
+        # 随机一键发牌：基础人数先做 0→1 概率收敛，再进入统一配比计算
         self.assertLess(
-            source.index("if (oc < 1 && tc > 1)", deal_start),
-            source.index("if (baron == 1)", deal_start),
+            deal.index("if (oc < 1 && tc > 1)"),
+            deal.index("BOTC_CompPlanBuild(n);"),
+        )
+        # 手动随机：同一份 0→1 收敛，写在统一计算的输入侧
+        quota_start = source.index("void BOTC_RsQuotaUpdate () {")
+        quota = source[quota_start:source.index("int BOTC_KazOutsiderRoll", quota_start)]
+        self.assertIn(
+            "if (g_cpBaseOc == 0 && g_tcTab[n] > 1 && g_rsBaseOutPlus) {", quota
         )
         self.assertIn("g_rsBaseOutPlus = (RandomInt(1, 100) > 25);", source)
         self.assertIn("g_rsBaseOutPlus = false;", source)
@@ -2229,8 +2252,10 @@ class SetupCompositionTests(unittest.TestCase):
         self.assertIn(
             "BOTC_KazaliCompositionApply (int outTarget);", source
         )
-        self.assertIn("BOTC_KazaliCompositionApply(g_rsKazOut);", source)
-        self.assertIn("BOTC_KazaliCompositionApply(oc);", source)
+        # 两条路径都走共用收尾，卡扎力拿到的外来者目标与掷出的值一致
+        self.assertIn("BOTC_SetupAdjustRun(g_rsKazOut);", source)
+        self.assertIn("BOTC_SetupAdjustRun(oc);", source)
+        self.assertIn("BOTC_KazaliCompositionApply(ocTarget);", source)
         self.assertIn("outNeed = outTarget - outHave;", source)
         self.assertIn("wantTeam = -1;", source)
         self.assertIn("outHave + outAdded != outTarget", source)
@@ -2239,7 +2264,7 @@ class SetupCompositionTests(unittest.TestCase):
         )
         self.assertIn("BOTC_RoleInPlay(147)", source)
         self.assertIn("BOTC_KazOutsiderRoll(k, demonPick)", source)
-        self.assertIn("if (g_rsPick[94] && g_rsQuota[1] > 1)", source)
+        self.assertIn("if (g_rsPick[94]) {", source)
 
 
     def test_outsider_adjustment_combinations_and_low_count_boundaries(self) -> None:
@@ -2273,10 +2298,14 @@ class SetupCompositionTests(unittest.TestCase):
                 self.assertEqual(actual, expected)
 
         deal_start = source.index("void BOTC_Deal () {")
-        final_clamp = source.index("maxOc = n - mc - 1;", deal_start)
-        self.assertLess(source.index("if (demonPick == 68)", deal_start), final_clamp)
-        self.assertLess(source.index("if (godfather == 1)", deal_start), final_clamp)
-        self.assertLess(source.index("if (BOTC_SeatOfRole(126) >= 2)", deal_start), final_clamp)
+        deal = source[deal_start:source.index("void BOTC_Init", deal_start)]
+        final_build = deal.index("BOTC_CompPlanBuild(n);")
+        # 角色修正必须先变成共用计算的输入，再统一收敛（不再各自 clamp）
+        self.assertLess(deal.index("g_cpFanggu = (demonPick == 68);"), final_build)
+        self.assertLess(deal.index("g_cpGfOn = (godfather == 1);"), final_build)
+        self.assertLess(
+            deal.index("g_cpZhaishiren = (BOTC_SeatOfRole(126) >= 2);"), final_build
+        )
 
 
 class CultVoteTests(unittest.TestCase):

@@ -247,8 +247,11 @@ class AtheistRandomDealTests(unittest.TestCase):
 
     def test_bounty_hunter_skipped_in_atheist_game(self) -> None:
         deal = function_body(self.text, "BOTC_Deal")
-        self.assertIn("if (!g_athDeal) {", deal)
-        self.assertIn("BOTC_BountySetupEvil();", deal)
+        # 2026-12-24：赏金猎人转邪恶并入两条路径共用的收尾，无神论局跳过。
+        setup = function_body(self.text, "BOTC_SetupAdjustRun")
+        self.assertIn("if (!BOTC_AtheistOn()) {", setup)
+        self.assertIn("BOTC_BountySetupEvil();", setup)
+        self.assertIn("BOTC_SetupAdjustRun(oc);", deal)
 
 
 class FangGuScarletRegressionTests(unittest.TestCase):

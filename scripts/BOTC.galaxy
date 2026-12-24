@@ -2779,6 +2779,38 @@ int         g_balP0;          // 【气球驾驶员（72）】的 "0" 小按钮�
 int         g_balP1;          // 【气球驾驶员（72）】的 "+1" 小按钮（= 外来者 +1 / 镇民 -1）
 bool        g_sentSeeded;     // 【哨兵（88）】这一局的 -1 / 0 / +1 掷过没有
 int         g_sentAdjust;     // 哨兵这局掷到的配比：-1 / 0 / +1（只在他被加进本局时生效）
+// 【设置调整 · 两条路径共用配比计算】（用户 2026-12-24）：随机一键发牌与手动配板【随机选择】
+//   只走 BOTC_CompPlanBuild 这一份。输入用 g_cp* 全局，输出 g_cpOc / g_cpTc / g_cpMc，
+//   提示先攒进 g_cpMsg（已应用的调整）与 g_cpFinal（最终值），由 BOTC_CompPlanFlush 统一播报。
+int         g_cpBaseTc;       // 输入：基础镇民数
+int         g_cpBaseOc;       // 输入：基础外来者数
+int         g_cpBaseMc;       // 输入：基础爪牙数（堤丰 +1 由 g_cpTyphon 处理）
+bool        g_cpAth;          // 输入：无神论者局（0 邪恶、全座位发善良）
+int         g_cpLegion;       // 输入：军团人数（>0 = 军团局；0 = 非军团）
+bool        g_cpTyphon;       // 输入：堤丰之首在场（爪牙 +1）
+bool        g_cpXaan;         // 输入：限在场（外来者数量任意，由 g_cpKazOut 指定）
+bool        g_cpBaron;        // 输入：男爵在场（外来者 +2）
+bool        g_cpGfOn;         // 输入：教父在场
+bool        g_cpGfPlus;       // 输入：教父方向（true = +1）
+bool        g_cpFanggu;       // 输入：方古在场（外来者 +1）
+bool        g_cpWanggu;       // 输入：亡骨魔在场（外来者 -1）
+bool        g_cpTaotie;       // 输入：饕餮在场（外来者 +1）
+bool        g_cpZhaishiren;   // 输入：赶尸人在场（外来者 -1）
+bool        g_cpBalloon;      // 输入：气球驾驶员本局 +1（已判定方向与是否适用）
+bool        g_cpHermit;       // 输入：隐士掷到 -1（是否真有可减对象见 g_cpHermitPool）
+bool        g_cpHermitPool;   // 输入：剧本里是否有「其他外来者」可减
+bool        g_cpSentOn;       // 输入：哨兵（传奇）本局在场
+int         g_cpSentAdj;      // 输入：哨兵方向 -1 / 0 / +1
+int         g_cpKazOut;       // 输入：>=0 = 任意数量规则掷到的外来者数（覆盖其他修正）；-1 = 不适用
+int         g_cpOutPool;      // 输入：剧本当前可分配的外来者上限（-1 = 不限制）
+int         g_cpOc;           // 输出：最终外来者数
+int         g_cpTc;           // 输出：最终镇民数
+int         g_cpMc;           // 输出：最终爪牙数
+int         g_cpGoodSeats;    // 输出：善良座位总数（= 镇民 + 外来者）
+bool        g_cpOutCapped;    // 输出：外来者名额是否被剧本池夹断
+string      g_cpMsg;          // 已应用的设置调整（空 = 没有调整）
+string      g_cpFinal;        // 最终配比文案（最后播）
+bool        g_cpMsgHead;      // 拼接首条标志
 int         g_gfCell;         // 教父在身份网格里的格子号（-1 = 这个板子里没有教父）
 int         g_spyP;           // 正在看「说书人魔典」的间谍座位（0 = 没人在看）
 int         g_peekNoTok;      // 【旧：只看身份、不看 token】（用户 2026-09-30）—— 2026-10-04 用户要求解除，渲染层已不再用它（变量保留，免得动别处）
@@ -3736,6 +3768,18 @@ void   BOTC_RsRandom (int p);
 void   BOTC_RsApply (int p);
 void   BOTC_RsQuotaUpdate ();
 void   BOTC_RsAdjReport (int p);         // 【配板修正私聊播报】（用户 2026-12-13）
+// 【设置调整 · 两条路径共用】（用户 2026-12-24）：随机一键发牌与手动配板【随机选择】同一份实现
+void   BOTC_CompPlanReset ();
+void   BOTC_CompPlanNote (string s);
+void   BOTC_CompPlanBuild (int n);
+void   BOTC_CompPlanFlush (int who);
+void   BOTC_CompFinalActual (int who);
+void   BOTC_CompTyphonBlock (int evilN);
+void   BOTC_RangerEnsure ();
+void   BOTC_ChoirboyEnsure ();
+void   BOTC_DealAbort (string why);
+void   BOTC_SetupAdjustRun (int ocTarget);
+bool   BOTC_BountyTargetExists ();
 int    BOTC_KazOutsiderRoll (int maxN, int dem);
 int    BOTC_RsPickedCount (int team);
 void   BOTC_BigHintShow (int p, string s);
@@ -22509,7 +22553,9 @@ bool BOTC_StartCompCheck () {
     // ⑰ 赏金猎人（90）：必须已经有一名镇民被标成「邪恶」（token 15）。
     //   【2026-12-14 修订】「邪恶」token 只在随机配板时自动放置一次，之后确认发放 / 正式开始
     //   都不再自动补放；缺 token 时拦下正式开始（只提示，不自动补放），由说书人手动放好再开始。
-    if (BOTC_SeatOfRole(90) >= 2 && BOTC_BountyEvilSeat() < 2) {
+    //   【2026-12-24 口径收口】场上确实没有任何可转邪恶的镇民（例如全是革命者同伴）时，
+    //   BOTC_BountySetupEvil 只能放弃；这时不再要求「邪恶」token，否则配板阶段无法避免地卡死。
+    if (BOTC_SeatOfRole(90) >= 2 && BOTC_BountyEvilSeat() < 2 && BOTC_BountyTargetExists()) {
         err = err + "赏金猎人必须在场时有一名镇民已标记为「邪恶」（系统只在随机配板时自动放一次，之后不再自动补放，请手动放好后再开始）；";
     }
     // ⑱ 场上必须有恶魔（用户 2026-12-17）：0 恶魔只允许出现在剧本含小怪宝且爪牙角色正好
@@ -41595,7 +41641,10 @@ void BOTC_PickOpen (int ob, int who) {
 //--------------------------------------------------------------------------------------------------
 void BOTC_RsQuotaUpdate () {
     int n;
-    int maxOc;
+    int ocAdd;
+    int mcAdd;
+    int pool;
+    int r;
     int cr;
     int cj;
     int cteam;
@@ -41609,7 +41658,10 @@ void BOTC_RsQuotaUpdate () {
     int kt;
     int kd;
     n = g_seatN;
-    maxOc = 0;
+    ocAdd = 0;
+    mcAdd = 0;
+    pool = 0;
+    r = 0;
     cr = 0;
     cj = 0;
     cteam = 0;
@@ -41628,42 +41680,9 @@ void BOTC_RsQuotaUpdate () {
     if (n > 13) {
         n = 13;
     }
-    g_rsQuota[0] = g_tcTab[n];
-    g_rsQuota[1] = g_ocTab[n];
-    g_rsQuota[2] = g_mcTab[n];
-    g_rsQuota[3] = 1;
-    // 基础人数的 0→1 概率收敛先于所有角色设置调整，与直接随机发牌一致。
-    if (g_rsQuota[1] == 0 && g_rsQuota[0] > 1 && g_rsBaseOutPlus) {
-        g_rsQuota[1] = 1;
-    }
-    // 强制设置调整：最终只在 0 与物理座位上限之间收敛，不在中途吞掉 -1。
-    if (g_rsPick[20]) { g_rsQuota[1] = g_rsQuota[1] + 2; } // 男爵
-    if (g_rsPick[68]) { g_rsQuota[1] = g_rsQuota[1] + 1; } // 方古
-    if (g_rsPick[69]) { g_rsQuota[1] = g_rsQuota[1] - 1; } // 亡骨魔
-    if (g_rsPick[154]) { g_rsQuota[1] = g_rsQuota[1] + 1; } // 饕餮
-    if (g_rsPick[126]) { g_rsQuota[1] = g_rsQuota[1] - 1; } // 赶尸人
-    // 教父严格按本局方向 +1 / -1；气球驾驶员按本局方向 +1 / 0。
-    if (g_rsPick[39]) {
-        if (g_gfPlus) {
-            g_rsQuota[1] = g_rsQuota[1] + 1;
-        }
-        else {
-            g_rsQuota[1] = g_rsQuota[1] - 1;
-        }
-    }
-    if (g_rsPick[72] && g_balPlus) {
-        g_rsQuota[1] = g_rsQuota[1] + 1;
-    }
-    if (g_legacyOn[88]) {
-        g_rsQuota[1] = g_rsQuota[1] + g_sentAdjust;
-    }
-    // 卡扎力 / 堤丰之首 / 限保留任意数量规则；军团最多 1 名外来者。
-    if (g_rsKazOut >= 0 && (g_rsPick[135] || g_rsPick[111] || g_rsPick[147])) {
-        g_rsQuota[1] = g_rsKazOut;
-    }
-    if (g_rsPick[94] && g_rsQuota[1] > 1) {
-        g_rsQuota[1] = 1;
-    }
+    // 【设置调整不再在这里各写一套】（用户 2026-12-24）：男爵 / 教父 / 方古 / 亡骨魔 / 饕餮 /
+    //   赶尸人 / 气球驾驶员 / 哨兵 / 隐士 / 堤丰之首 / 卡扎力 / 限 / 无神论者 全部交给
+    //   BOTC_CompPlanBuild（与随机一键发牌同一份实现），下面只把自定义角色的 ±N 记成差值。
     // 【自定义角色配板修正】（用户 2026-12-13）：每个被选中的自定义角色（301..500）
     //   携带「数量修正」（外来者/爪牙 ±0..±2 或 ±任意）。
     //   【OR 随机选一条】（用户 2026-12-13）：同一阵营有多条数量时，系统随机选一条应用。
@@ -41705,9 +41724,8 @@ void BOTC_RsQuotaUpdate () {
                 }
                 kj = kj + 1;
             }
-            // 应用选中的数量：外来者 ±N，对应镇民 ∓N（保持总数）
-            g_rsQuota[1] = g_rsQuota[1] + picked1;
-            g_rsQuota[0] = g_rsQuota[0] - picked1;
+            // 应用选中的数量：只记差值，交给共用配比计算统一收敛
+            ocAdd = ocAdd + picked1;
         }
         // 爪牙阵营：随机选一条
         if (cnt2 > 0) {
@@ -41725,22 +41743,83 @@ void BOTC_RsQuotaUpdate () {
                 }
                 kj = kj + 1;
             }
-            // 应用选中的数量：爪牙 ±N，对应镇民 ∓N（保持总数）
-            g_rsQuota[2] = g_rsQuota[2] + picked2;
-            g_rsQuota[0] = g_rsQuota[0] - picked2;
+            // 应用选中的数量：只记差值，交给共用配比计算统一收敛
+            mcAdd = mcAdd + picked2;
         }
     }
-    maxOc = n - g_rsQuota[2] - g_rsQuota[3];
-    if (maxOc < 0) {
-        maxOc = 0;
+    // 【统一配比计算】（用户 2026-12-24）：与随机一键发牌共用 BOTC_CompPlanBuild。
+    //   旧实现漏了堤丰之首 +1 爪牙与邻座、隐士 -1、无神论纯善良、巡山人→落难少女、
+    //   唱诗男孩→国王，生成的手动板子会被开局校验拦下且配板阶段没有任何提示。
+    BOTC_CompPlanReset();
+    g_cpBaseOc = g_ocTab[n] + ocAdd;
+    if (g_cpBaseOc == 0 && g_tcTab[n] > 1 && g_rsBaseOutPlus) {
+        g_cpBaseOc = 1;                    // 基础人数 0→1 概率收敛，与直接随机发牌一致
     }
-    if (g_rsQuota[1] < 0) {
-        g_rsQuota[1] = 0;
+    g_cpBaseMc = g_mcTab[n] + mcAdd;
+    g_cpAth = g_rsPick[83];
+    if (g_cpAth) {
+        g_cpBaseMc = 0;
     }
-    if (g_rsQuota[1] > maxOc) {
-        g_rsQuota[1] = maxOc;
+    g_cpTyphon = g_rsPick[111];
+    g_cpBaron = g_rsPick[20];
+    g_cpGfOn = g_rsPick[39];
+    g_cpGfPlus = g_gfPlus;
+    g_cpFanggu = g_rsPick[68];
+    g_cpWanggu = g_rsPick[69];
+    g_cpTaotie = g_rsPick[154];
+    g_cpZhaishiren = g_rsPick[126];
+    g_cpBalloon = (g_rsPick[72] && g_balPlus);
+    g_cpSentOn = g_legacyOn[88];
+    g_cpSentAdj = g_sentAdjust;
+    g_cpKazOut = -1;
+    if (g_rsKazOut >= 0 && (g_rsPick[135] || g_rsPick[111] || g_rsPick[147])) {
+        g_cpKazOut = g_rsKazOut;
     }
-    g_rsQuota[0] = maxOc - g_rsQuota[1];
+    // 隐士 -1：与随机一键发牌同口径（剧本含 174、本局掷到 -1、且有其他外来者可减）
+    g_cpHermit = (BOTC_BoardHasRole(174) && g_hermitMinus);
+    pool = 0;
+    for (ki = 0; ki < g_boardRoleN[g_board]; ki += 1) {
+        r = g_boardRole[(g_board * 256) + ki];
+        if (BOTC_RoleTeam(r) == 1 && r != 174 && r != 38) {
+            pool = pool + 1;
+        }
+    }
+    g_cpHermitPool = (pool > 0);
+    // 外来者池：剧本里还没被勾选的外来者（疯子 38 不参与随机配板）
+    pool = 0;
+    for (ki = 0; ki < g_boardRoleN[g_board]; ki += 1) {
+        r = g_boardRole[(g_board * 256) + ki];
+        if (!BOTC_RoleIdValid(r)) {
+            continue;
+        }
+        if (BOTC_RoleTeam(r) != 1 || r == 38) {
+            continue;
+        }
+        if (g_rsPick[r]) {
+            continue;
+        }
+        if (r == 101 && g_rsPick[100]) {
+            continue;
+        }
+        if (r == 100 && g_rsPick[101]) {
+            continue;
+        }
+        pool = pool + 1;
+    }
+    g_cpOutPool = pool;
+    BOTC_CompPlanBuild(n);
+    if (g_rsPick[94]) {
+        // 【军团局口径】（用户 2026-12-24）：手动面板一次只能勾选剧本里的爪牙张数，
+        //   凑不出 7–9 名军团；这里按已勾选的爪牙运行，并把口径写进提示。
+        BOTC_CompPlanNote("军团局：手动配板按已选爪牙 " + IntToString(g_cpMc) + " 名发牌（随机一键为 7–9 名军团）");
+    }
+    g_rsQuota[0] = g_cpTc;
+    g_rsQuota[1] = g_cpOc;
+    g_rsQuota[2] = g_cpMc;
+    g_rsQuota[3] = 1;
+    if (g_cpAth) {
+        g_rsQuota[3] = 0;                  // 无神论局没有恶魔位
+    }
 }
 
 // 【卡扎力（135）/ 堤丰之首（111）/ 限（147）· 任意数量外来者】（用户 2026-11-14 / 2026-12-11）：
@@ -42040,6 +42119,15 @@ void BOTC_RsOpen (int p) {
         }
         g_sentSeeded = true;
     }
+    // 【隐士（174）】（用户 2026-12-24）：与随机一键发牌同口径，手动配板也要有自己的 -1 掷骰；
+    //   旧实现只让随机一键掷，手动路径会沿用上一轮的值（板 21 会被开局校验拦下）。
+    if (BOTC_BoardHasRole(174) && g_hermitSeeded == false) {
+        g_hermitMinus = (RandomInt(1, 2) == 1);
+        g_hermitSeeded = true;
+        if (g_hermitMinus) {
+            BOTC_PmStore(g_teller, "【隐士】本次随机选择先按外来者 -1、镇民 +1 配板。");
+        }
+    }
     BOTC_GrimRelayout();
     // 先把「场上已经有的身份」勾上（先随机发牌过的话，这里就是 √ 的状态）
     for (r = 0; r <= c_roleIdMax; r += 1) {
@@ -42282,7 +42370,26 @@ void BOTC_RsRandom (int p) {
         }
     }
     BOTC_RsRender(p);
-    // 【自定义角色配板修正私聊提醒】（用户 2026-12-13）：说书人点【随机配板】之后，
+    // 【最终配比播报与抽不满提示】（用户 2026-12-24）：配置调整一律按最终值播报；
+    //   剧本池不够导致某一类抽不满时立刻说清楚，不再等到【发给座位】才报数量不符。
+    BOTC_RsQuotaUpdate();
+    BOTC_CompPlanFlush(g_teller);
+    for (i = 0; i <= 3; i += 1) {
+        n = 0;
+        for (k = 0; k < g_boardRoleN[g_board]; k += 1) {
+            r = g_boardRole[(g_board * 256) + k];
+            if (BOTC_RoleTeam(r) != i) {
+                continue;
+            }
+            if (g_rsPick[r]) {
+                n = n + 1;
+            }
+        }
+        if (n < g_rsQuota[i]) {
+            BOTC_PmStore(g_teller, "【配比】当前剧本这一类角色不足：需要 " + IntToString(g_rsQuota[i]) + " 名，剧本里只能选出 " + IntToString(n) + " 名；请换剧本或手动补选。");
+        }
+    }
+    // 【自定义角色配板修正私聊提醒】（用户 2026-12-13）：
     //   把已抽中自定义角色携带的「数量修正」和「强制入场角色」列到说书人左侧私聊频道，
     //   与【配比】【随机配板】等同款系统消息，方便说书人核对本次随机配板的实际生效情况。
     BOTC_RsAdjReport(g_teller);
@@ -42456,6 +42563,8 @@ void BOTC_RsApply (int p) {
     int cgSeat;
     int cgUsed;
     int cgOther;
+    int minionN;
+    bool typhonOn;
     int[64] roles;
 
     if (p != g_teller) {
@@ -42497,6 +42606,9 @@ void BOTC_RsApply (int p) {
     //   按当前勾选重新播报一次，不能因为清空而丢掉本次配板信息。
     BOTC_PmDealClear(g_teller);
     BOTC_RsAdjReport(g_teller);
+    // 【最终配比播报】（用户 2026-12-24）：下发前按当前勾选重算一次，并按最终值播报。
+    BOTC_RsQuotaUpdate();
+    BOTC_CompPlanFlush(g_teller);
     BOTC_GrimRelayout();
     BOTC_GrimResetPerPlayer();     // 【玩家自己那份也清空】（用户 2026-10-18）：不然会留着上一把别人的身份
     BOTC_BluffClearForDeal();
@@ -42505,6 +42617,19 @@ void BOTC_RsApply (int p) {
     }
     BOTC_DealLoadPlayers(cnt);
     // 恶魔、爪牙先按竞选权重选座，再处理外来者、镇民及其它阵营；角色入板概率不受权重影响。
+    // 【堤丰之首（111）· 邪恶段重排】（用户 2026-12-24）：与随机一键发牌共用 BOTC_CompTyphonBlock；
+    //   旧实现不重排，手动配板含堤丰时开局 ⑧ 的「邪恶相邻」必拦。
+    typhonOn = false;
+    minionN = 0;
+    for (k = 0; k < cnt; k += 1) {
+        r = roles[k];
+        if (r == 111) {
+            typhonOn = true;
+        }
+        if (BOTC_RoleTeam(r) == 2) {
+            minionN = minionN + 1;
+        }
+    }
     pos = 0;
     for (team = 3; team >= -1; team -= 1) {
         for (k = 0; k < cnt; k += 1) {
@@ -42518,12 +42643,20 @@ void BOTC_RsApply (int p) {
             else if (rt >= 0 && rt <= 3) {
                 continue;
             }
-            pick = BOTC_RsWeightedSeat(r, rt, pos, cnt);
+            if (typhonOn && team == 2) {
+                pick = pos;                // 爪牙紧贴恶魔，不再加权换座（否则重排会被打散）
+            }
+            else {
+                pick = BOTC_RsWeightedSeat(r, rt, pos, cnt);
+            }
             s = g_scrSeat[pos];
             g_scrSeat[pos] = g_scrSeat[pick];
             g_scrSeat[pick] = s;
             BOTC_SetSeatRole(g_teller, g_scrSeat[pos], r);
             pos = pos + 1;
+        }
+        if (typhonOn && team == 3) {
+            BOTC_CompTyphonBlock(minionN + 1);
         }
     }
     // 【疯子（38）· 随机配板兜底】（用户 2026-12-08）：疯子不能作为普通真身直接发下座位。
@@ -42574,10 +42707,10 @@ void BOTC_RsApply (int p) {
         }
     }
     // 手动随机配板后同样保持掷出的全场外来者总数；-1 保留手动任意配比。
-    BOTC_KazaliCompositionApply(g_rsKazOut);
-    BOTC_SummonerInitialSetup();
+    // 【设置调整统一收尾】（用户 2026-12-24）：卡扎力 / 召唤师 / 无神论纯善良 /
+    //   气球驾驶员×提线木偶 / 巡山人→落难少女 / 唱诗男孩→国王 / 堤丰之首 / 提线木偶邻座 /
+    //   赏金猎人转邪恶 全部交给 BOTC_SetupAdjustRun（与随机一键发牌同一份实现）。
     g_dealConfirmed = false;
-    BOTC_MarionetteSync();
     // 【手动发牌 · 认知偏差补标记】（用户 2026-12-17）：随机配板 BOTC_Deal 会给酒鬼(14) 抽一张
     //   剧本内镇民当「以为的角色」并打「是酒鬼」(8)，给悟道者(118) 抽一张剧本内外来者并打「是悟道者」(140)。
     //   手动配板以前只补疯子(38)→49（提线木偶由 BOTC_MarionetteSync 补 118），酒鬼和悟道者漏了，
@@ -42656,10 +42789,11 @@ void BOTC_RsApply (int p) {
     //   茶艺师 / 酒保 / 暴风捕手 不再在配板阶段打标记，改到游戏正式开始、进入首夜时
     //   由 BOTC_GameStartGo() 调用 BOTC_OpeningMarkSync() 统一结算。
     // 【随机配板最后统一清空】（用户 2026-10-20）：SetSeatRole / 提线木偶同步都不能提前下发玩家副本。
+    // 【设置调整统一收尾】（用户 2026-12-24）：与随机一键发牌共用 BOTC_SetupAdjustRun；
+    //   必须排在认知皮（酒鬼 / 悟道者 / 隐士）之后，顺序与 BOTC_Deal 完全一致。
+    BOTC_SetupAdjustRun(g_rsKazOut);
+    BOTC_CompFinalActual(g_teller);
     BOTC_GrimResetPerPlayer();
-    // 【赏金猎人 · 配板阶段转邪恶】（用户 2026-11-15）：手动配板同样在这里把「邪恶」token
-    //   放到说书人魔典上，和随机配板保持一致，不等【确认发放】。
-    BOTC_BountySetupEvil();
     // 【认知偏差 token 不在这里拦截】（用户 2026-12-16）：手动配板同样只负责摆牌；
     //   是酒鬼 / 是疯子 / 是提线木偶 / 是悟道者的放置合理性统一在【游戏正式开始】检测
     //   （BOTC_CogTokenPlaceErr），配板阶段不中止、不弹提示。
@@ -117237,11 +117371,39 @@ bool BOTC_MarionetteTakerOk (int q) {
     return true;
 }
 
-// 【提线木偶只搬 token】（用户 2026-12-19）：座位一个人都不动，只把「是提线木偶」118 挪到接手者身上。
-//   接手者：真身被 118 覆盖成 93，认知仍是自己原来那个善良角色（不另抽假身份）；
-//   原座位：118 撤掉后真身自然回退成镜像行上那个善良角色（当初抽的「不在场」角色，不会和场上重复）。
+// 【提线木偶 · 交换两格真实身份】（用户 2026-12-24 收口）：座位一个人都不动，但必须
+//   连 g_mark 一起交换 —— 旧实现只搬 118，等于让位座位凭空多出一个「以为是」的假身份、原身份
+//   从真实牌组消失（假身份是外来者时会让外来者实际 +1，开局 ① 直接拦）。
+//   交换后：让位者拿到接手者原来的真身份；接手者拿到木偶的「以为是」卡并被 118 覆盖成 93。
+//   「是隐士」179 与 g_hermitSeat / 以为身份也跟着真实身份走，避免隐士判定挂在错的人身上。
 void BOTC_MarionetteMove (int from, int to) {
     int i;
+    int a;
+    int b;
+    int hb;
+    bool tb;
+    if (from < 2 || from > 13 || to < 2 || to > 13 || from == to) {
+        return;
+    }
+    a = g_mark[(g_teller * 14) + from];
+    b = g_mark[(g_teller * 14) + to];
+    g_mark[(g_teller * 14) + from] = b;
+    g_mark[(g_teller * 14) + to] = a;
+    // 「是隐士」179 跟着真实身份走
+    if (g_tokOn[(((g_teller * 14) + from) * 256) + 179] || g_tokOn[(((g_teller * 14) + to) * 256) + 179]) {
+        tb = g_tokOn[(((g_teller * 14) + from) * 256) + 179];
+        g_tokOn[(((g_teller * 14) + from) * 256) + 179] = g_tokOn[(((g_teller * 14) + to) * 256) + 179];
+        g_tokOn[(((g_teller * 14) + to) * 256) + 179] = tb;
+        hb = g_hermitBelieveRole[from];
+        g_hermitBelieveRole[from] = g_hermitBelieveRole[to];
+        g_hermitBelieveRole[to] = hb;
+        if (g_hermitSeat == from) {
+            g_hermitSeat = to;
+        }
+        else if (g_hermitSeat == to) {
+            g_hermitSeat = from;
+        }
+    }
     g_tokOn[(((g_teller * 14) + from) * 256) + 118] = false;
     g_tokOn[(((g_teller * 14) + to) * 256) + 118] = true;
     for (i = 2; i <= 13; i += 1) {
@@ -118611,6 +118773,516 @@ bool BOTC_HermitCogImpaired (int q) {
     return (BOTC_BoardHasRole(14) || BOTC_BoardHasRole(38));
 }
 
+// ==================================================================================================
+// 【设置调整 · 两条路径共用实现】（用户 2026-12-24 审计收口）
+//   随机一键发牌（BOTC_Deal）与手动配板的【随机选择】（BOTC_RsRandom / BOTC_RsApply）只走这一份：
+//   · 名额：BOTC_CompPlanBuild() 先加总全部设置修正，再按座位上限 / 剧本池上限收敛；
+//   · 提示：BOTC_CompPlanFlush() 只播**最终值**，夹断 / 未生效 / 上限都写明，
+//     不再出现「某角色在场」但实际没发出，也不先播随机值再播调整值；
+//   · 设置调整：BOTC_SetupAdjustRun() 统一做无神论纯善良、巡山人→落难少女、唱诗男孩→国王、
+//     气球驾驶员×提线木偶、卡扎力、召唤师、隐士认知、提线木偶邻座、赏金猎人转邪恶。
+// ==================================================================================================
+void BOTC_CompPlanReset () {
+    g_cpBaseTc = 0;
+    g_cpBaseOc = 0;
+    g_cpBaseMc = 0;
+    g_cpAth = false;
+    g_cpLegion = 0;
+    g_cpTyphon = false;
+    g_cpXaan = false;
+    g_cpBaron = false;
+    g_cpGfOn = false;
+    g_cpGfPlus = false;
+    g_cpFanggu = false;
+    g_cpWanggu = false;
+    g_cpTaotie = false;
+    g_cpZhaishiren = false;
+    g_cpBalloon = false;
+    g_cpHermit = false;
+    g_cpHermitPool = false;
+    g_cpSentOn = false;
+    g_cpSentAdj = 0;
+    g_cpKazOut = -1;
+    g_cpOutPool = -1;
+    g_cpOc = 0;
+    g_cpTc = 0;
+    g_cpMc = 0;
+    g_cpGoodSeats = 0;
+    g_cpOutCapped = false;
+    g_cpMsg = "";
+    g_cpFinal = "";
+    g_cpMsgHead = true;
+}
+
+void BOTC_CompPlanNote (string s) {
+    if (s == "") {
+        return;
+    }
+    if (g_cpMsgHead) {
+        g_cpMsg = s;
+        g_cpMsgHead = false;
+    }
+    else {
+        g_cpMsg = g_cpMsg + "；" + s;
+    }
+}
+
+// 单一入口：输入 g_cp*，输出 g_cpOc / g_cpTc / g_cpMc / g_cpGoodSeats / g_cpMsg / g_cpFinal。
+void BOTC_CompPlanBuild (int n) {
+    int oc;
+    int mc;
+    int goodSeats;
+    int ocAdj;
+    bool kazMode;
+
+    oc = g_cpBaseOc;
+    mc = g_cpBaseMc;
+    ocAdj = 0;
+    g_cpOutCapped = false;
+    g_cpMsg = "";
+    g_cpMsgHead = true;
+    if (g_cpTyphon) {
+        mc = mc + 1;
+    }
+    // 善良座位先把「恶魔 / 军团 / 无神论」这三种结构扣掉，再谈设置修正。
+    if (g_cpAth) {
+        mc = 0;
+        goodSeats = n;
+    }
+    else if (g_cpLegion > 0) {
+        mc = 0;
+        goodSeats = n - g_cpLegion;
+    }
+    else {
+        goodSeats = n - mc - 1;
+    }
+    if (goodSeats < 0) {
+        goodSeats = 0;
+    }
+    kazMode = (g_cpKazOut >= 0);
+    if (g_cpAth) {
+        BOTC_CompPlanNote("无神论者本局在场 → 不发放恶魔与爪牙，全部座位发放善良角色");
+        BOTC_CompPlanNote("男爵 / 教父 / 方古 / 亡骨魔 / 饕餮 / 赶尸人 / 气球驾驶员 / 隐士 / 哨兵 的配比修正本局不生效");
+    }
+    else if (g_cpLegion > 0) {
+        BOTC_CompPlanNote("军团在场 → 军团 " + IntToString(g_cpLegion) + " 名、善良角色 " + IntToString(goodSeats) + " 名");
+    }
+    else if (kazMode) {
+        oc = g_cpKazOut;
+        BOTC_CompPlanNote("外来者数量按任意数量规则随机为 " + IntToString(oc) + " 名");
+        BOTC_CompPlanNote("男爵 / 教父 / 气球驾驶员 / 隐士 / 哨兵 的 ±1 不再叠加");
+    }
+    else {
+        if (g_cpBaron) {
+            ocAdj = ocAdj + 2;
+            BOTC_CompPlanNote("男爵在场 → 外来者 +2、镇民 -2");
+        }
+        if (g_cpGfOn) {
+            if (g_cpGfPlus) {
+                ocAdj = ocAdj + 1;
+                BOTC_CompPlanNote("教父在场 → 外来者 +1、镇民 -1");
+            }
+            else {
+                ocAdj = ocAdj - 1;
+                BOTC_CompPlanNote("教父在场 → 外来者 -1、镇民 +1");
+            }
+        }
+        if (g_cpFanggu) {
+            ocAdj = ocAdj + 1;
+            BOTC_CompPlanNote("方古在场 → 外来者 +1、镇民 -1");
+        }
+        if (g_cpWanggu) {
+            ocAdj = ocAdj - 1;
+            BOTC_CompPlanNote("亡骨魔在场 → 外来者 -1、镇民 +1");
+        }
+        if (g_cpTaotie) {
+            ocAdj = ocAdj + 1;
+            BOTC_CompPlanNote("饕餮在场 → 外来者 +1、镇民 -1");
+        }
+        if (g_cpZhaishiren) {
+            ocAdj = ocAdj - 1;
+            BOTC_CompPlanNote("赶尸人在场 → 外来者 -1、镇民 +1");
+        }
+        if (g_cpBalloon) {
+            ocAdj = ocAdj + 1;
+            BOTC_CompPlanNote("气球驾驶员在场 → 外来者 +1、镇民 -1");
+        }
+        if (g_cpHermit) {
+            if (g_cpHermitPool) {
+                ocAdj = ocAdj - 1;
+                BOTC_CompPlanNote("隐士在场 → 外来者 -1（减少其他外来者）、镇民 +1");
+            }
+            else {
+                BOTC_CompPlanNote("隐士在场，但剧本没有其他外来者可减 → 外来者 -0、数量不变");
+            }
+        }
+        if (g_cpSentOn) {
+            ocAdj = ocAdj + g_cpSentAdj;
+            if (g_cpSentAdj > 0) {
+                BOTC_CompPlanNote("哨兵在场 → 外来者 +1、镇民 -1");
+            }
+            else if (g_cpSentAdj < 0) {
+                BOTC_CompPlanNote("哨兵在场 → 外来者 -1、镇民 +1");
+            }
+            else {
+                BOTC_CompPlanNote("哨兵在场 → 外来者数量不变");
+            }
+        }
+        oc = oc + ocAdj;
+    }
+    // 区间判断：先物理座位上限，再剧本池上限；两次夹断都要写明。
+    if (oc < 0) {
+        oc = 0;
+    }
+    if (oc > goodSeats) {
+        BOTC_CompPlanNote("外来者名额超过善良座位上限：" + IntToString(oc) + " → " + IntToString(goodSeats));
+        oc = goodSeats;
+    }
+    if (g_cpOutPool >= 0 && oc > g_cpOutPool) {
+        BOTC_CompPlanNote("当前剧本可分配的外来者不足：" + IntToString(oc) + " → " + IntToString(g_cpOutPool) + "，其余名额改为镇民");
+        oc = g_cpOutPool;
+        g_cpOutCapped = true;
+    }
+    if (oc < 0) {
+        oc = 0;
+    }
+    g_cpOc = oc;
+    g_cpMc = mc;
+    g_cpGoodSeats = goodSeats;
+    g_cpTc = goodSeats - oc;
+    if (g_cpTc < 0) {
+        g_cpTc = 0;
+    }
+    if (g_cpAth) {
+        g_cpFinal = "外来者 " + IntToString(oc) + " 名、镇民 " + IntToString(g_cpTc) + " 名、爪牙 0 名、恶魔 0 名";
+    }
+    else if (g_cpLegion > 0) {
+        g_cpFinal = "军团 " + IntToString(g_cpLegion) + " 名、外来者 " + IntToString(oc) + " 名、镇民 " + IntToString(g_cpTc) + " 名";
+    }
+    else {
+        g_cpFinal = "外来者 " + IntToString(oc) + " 名、镇民 " + IntToString(g_cpTc) + " 名、爪牙 " + IntToString(mc) + " 名、恶魔 1 名";
+    }
+}
+
+// 只播最终结果：先播「实际生效的设置调整」，再播按设置算出的最终配比，
+//   最后在两条路径的收尾之后由 BOTC_CompFinalActual 播「实际发放」，三者口径一致。
+void BOTC_CompPlanFlush (int who) {
+    if (who < 1 || who > 13) {
+        return;
+    }
+    if (!g_cpMsgHead) {
+        BOTC_PmStore(who, "【配比】" + g_cpMsg + "。");
+    }
+    BOTC_PmStore(who, "【配比】最终：" + g_cpFinal + "。");
+}
+
+// 【实际发放播报】（用户 2026-12-24）：按座位上的真身重新数一遍阵营，
+//   巡山人 / 唱诗男孩 / 卡扎力 / 召唤师 / 赏金猎人等收尾改动之后，这一条才是玩家看到的牌面。
+void BOTC_CompFinalActual (int who) {
+    int i;
+    int r;
+    int t;
+    int tcN;
+    int ocN;
+    int mcN;
+    int dmN;
+
+    if (who < 1 || who > 13) {
+        return;
+    }
+    tcN = 0;
+    ocN = 0;
+    mcN = 0;
+    dmN = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        r = BOTC_SeatTrueRole(i);
+        if (r < 0) {
+            continue;
+        }
+        t = BOTC_RoleTeam(r);
+        if (t == 0) {
+            tcN = tcN + 1;
+        }
+        else if (t == 1) {
+            ocN = ocN + 1;
+        }
+        else if (t == 2) {
+            mcN = mcN + 1;
+        }
+        else if (t == 3) {
+            dmN = dmN + 1;
+        }
+    }
+    BOTC_PmStore(who, "【配比】实际发放：外来者 " + IntToString(ocN) + " 名、镇民 " + IntToString(tcN) + " 名、爪牙 " + IntToString(mcN) + " 名、恶魔 " + IntToString(dmN) + " 名。");
+}
+
+// 【堤丰之首（111）· 邪恶段重排】（用户 2026-11-13 / 2026-12-24 收口）：两条路径共用。
+//   把恶魔 + 全部爪牙排成圆桌上一段连续座位，恶魔坐这一段正中（偶数名邪恶取中间偏左）；
+//   只看 g_scrSeat / g_seatList，不改任何身份，调用方随后按 g_scrSeat 顺序落位即可。
+void BOTC_CompTyphonBlock (int evilN) {
+    int n;
+    int i;
+    int j;
+    int mid;
+    int di;
+    int cnt;
+
+    n = g_seatN;
+    if (evilN < 1 || n < 1) {
+        return;
+    }
+    if (evilN > n) {
+        evilN = n;
+    }
+    mid = evilN / 2;
+    di = -1;
+    for (i = 0; i < n; i += 1) {
+        if (g_seatList[i] == g_scrSeat[0]) {
+            di = i;
+        }
+    }
+    if (di < 0) {
+        return;
+    }
+    // 恶魔留在第 0 格；其余爪牙按「先左后右」紧贴恶魔排成一段；
+    // 剩下的座位从圆桌 0 号位开始按顺序补齐（跳过邪恶段）。
+    cnt = 1;
+    for (i = 0; i < mid; i += 1) {
+        g_scrSeat[cnt] = g_seatList[(di - mid + i + n + n) % n];
+        cnt = cnt + 1;
+    }
+    for (i = 0; cnt < evilN; i += 1) {
+        g_scrSeat[cnt] = g_seatList[(di + 1 + i + n) % n];
+        cnt = cnt + 1;
+    }
+    cnt = evilN;
+    for (i = 0; i < n; i += 1) {
+        j = i;
+        if ((j - (di - mid) + n + n) % n < evilN) {
+            continue;
+        }
+        g_scrSeat[cnt] = g_seatList[j];
+        cnt = cnt + 1;
+    }
+}
+
+// 【巡山人（77）→ 落难少女（82）】（用户 2026-11-08 / 2026-12-24 收口）：两条路径共用。
+void BOTC_RangerEnsure () {
+    int i;
+    int q;
+    int r;
+    int pick;
+    int slot;
+    int candN;
+
+    if (BOTC_SeatOfRole(82) >= 2) {
+        return;
+    }
+    if (!(BOTC_SeatOfRole(77) >= 2 || BOTC_MarionetteFakeIs(77))) {
+        return;
+    }
+    pick = 0;
+    candN = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        r = BOTC_SeatTrueRole(i);
+        if (BOTC_RoleTeam(r) != 1) {
+            continue;
+        }
+        if (BOTC_ProtectTokOn(i, 140)) {
+            continue;
+        }
+        candN = candN + 1;
+        if (RandomInt(1, candN) == 1) {
+            pick = i;
+        }
+    }
+    slot = 0;
+    if (pick < 2 || RandomInt(1, 100) <= 20) {
+        candN = 0;
+        for (i = 2; i <= 13; i += 1) {
+            if (!g_seatOn[i]) {
+                continue;
+            }
+            r = BOTC_SeatTrueRole(i);
+            if (BOTC_RoleTeam(r) != 0) {
+                continue;
+            }
+            if (!BOTC_RoleNewbieSafe(r)) {
+                continue;
+            }
+            if (BOTC_ProtectTokOn(i, 8) || BOTC_ProtectTokOn(i, 49) || BOTC_ProtectTokOn(i, 140)) {
+                continue;
+            }
+            candN = candN + 1;
+            if (RandomInt(1, candN) == 1) {
+                slot = i;
+            }
+        }
+    }
+    if (slot >= 2) {
+        r = BOTC_SeatTrueRole(slot);
+        if (r >= 0) {
+            g_scrUsed[r] = false;
+        }
+        BOTC_SetSeatRole(g_teller, slot, 82);
+        BOTC_SetSeatRole(g_who[slot], slot, 82);
+        g_scrUsed[82] = true;
+        BOTC_PmStore(g_teller, "【巡山人】在场：镇民的座位（" + BOTC_NameStr(slot) + "）已换成落难少女（外来者 +1、镇民 -1）。");
+        return;
+    }
+    if (pick >= 2) {
+        r = BOTC_SeatTrueRole(pick);
+        if (r == 14) {
+            g_tokOn[(((g_teller * 14) + pick) * 256) + 8] = false;
+        }
+        if (r == 38) {
+            g_tokOn[(((g_teller * 14) + pick) * 256) + 49] = false;
+        }
+        if (r >= 0) {
+            g_scrUsed[r] = false;
+        }
+        BOTC_SetSeatRole(g_teller, pick, 82);
+        BOTC_SetSeatRole(g_who[pick], pick, 82);
+        g_scrUsed[82] = true;
+        if (r == 14) {
+            BOTC_PmStore(g_teller, "【巡山人】在场：酒鬼的座位（" + BOTC_NameStr(pick) + "）已换成落难少女，并去掉「是酒鬼」token。");
+        }
+        else if (r == 38) {
+            BOTC_PmStore(g_teller, "【巡山人】在场：疯子的座位（" + BOTC_NameStr(pick) + "）已换成落难少女，并去掉「是疯子」token。");
+        }
+        else {
+            BOTC_PmStore(g_teller, "【巡山人】在场：外来者的座位（" + BOTC_NameStr(pick) + "）已换成落难少女。");
+        }
+        return;
+    }
+    BOTC_PmStore(g_teller, "【巡山人】在场：没有可替换的外来者，也没有「无主动能力 / 一次性能力」的镇民，本局不加入落难少女。");
+}
+
+// 【唱诗男孩（108）→ 国王（104）】（用户 2026-10-10 / 2026-12-24 收口）：两条路径共用。
+void BOTC_ChoirboyEnsure () {
+    int i;
+    int r;
+
+    if (BOTC_SeatOfRole(104) >= 2) {
+        return;
+    }
+    if (BOTC_SeatOfRole(108) < 2) {
+        return;
+    }
+    r = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        if (BOTC_HasAbility(i, 108)) {
+            continue;
+        }
+        if (g_balPlus && BOTC_SeatTrueRole(i) == 72) {
+            continue;
+        }
+        if (BOTC_RoleTeam(BOTC_SeatTrueRole(i)) == 0) {
+            r = i;
+            break;
+        }
+    }
+    if (r >= 2) {
+        BOTC_SetSeatRole(g_teller, r, 104);
+        BOTC_SetSeatRole(g_who[r], r, 104);
+        BOTC_PmStore(g_teller, "【唱诗男孩】在场：镇民的座位（" + BOTC_NameStr(r) + "）已换成国王。");
+    }
+}
+
+// 【发牌中止回滚】（用户 2026-12-24）：抽不到阵营角色时不再留下半成品魔典。
+void BOTC_DealAbort (string why) {
+    int i;
+
+    for (i = 2; i <= 13; i += 1) {
+        g_mark[(g_teller * 14) + i] = 0;
+    }
+    for (i = 0; i <= c_roleIdMax; i += 1) {
+        g_scrUsed[i] = false;
+    }
+    g_dealConfirmed = false;
+    BOTC_GrimResetPerPlayer();
+    BOTC_PmStore(g_teller, "【随机配板】本次发牌未完成：" + why + "；魔典已回滚，可调整剧本后重试。");
+}
+
+// 【设置调整统一收尾】（用户 2026-12-24）：两条路径共用，顺序与随机一键发牌完全一致。
+//   ocTarget：卡扎力转换后要凑到的外来者数（-1 = 手动任意配比，不强制）。
+void BOTC_SetupAdjustRun (int ocTarget) {
+    int i;
+    int r;
+
+    // 无神论者：任何路径留下的邪恶座位都换成不在场的善良角色（保证 0 邪恶）。
+    if (BOTC_AtheistOn()) {
+        for (i = 2; i <= 13; i += 1) {
+            if (!g_seatOn[i]) {
+                continue;
+            }
+            r = BOTC_SeatTrueRole(i);
+            if (BOTC_RoleTeam(r) == 2 || BOTC_RoleTeam(r) == 3) {
+                r = BOTC_PickBoardGood();
+                if (r >= 0) {
+                    BOTC_SetSeatRole(g_teller, i, r);
+                    BOTC_SetSeatRole(g_who[i], i, r);
+                }
+            }
+        }
+        BOTC_PmStore(g_teller, "【无神论者】在场：爪牙和恶魔的座位已换成不在场的善良角色（本局没有邪恶）。");
+    }
+    // 卡扎力 / 召唤师：先改阵营结构，再谈认知卡与邻座。
+    BOTC_KazaliCompositionApply(ocTarget);
+    BOTC_SummonerInitialSetup();
+    // 炼金术士 × 提线木偶：提线木偶可能被强制登场。
+    BOTC_AlchemistMarionetteEnsure();
+    BOTC_MarionetteRoleSync();
+    // 气球驾驶员 × 提线木偶：假身份为气球驾驶员时可能 +1 外来者。
+    if (BOTC_RoleInPlay(135) || BOTC_RoleInPlay(111) || BOTC_RoleInPlay(147)) {
+        if (BOTC_MarionetteFakeIs(72)) {
+            BOTC_PmStore(g_teller, "【气球驾驶员×提线木偶】卡扎力 / 堤丰之首 / 限在场 → 外来者保持随机值，本次不再额外 +1。");
+        }
+    }
+    else {
+        BOTC_BalloonMarionetteComposition();
+    }
+    BOTC_RangerEnsure();
+    BOTC_ChoirboyEnsure();
+    if (BOTC_SeatOfRole(111) >= 2) {
+        BOTC_HfTyphonSetup();
+    }
+    BOTC_MarionetteSync();
+    // 赏金猎人：配板收尾自动转一名镇民为邪恶（无神论局保持 0 邪恶）。
+    if (!BOTC_AtheistOn()) {
+        BOTC_BountySetupEvil();
+    }
+}
+
+// 【赏金猎人 · 当前是否有可转邪恶的镇民】（用户 2026-12-24）：与 BOTC_BountyPickEvilSeat 同口径，
+//   避免「没有可转目标」时开局校验仍然要求「邪恶」token。
+bool BOTC_BountyTargetExists () {
+    int i;
+
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        if (BOTC_RoleTeam(BOTC_SeatTrueRole(i)) != 0) {
+            continue;
+        }
+        if (BOTC_RevIsPair(i)) {
+            continue;
+        }
+        return true;
+    }
+    return false;
+}
+
 // 随机发牌（说书人用）：按人数配比抽身份；抽到酒鬼时多抽一个镇民当他看到的身份，并打上"是酒鬼"
 // 【无神论随机配板 · 邪恶名额】（用户 2026-12-23）：无神论局恒为 0（不抽恶魔 / 爪牙）；
 //   其余剧本保持原口径：1 名恶魔 + 基础爪牙数。BOTC_Deal 用它决定走纯善良分支还是原分支。
@@ -118626,7 +119298,6 @@ void BOTC_Deal () {
     int tc;
     int oc;
     int outPoolN;
-    int maxOc;
     int mc;
     int i;
     int k;
@@ -118701,8 +119372,9 @@ void BOTC_Deal () {
     int mrTotal;                   // 【提线木偶竞选归类】候选座位的总权重
     int mrSc;                      // 【提线木偶竞选归类】加权抽签的滚动值
     int sentAdj;                   // 【哨兵（88）】：这一局实际生效的 -1 / 0 / +1
-    int ocAdj;                     // 【设置调整·差值累加】（百科「设置调整」优先级）：所有基础配置变动的外来者差值
-    int tcAdj;                     // 【设置调整·差值累加】（百科「设置调整」优先级）：所有基础配置变动的镇民差值
+    int kazOut;                    // 【设置调整 · 共用计算】任意数量规则掷到的外来者数（-1 = 不适用）
+    bool hermitOn;                 // 【设置调整 · 共用计算】本局隐士是否掷到 -1
+    int legionLg;                  // 【设置调整 · 共用计算】军团局的实际军团人数（0 = 非军团）
     bool xaanOut;                  // 【限（147）】：爪牙里有他 → 外来者数量同样任意
     bool hasOld;                   // 【麻脸巫婆（67）】：局内是否有总场数 >= 20 的玩家
     bool hasOldGood;               // 【失忆者（73）】：善良座位里是否有总场数 >= 20 的玩家
@@ -118712,15 +119384,6 @@ void BOTC_Deal () {
     int[16] outR;
     int[16] goodR;
     int[16] goodSeat;
-    int hfK;                       // 【堤丰之首（111）】连续邪恶座位段长度
-    int hfMid;                     // 【堤丰之首（111）】恶魔在这一段里的位置（正中）
-    int hfDi;                      // 【堤丰之首（111）】恶魔座位在圆桌座位表里的下标
-    int hfCnt;                     // 【堤丰之首（111）】回填座位序时的下标
-    int hfRestN;                   // 【堤丰之首（111）】这一段之外的座位数
-    int hfJ;                       // 【堤丰之首（111）】循环下标
-    bool hfIn;                     // 【堤丰之首（111）】该座位是否已在邪恶段里
-    int[16] hfBlock;               // 【堤丰之首（111）】邪恶段座位
-    int[16] hfRest;                // 【堤丰之首（111）】邪恶段之外的座位
     // 【自定义角色配板修正 + 强制入场】（用户 2026-12-13）：BOTC_Deal 自动发牌路径
     //   也要应用自定义角色携带的数量修正（外来者/爪牙 ±N）和强制入场角色。
     int crAdj;                     // 本轮扫描到的自定义角色索引（301..500）
@@ -119008,21 +119671,15 @@ void BOTC_Deal () {
             pick = BOTC_PickBoardLastResort(3, -1);
         }
         if (pick < 0) {
-            BOTC_PmStore(g_teller, "【随机配板】当前剧本没有可发放的恶魔，已停止发牌；不会使用剧本外角色。");
+            BOTC_DealAbort("当前剧本没有可发放的恶魔，已停止发牌；不会使用剧本外角色");
             return;
         }
         demonPick = pick;
-        // 【堤丰之首（111）】（用户 2026-11-13）：设置 +1 爪牙 ----
-        //   不再靠事后把一名善良玩家改成爪牙再换座位：这里直接在配比里多抽一名爪牙、
-        //   少发一个善良角色，后面按「邪恶相邻、恶魔居中」的座位序发牌。
+        // 【堤丰之首（111）】（用户 2026-12-24 收口）：这里只负责「多抽一名爪牙」；
+        //   少发的善良角色与「邪恶相邻、恶魔居中」的座位重排，统一交给两条路径共用的
+        //   BOTC_CompPlanBuild / BOTC_CompTyphonBlock，避免军团局或叠加修正时被算错。
         if (pick == 111) {
             mc = mc + 1;
-            if (tc > 0) {
-                tc = tc - 1;
-            }
-            else if (oc > 0) {
-                oc = oc - 1;
-            }
         }
         // 【座位优先序】（用户 2026-11-03）：恶魔 / 爪牙座位按总场数和上一场阵营重新排位
         BOTC_DealSeatOrder(pick);
@@ -119036,52 +119693,11 @@ void BOTC_Deal () {
             }
         }
         g_dealNoHag = !hasOld;
-        // 【堤丰之首（111）】（用户 2026-11-13）：邪恶全部邻座、恶魔坐正中 ----
-        //   不换座位：只重排「发牌座位序」，让恶魔 / 全部爪牙落在圆桌上一段连续的座位里，
-        //   恶魔占这一段的正中（偶数名邪恶时取中间偏左那个位）。
+        // 【堤丰之首（111）】（用户 2026-11-13 / 2026-12-24 收口）：邪恶全部邻座、恶魔坐正中 ----
+        //   不换座位：只重排「发牌座位序」，让恶魔 / 全部爪牙落在圆桌上一段连续的座位里。
+        //   与手动配板共用 BOTC_CompTyphonBlock，两套路径不再各写一份。
         if (pick == 111) {
-            hfK = mc + 1;
-            if (hfK > n) {
-                hfK = n;
-            }
-            hfMid = (hfK - 1) / 2;
-            hfDi = -1;
-            for (i = 0; i < n; i += 1) {
-                if (g_seatList[i] == g_scrSeat[0]) {
-                    hfDi = i;
-                }
-            }
-            if (hfDi >= 0 && hfK >= 1) {
-                for (i = 0; i < hfK; i += 1) {
-                    hfBlock[i] = g_seatList[(hfDi - hfMid + i + n + n) % n];
-                }
-                hfRestN = 0;
-                for (i = 0; i < n; i += 1) {
-                    q = g_seatList[i];
-                    hfIn = false;
-                    for (hfJ = 0; hfJ < hfK; hfJ += 1) {
-                        if (hfBlock[hfJ] == q) {
-                            hfIn = true;
-                        }
-                    }
-                    if (!hfIn) {
-                        hfRest[hfRestN] = q;
-                        hfRestN = hfRestN + 1;
-                    }
-                }
-                g_scrSeat[0] = hfBlock[hfMid];
-                hfCnt = 0;
-                for (i = 0; i < hfK; i += 1) {
-                    if (i == hfMid) {
-                        continue;
-                    }
-                    hfCnt = hfCnt + 1;
-                    g_scrSeat[hfCnt] = hfBlock[i];
-                }
-                for (i = 0; i < hfRestN; i += 1) {
-                    g_scrSeat[hfK + i] = hfRest[i];
-                }
-            }
+            BOTC_CompTyphonBlock(mc + 1);
         }
         g_mark[(g_teller * 14) + g_scrSeat[pos]] = pick + 1;
         pos = pos + 1;
@@ -119165,7 +119781,7 @@ void BOTC_Deal () {
                 pick = BOTC_PickBoardLastResort(2, -1);
             }
             if (pick < 0) {
-                BOTC_PmStore(g_teller, "【随机配板】当前剧本没有可发放的爪牙，已停止发牌；不会使用剧本外角色。");
+                BOTC_DealAbort("当前剧本没有可发放的爪牙，已停止发牌；不会使用剧本外角色");
                 return;
             }
             if (pick == 20) {
@@ -119213,7 +119829,7 @@ void BOTC_Deal () {
                     pick = BOTC_PickBoardLastResort(2, -1);
                 }
                 if (pick < 0) {
-                    BOTC_PmStore(g_teller, "【随机配板】当前剧本没有可替换麻脸巫婆的爪牙，已停止发牌；不会使用剧本外角色。");
+                    BOTC_DealAbort("当前剧本没有可替换麻脸巫婆的爪牙，已停止发牌；不会使用剧本外角色");
                     return;
                 }
                 if (pick == 20) {
@@ -119226,52 +119842,9 @@ void BOTC_Deal () {
             }
         }
     }
-    // 【设置调整·差值累加】（百科「设置调整」优先级）：所有基础配置变动先累计 ocAdj/tcAdj，
-    //   最后一次性 clamp 再应用，避免多条调整叠加时中间状态出现负外来者，与百科
-    //   「先加总所有变化、再判断外来者数量区间」的顺序对齐。
-    ocAdj = 0;
-    tcAdj = 0;
-    if (baron == 1) {
-        ocAdj = ocAdj + 2;
-        tcAdj = tcAdj - 2;
-        BOTC_PmStore(g_teller, "【配比】男爵在场 → 外来者 +2、镇民 -2。");
-    }
-    // 教父（39）：严格按本局方向执行 -1 或 +1，不再因低人数静默变成不调整。
-    if (godfather == 1) {
-        if (g_gfPlus) {
-            ocAdj = ocAdj + 1;
-            tcAdj = tcAdj - 1;
-            BOTC_PmStore(g_teller, "【配比】教父在场 → 外来者 +1、镇民 -1。");
-        }
-        else {
-            ocAdj = ocAdj - 1;
-            tcAdj = tcAdj + 1;
-            BOTC_PmStore(g_teller, "【配比】教父在场 → 外来者 -1、镇民 +1。");
-        }
-    }
-    // 【方古（68）/ 亡骨魔（69）/ 饕餮（154）】强制设置修正
-    if (demonPick == 68) {
-        ocAdj = ocAdj + 1;
-        tcAdj = tcAdj - 1;
-        BOTC_PmStore(g_teller, "【配比】方古在场 → 外来者 +1、镇民 -1。");
-    }
-    if (demonPick == 69) {
-        ocAdj = ocAdj - 1;
-        tcAdj = tcAdj + 1;
-        BOTC_PmStore(g_teller, "【配比】亡骨魔在场 → 外来者 -1、镇民 +1。");
-    }
-    if (demonPick == 154) {
-        ocAdj = ocAdj + 1;
-        tcAdj = tcAdj - 1;
-        BOTC_PmStore(g_teller, "【配比】饕餮在场 → 外来者 +1、镇民 -1。");
-    }
-    // 【赶尸人（126）】：[-1 外来者]
-    // 【设置调整只认真身】（用户 2026-11-12）：以为自己是赶尸人的不触发
-    if (BOTC_SeatOfRole(126) >= 2) {
-        ocAdj = ocAdj - 1;
-        tcAdj = tcAdj + 1;
-        BOTC_PmStore(g_teller, "【配比】赶尸人在场 → 外来者 -1、镇民 +1。");
-    }
+    // 【设置调整 · 统一配比】（用户 2026-12-24 收口）：男爵 / 教父 / 方古 / 亡骨魔 / 饕餮 /
+    //   赶尸人 / 气球驾驶员 / 隐士 / 哨兵 以及任意数量外来者，全部改为 BOTC_CompPlanBuild 的输入，
+    //   先加总、再按座位上限与剧本池上限收敛，最后只播最终值（不再逐条先播再改）。
     // 【小怪宝（112）】（用户 2026-10-10）：随机发牌抽到小怪宝 → **把他移除**，那一格（恶魔位）改发一个爪牙；
     //   小怪宝本人不会发到任何玩家手里（疯子也不会认知自己是小怪宝，见下面疯子认知段）。
     //   于是这一局没有「真身是恶魔」的玩家 —— 恶魔身份完全靠「是恶魔（小怪宝）」那枚 token（说书人自己挪）。
@@ -119281,11 +119854,19 @@ void BOTC_Deal () {
             r = BOTC_PickBoardLastResort(2, -1);
         }
         if (r < 0) {
-            BOTC_PmStore(g_teller, "【随机配板】当前剧本没有可用于小怪宝局的爪牙，已停止发牌；不会使用剧本外角色。");
+            BOTC_DealAbort("当前剧本没有可用于小怪宝局的爪牙");
             return;
         }
         g_mark[(g_teller * 14) + g_scrSeat[0]] = r + 1;      // 恶魔那一格（第 0 个座位）改成爪牙
         demonPick = r;
+        // 【补抽到男爵 / 教父】（用户 2026-12-24）：他们同样改配比，旧写法漏了这两步，
+        //   开局校验会按「男爵 +2 / 教父 ±1」要求，实际却按基础数发牌而被拦。
+        if (r == 20) {
+            baron = 1;
+        }
+        if (r == 39) {
+            godfather = 1;
+        }
         // 【小怪宝局判定】（用户 2026-12-17）：本局爪牙角色 = 基础爪牙 + 恶魔那一格，
         //   正好等于 BOTC_LmMinionNeed()（5–9 人 2 名 / 10–12 人 3 名）；正式开始时还会按真值行复核。
         g_lmOn = (mc + 1 == BOTC_LmMinionNeed());
@@ -119335,11 +119916,8 @@ void BOTC_Deal () {
             }
         }
     }
-    // 【气球驾驶员（72）】（用户 2026-09-23）：他是镇民，抽牌之前定不了他会不会在场，
-    //   而这局掷到「+1」就必须外来者 +1、镇民 -1（不然提示写着 +1，牌面却只有一个外来者）。
-    //   所以掷到 +1 就直接把他钉进场：配比先改，抽镇民的时候再把他塞进池子。
-    // 【纯随机 0..4】（用户 2026-11-14）：卡扎力 / 堤丰之首 / 限 局的外来者数量以随机值为准，
-    //   气球驾驶员的 +1 不额外叠加，也不再把他钉进场。
+    // 【气球驾驶员（72）/ 隐士（174）/ 哨兵（88）/ 任意数量外来者】——共用配比计算的输入。
+    //   这里只判定「本局是否真的按这个方向调整」，播报与收敛都交给 BOTC_CompPlanBuild。
     balloon = 0;
     if (g_balPlus) {
         for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
@@ -119347,43 +119925,19 @@ void BOTC_Deal () {
                 balloon = 1;
             }
         }
-        if (balloon == 1) {
-            if (demonPick == 135 || demonPick == 111 || BOTC_SeatOfRole(147) >= 2) {
-                BOTC_PmStore(g_teller, "【配比】卡扎力 / 堤丰之首 / 限在场 → 外来者数量保持随机 0..4，气球驾驶员的 +1 不额外叠加。");
-                balloon = 0;              // 不把气球驾驶员钉进场，纯随机名额为准
-            }
-            else {
-                ocAdj = ocAdj + 1;
-                tcAdj = tcAdj - 1;
-                BOTC_PmStore(g_teller, "【配比】气球驾驶员在场 → 外来者 +1、镇民 -1。");
-            }
-        }
     }
-    // 【隐士（174）】（用户 2026-12-23 改口）：隐士照常参与随机配板，抽到就在场。
-    //   掷到「-1」时只减少**其他**外来者，不能减隐士本人；剧本里没有其他外来者可减时按 -0 处理。
+    hermitOn = false;
     if (BOTC_BoardHasRole(174) && g_hermitMinus) {
-        if (demonPick == 135 || demonPick == 111 || BOTC_SeatOfRole(147) >= 2) {
-            BOTC_PmStore(g_teller, "【配比】卡扎力 / 堤丰之首 / 限在场 → 外来者数量保持随机 0..4，隐士的 -1 不额外叠加。");
-        }
-        else {
-            outPoolN = 0;
-            for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
-                r = g_boardRole[(g_board * 256) + i];
-                if (BOTC_RoleTeam(r) == 1 && r != 174 && r != 38) {
-                    outPoolN = outPoolN + 1;
-                }
-            }
-            if (outPoolN > 0) {
-                ocAdj = ocAdj - 1;
-                tcAdj = tcAdj + 1;
-                BOTC_PmStore(g_teller, "【配比】隐士在场 → 外来者 -1（减少其他外来者）、镇民 +1。");
-            }
-            else {
-                BOTC_PmStore(g_teller, "【配比】隐士在场，没有其他外来者可减 → 外来者 -0、数量不变。");
-            }
+        hermitOn = true;
+    }
+    k = 0;
+    for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
+        r = g_boardRole[(g_board * 256) + i];
+        if (BOTC_RoleTeam(r) == 1 && r != 174 && r != 38) {
+            k = k + 1;
         }
     }
-    // 【哨兵（88）】严格保留本局掷到的 -1 / 0 / +1，不再被人为的 1..4 上限改成 0。
+    g_cpHermitPool = (k > 0);
     sentAdj = 0;
     if (g_legacyOn[88]) {
         if (g_sentSeeded == false) {
@@ -119398,77 +119952,31 @@ void BOTC_Deal () {
             g_sentSeeded = true;
         }
         sentAdj = g_sentAdjust;
-        ocAdj = ocAdj + sentAdj;
-        tcAdj = tcAdj - sentAdj;
-        if (sentAdj > 0) {
-            BOTC_PmStore(g_teller, "【配比】哨兵在场 → 外来者 +1、镇民 -1。");
-        }
-        else if (sentAdj < 0) {
-            BOTC_PmStore(g_teller, "【配比】哨兵在场 → 外来者 -1、镇民 +1。");
-        }
-        else {
-            BOTC_PmStore(g_teller, "【配比】哨兵在场 → 外来者数量不变。");
-        }
     }
-    // 【设置调整·统一应用差值】：所有基础配置变动已累计到 ocAdj/tcAdj，这里一次性应用，
-    //   避免中间状态 oc < 0 后再被 clamp 回 0 时丢失部分调整；百科要求先加总再判断区间。
-    oc = oc + ocAdj;
-    tc = tc + tcAdj;
-    // 角色设置修正之后不再做 4 → 3 / >4 → 4 收敛；军团与任意数量恶魔另走自己的规则。
     xaanOut = (BOTC_SeatOfRole(147) >= 2);
-    // 【卡扎力（135）/ 堤丰之首（111）/ 限（147）· 任意数量外来者】（用户 2026-11-14 / 2026-12-11）：
-    //   这些角色在设置时可以把外来者改成任意数量；随机配板时按当前恶魔掷出 0..4 名：
-    //   堤丰之首 0=20% / 1=35% / 2=35% / 3=10% / 4=0%；卡扎力 / 限 0=15% / 1=35% / 2=15% / 3=35% / 4=0%。
-    //   名额在镇民里增减，场上总人数不变。
+    kazOut = -1;
     if (demonPick == 135 || demonPick == 111 || xaanOut) {
-        // 外来者池不够时按实际可发数量收敛，避免抽到板子里没有的外来者
+        // 外来者数量按任意数量规则随机；池不够时按实际可发数量收敛。
         k = 0;
         for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
             if (BOTC_RoleTeam(g_boardRole[(g_board * 256) + i]) == 1) {
                 k = k + 1;
             }
         }
-        if (k > tc + oc) {
-            k = tc + oc;
+        gd = n - mc - 1;
+        if (gd < 0) {
+            gd = 0;
         }
-        k = BOTC_KazOutsiderRoll(k, demonPick);
-        if (k != oc) {
-            tc = tc + oc - k;
-            oc = k;
+        if (k > gd) {
+            k = gd;
         }
-        if (demonPick == 135 || demonPick == 111) {
-            BOTC_PmStore(g_teller, "【配比】" + g_roleName[demonPick] + "在场 → 外来者随机为 " + IntToString(oc) + " 名、镇民 " + IntToString(tc) + " 名。");
-        }
-        else {
-            BOTC_PmStore(g_teller, "【配比】限在场 → 外来者随机为 " + IntToString(oc) + " 名、镇民 " + IntToString(tc) + " 名。");
-        }
+        kazOut = BOTC_KazOutsiderRoll(k, demonPick);
+        // 任意数量局不再叠加气球驾驶员 / 隐士的 ±1，也不把气球驾驶员钉进场。
+        balloon = 0;
+        hermitOn = false;
     }
-    // 仅保留物理边界：外来者不能少于 0，也不能占掉恶魔与爪牙座位；镇民拿剩余名额。
-    // 【无神论局没有恶魔座位】（2026-12-23）：全部 n 个座位都可以分给善良角色。
-    if (g_athDeal) {
-        maxOc = n - mc;
-    }
-    else {
-        maxOc = n - mc - 1;
-    }
-    if (maxOc < 0) {
-        maxOc = 0;
-    }
-    if (oc < 0) {
-        oc = 0;
-    }
-    if (oc > maxOc) {
-        oc = maxOc;
-    }
-    tc = maxOc - oc;
-    // 【外来者：按板子抽（酒鬼 = 14）；先记进 outR，最后和镇民一起按「萌新优先」发到座位】
-    // 【军团局：外来者最多 1 名】（用户 2026-11-10）：气球驾驶员 / 哨兵等后续配比调整
-    //   也不能把军团局的外来者顶到 2 名，多出来的名额改回镇民。
-    if (demonPick == 94 && oc > 1) {
-        tc = tc + (oc - 1);
-        oc = 1;
-    }
-    // 【军团局 · 酒鬼赏金猎人】（用户 2026-11-10）：8 / 9 名军团时，极低概率保留 1 个外来者位给酒鬼
+    // 【军团局 · 酒鬼赏金猎人】（用户 2026-11-10 / 2026-12-24 收口）：8 / 9 名军团时保留 1 个外来者位给酒鬼。
+    //   必须在 BOTC_CompPlanBuild 之前收敛，否则播报的最终名额与实际发牌不一致。
     if (demonPick == 94 && bounty == 2) {
         if (oc < 1) {
             if (tc > 1) {
@@ -119480,8 +119988,8 @@ void BOTC_Deal () {
             }
         }
     }
-    // 【外来者配额不能超过当前剧本的可抽数量】：角色修正可能把外来者名额加到超过剧本池，
-    //   旧逻辑随后会退回全局 13..16，导致剧本外角色混入。这里先把超出的名额转回镇民。
+    // 【外来者池】：与 BOTC_PickBoardRoleKind 完全同口径（去重 / 克星互斥 / 无神论 5% / 军团赏金），
+    //   池计数不再比实际可抽宽松 —— 否则兜底会推进到重复或互斥角色。
     outPoolN = 0;
     for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
         r = g_boardRole[(g_board * 256) + i];
@@ -119491,17 +119999,56 @@ void BOTC_Deal () {
         if (BOTC_RoleTeam(r) != 1 || r == 38) {
             continue;
         }
-        // 【隐士（174）】（用户 2026-12-23 改口）：正常参与抽取；-1 只减少其他外来者，不排除他。
         if (g_scrUsed[r] && !(g_athDeal && !BOTC_DealRoleSingleton(r))) {
+            continue;
+        }
+        if (r == 101 && g_scrUsed[100]) {
+            continue;
+        }
+        if (r == 100 && g_scrUsed[101]) {
+            continue;
+        }
+        if (BOTC_ActorJinxUsedConflict(r)) {
+            continue;
+        }
+        // 无神论局：政客 / 食人魔只有 5% 会抽到，池计数按「不算满」处理。
+        if (g_athDeal && (r == 97 || r == 148)) {
             continue;
         }
         outPoolN = outPoolN + 1;
     }
-    if (oc > outPoolN) {
-        BOTC_PmStore(g_teller, "【配比】当前剧本可分配的外来者不足，外来者数量从 " + IntToString(oc) + " 调整为 " + IntToString(outPoolN) + "，其余名额改为镇民。");
-        tc = tc + oc - outPoolN;
-        oc = outPoolN;
+    // 【设置调整 · 统一配比计算】（用户 2026-12-24）：两条路径共用，先加总再收敛，最后只播最终值。
+    BOTC_CompPlanReset();
+    g_cpBaseTc = tc;
+    g_cpBaseOc = oc;
+    g_cpBaseMc = mc;
+    g_cpAth = g_athDeal;
+    legionLg = 0;
+    if (demonPick == 94) {
+        legionLg = lg;
     }
+    g_cpLegion = legionLg;
+    g_cpBaron = (baron == 1);
+    g_cpGfOn = (godfather == 1);
+    g_cpGfPlus = g_gfPlus;
+    g_cpFanggu = (demonPick == 68);
+    g_cpWanggu = (demonPick == 69);
+    g_cpTaotie = (demonPick == 154);
+    g_cpZhaishiren = (BOTC_SeatOfRole(126) >= 2);
+    g_cpBalloon = (balloon == 1);
+    g_cpHermit = hermitOn;
+    g_cpSentOn = g_legacyOn[88];
+    g_cpSentAdj = sentAdj;
+    g_cpKazOut = kazOut;
+    g_cpXaan = xaanOut;
+    g_cpOutPool = outPoolN;
+    BOTC_CompPlanBuild(n);
+    oc = g_cpOc;
+    tc = g_cpTc;
+    mc = g_cpMc;
+    BOTC_CompPlanFlush(g_teller);
+    // 【外来者：按板子抽（酒鬼 = 14）；先记进 outR，最后和镇民一起按「萌新优先」发到座位】
+    // （军团「外来者最多 1 名」与「酒鬼赏金猎人」已在 BOTC_CompPlanBuild 之前收敛，这里不再二次调整。）
     // 【疯子 10% 登场】（用户 2026-11-24）：每次随机配板独立掷一次，只有 10% 会把疯子放进外来者位。
     //   BOTC_PickBoardRole 抽外来者时一律跳过疯子，这里通过判定后直接钉进一个外来者格，
     //   保证疯子出现概率就是 10%，不会因为外来者格数不同而漂移。
@@ -119518,21 +120065,10 @@ void BOTC_Deal () {
         else {
             pick = BOTC_PickBoardRole(1);
             if (pick < 0) {
-                // 正常配额已按 outPoolN 收紧；此兜底仍只在当前剧本内找外来者，禁止全局 role 13..16。
-                for (k = 0; k < g_boardRoleN[g_board]; k += 1) {
-                    r = g_boardRole[(g_board * 256) + k];
-                    if (!BOTC_RoleIdValid(r)) {
-                        continue;
-                    }
-                    if (r == 38) {
-                        continue;                // 疯子只由上面的 10% 判定放入，兜底不得绕过
-                    }
-                    if (BOTC_RoleTeam(r) == 1) {
-                        pick = r;
-                        g_scrUsed[r] = true;
-                        break;
-                    }
-                }
+                // 【兜底走统一抽取】（用户 2026-12-24）：旧写法手写循环只看「剧本 + 阵营 1 + 不是 38」，
+                //   会绕过 g_scrUsed 去重、克星互斥与无神论 5%，可能发出重复或互斥的外来者。
+                //   这里直接复用 BOTC_PickBoardRoleKind（它自带同口径过滤与三段兜底）。
+                pick = BOTC_PickBoardRoleKind(1, -1);
             }
             outR[i] = pick;
         }
@@ -119580,7 +120116,7 @@ void BOTC_Deal () {
                 g_scrRole[i] = BOTC_PickBoardLastResort(0, -1);
             }
             if (g_scrRole[i] < 0) {
-                BOTC_PmStore(g_teller, "【随机配板】当前剧本没有可发放的镇民，已停止发牌；不会使用剧本外角色。");
+                BOTC_DealAbort("当前剧本没有可发放的镇民，已停止发牌；不会使用剧本外角色");
                 return;
             }
         }
@@ -119689,16 +120225,21 @@ void BOTC_Deal () {
             g_scrUsed[72] = true;
         }
     }
-    // 【村夫（105）】（用户 2026-10-10）：[+0~2 村夫] —— 本局的村夫总数 = 1 + 摇到的数（摇到 0 就只靠随机抽）。
-    //   多出来的村夫顶掉一个别的镇民（跟气球驾驶员那条「钉进场」同一个做法）。
-    if (BOTC_BoardHasRole(105) && g_villRoll > 0 && tc > 0) {
+    // 【村夫（105）】（用户 2026-10-10 / 2026-12-24 收口）：[+0~2 村夫] —— 本局村夫总数 = 1 + 摇到的数，
+    //   摇到 0 也保证 1 名（旧写法在 40% 分支直接跳过，和设置说明不符）。
+    if (BOTC_BoardHasRole(105) && tc > 0) {
         k = 0;
         for (i = 0; i < tc; i += 1) {
             if (g_scrRole[i] == 105) {
                 k = k + 1;
             }
         }
-        k = 1 + g_villRoll - k;              // 还差几个才够
+        if (k < 1 + g_villRoll) {
+            k = 1 + g_villRoll - k;              // 还差几个才够
+        }
+        else {
+            k = 0;
+        }
         for (i = 0; i < k; i += 1) {
             pick = RandomInt(0, tc - 1);
             // 【军团局】罂粟种植者占着第 0 格时，村夫尽量顶掉别的镇民
@@ -119712,7 +120253,7 @@ void BOTC_Deal () {
                 continue;                   // 这一格本来就是村夫
             }
             // 【设置调整只认真身】（用户 2026-11-12）：气球驾驶员掷到 +1 钉进场的那一格不顶掉
-            if (g_balPlus && g_scrRole[pick] == 72) {
+            if (balloon == 1 && g_scrRole[pick] == 72) {
                 continue;
             }
             if (g_scrRole[pick] >= 0) {
@@ -119721,15 +120262,41 @@ void BOTC_Deal () {
             g_scrRole[pick] = 105;
             g_scrUsed[105] = true;
         }
+        candN = 0;
+        for (i = 0; i < tc; i += 1) {
+            if (g_scrRole[i] == 105) {
+                candN = candN + 1;
+            }
+        }
+        BOTC_PmStore(g_teller, "【配比】村夫在场 → 村夫 " + IntToString(candN) + " 名（设置要求 1 + " + IntToString(g_villRoll) + " 名）。");
     }
     // 【无神论者】（用户 2026-11-12）：本局掷到无神论者 → 钉进一个镇民位（顶掉随机一名镇民）。
     //   放在气球驾驶员 / 村夫这些「钉进场」之后，避免被它们顶掉；上面的抽取已经跳过 83。
     if (g_athDeal && tc > 0 && !g_scrUsed[83]) {
-        k = RandomInt(0, tc - 1);
-        if (g_scrRole[k] >= 0) {
-            g_scrUsed[g_scrRole[k]] = false;
+        // 【不要顶掉已钉入的设置角色】（用户 2026-12-24）：气球驾驶员 / 村夫 / 罂粟种植者 / 失忆者
+        //   都是按设置「保证在场」的牌，83 顶进去会让刚才播报的「某角色在场」与实际不符。
+        slot = -1;
+        candN = 0;
+        for (i = 0; i < tc; i += 1) {
+            r = g_scrRole[i];
+            if (r < 0 || r == 83) {
+                continue;
+            }
+            if (r == 72 || r == 105 || r == 86 || r == 73) {
+                continue;
+            }
+            candN = candN + 1;
+            if (RandomInt(1, candN) == 1) {
+                slot = i;
+            }
         }
-        g_scrRole[k] = 83;
+        if (slot < 0) {
+            slot = RandomInt(0, tc - 1);
+        }
+        if (g_scrRole[slot] >= 0) {
+            g_scrUsed[g_scrRole[slot]] = false;
+        }
+        g_scrRole[slot] = 83;
         g_scrUsed[83] = true;
         BOTC_PmStore(g_teller, "【配比】无神论者（83）本局在场。");
     }
@@ -120129,6 +120696,11 @@ void BOTC_Deal () {
             if (g_scrRole[i] == 73 || g_scrRole[i] == 118) {
                 continue;                // 失忆者 / 悟道者保留
             }
+            // 【村夫 / 气球驾驶员 保留】（用户 2026-12-24）：这两张是按设置「保证在场」的牌，
+            //   被死亡能力上限顶掉会让配比播报与实际不符。
+            if (g_scrRole[i] == 105 || g_scrRole[i] == 72) {
+                continue;
+            }
             slot = i;
             break;
         }
@@ -120190,7 +120762,9 @@ void BOTC_Deal () {
                 crKj = crKj + 1;
             }
             // 应用：外来者 ±N。如果超出当前实际名额，先不调整数组，只由下面的校准循环补齐。
-            if (crPick1 > 0 && oc + crPick1 <= maxOc) {
+            // 【上限口径】（用户 2026-12-24）：不再引用已删除的 maxOc，直接用「善良座位 = tc + oc」判断。
+            crKj = oc;
+            if (crPick1 > 0 && crPick1 <= tc) {
                 crHave = oc;
                 crWant = oc + crPick1;
                 // 从 outR[] 之外的当前板子外来者里抽（候选未使用）
@@ -120288,23 +120862,29 @@ void BOTC_Deal () {
             // 【配比风格统一】（用户 2026-12-14）：把「【配板修正】XXX：+Y 外来者」改成
             //   跟男爵/教父同款的「【配比】XXX在场 → 外来者 +Y、镇民 -N。」句式，
             //   先攒完整一句再统一输出，避免在循环里逐段拼。
-            if (crPick1 >= 0) {
+            if (crKj != oc) {
                 if (crAdjHead) {
-                    crAdjMsg = "外来者 +" + IntToString(crPick1) + "、镇民 " + IntToString(0 - crPick1);
                     crAdjHead = false;
                 }
                 else {
-                    crAdjMsg = crAdjMsg + "；外来者 +" + IntToString(crPick1) + "、镇民 " + IntToString(0 - crPick1);
+                    crAdjMsg = crAdjMsg + "；";
+                }
+                if (oc > crKj) {
+                    crAdjMsg = crAdjMsg + "外来者 +" + IntToString(oc - crKj) + "、镇民 -" + IntToString(oc - crKj);
+                }
+                else {
+                    crAdjMsg = crAdjMsg + "外来者 -" + IntToString(crKj - oc) + "、镇民 +" + IntToString(crKj - oc);
                 }
             }
-            else {
+            else if (crPick1 != 0) {
+                // 【未生效要说清楚】（用户 2026-12-24）：旧写法不管有没有真的改名额都播「+N」。
                 if (crAdjHead) {
-                    crAdjMsg = "外来者 " + IntToString(crPick1) + "、镇民 +" + IntToString(0 - crPick1);
                     crAdjHead = false;
                 }
                 else {
-                    crAdjMsg = crAdjMsg + "；外来者 " + IntToString(crPick1) + "、镇民 +" + IntToString(0 - crPick1);
+                    crAdjMsg = crAdjMsg + "；";
                 }
+                crAdjMsg = crAdjMsg + "外来者 " + IntToString(crPick1) + " 未生效（受善良座位上限限制）";
             }
         }
         crPick2 = 0;
@@ -120362,6 +120942,9 @@ void BOTC_Deal () {
                     //   爪牙占 g_scrSeat[1..mc-1]，下一个爪牙应该落在 g_scrSeat[mc]，原本是善良座位开头。
                     //   我们直接把该位置的善良角色标记作废（g_mark 写在后面 goodR 循环），这里只记录在 outR/g_scrRole 调整。
                     g_mark[(g_teller * 14) + g_scrSeat[mc]] = pick + 1;
+                    // 【善良发座起点同步前移】（用户 2026-12-24）：多出来的爪牙占的是 g_scrSeat[mc]，
+                    //   而善良发座正好从 pos = mc 开始写；不同步 pos 会把刚发的爪牙覆盖回镇民。
+                    pos = pos + 1;
                 }
                 // 压缩 g_scrRole[]
                 k = 0;
@@ -120428,23 +121011,29 @@ void BOTC_Deal () {
                     g_scrRole[tc - 1] = crAdd;
                 }
             }
-            if (crPick2 >= 0) {
+            crKj = mc;
+            if (crKj != mc) {
                 if (crAdjHead) {
-                    crAdjMsg = "爪牙 +" + IntToString(crPick2) + "、镇民 " + IntToString(0 - crPick2);
                     crAdjHead = false;
                 }
                 else {
-                    crAdjMsg = crAdjMsg + "；爪牙 +" + IntToString(crPick2) + "、镇民 " + IntToString(0 - crPick2);
+                    crAdjMsg = crAdjMsg + "；";
+                }
+                if (mc > crKj) {
+                    crAdjMsg = crAdjMsg + "爪牙 +" + IntToString(mc - crKj) + "、镇民 -" + IntToString(mc - crKj);
+                }
+                else {
+                    crAdjMsg = crAdjMsg + "爪牙 -" + IntToString(crKj - mc) + "、镇民 +" + IntToString(crKj - mc);
                 }
             }
-            else {
+            else if (crPick2 != 0) {
                 if (crAdjHead) {
-                    crAdjMsg = "爪牙 " + IntToString(crPick2) + "、镇民 +" + IntToString(0 - crPick2);
                     crAdjHead = false;
                 }
                 else {
-                    crAdjMsg = crAdjMsg + "；爪牙 " + IntToString(crPick2) + "、镇民 +" + IntToString(0 - crPick2);
+                    crAdjMsg = crAdjMsg + "；";
                 }
+                crAdjMsg = crAdjMsg + "爪牙 " + IntToString(crPick2) + " 未生效（剧本爪牙或镇民不足）";
             }
         }
         // ±任意：不自动算名额，只在提示里说明
@@ -120931,7 +121520,7 @@ void BOTC_Deal () {
             pick = BOTC_PickBoardLastResort(0, -1);
         }
         if (pick < 0) {
-            BOTC_PmStore(g_teller, "【随机配板】当前剧本没有可补发的镇民，已停止发牌；不会使用剧本外角色。");
+            BOTC_DealAbort("当前剧本没有可补发的镇民，已停止发牌；不会使用剧本外角色");
             return;
         }
         g_mark[(g_teller * 14) + q] = pick + 1;
@@ -121150,172 +121739,16 @@ void BOTC_Deal () {
     for (i = 2; i <= 13; i += 1) {
         BOTC_HermitCogSync(i);
     }
-    // 【卡扎力（135）】转换后保持本次随机得到的全场外来者总数，不再额外叠加。
-    BOTC_KazaliCompositionApply(oc);
-    BOTC_SummonerInitialSetup();
     // 【正式开局 · 首夜标记】（用户 2026-11-09）：占卜师 / 半兽人 / 解谜大师 / 水手 / 弄臣 /
     //   茶艺师 / 酒保 / 暴风捕手 不再在随机发牌阶段打标记，
     //   改到游戏正式开始、进入首夜时由 BOTC_GameStartGo() 调用 BOTC_OpeningMarkSync() 统一结算。
     // 伪装口供：**不自动安排**（用户要求），只提醒邪恶玩家自己挑
     BOTC_ClaimHint();
-    // 无神论者（83）在场：本局没有邪恶角色（爪牙 / 恶魔的座位换成不在场的善良角色）
-    if (BOTC_AtheistOn()) {
-        for (i = 2; i <= 13; i += 1) {
-            if (!g_seatOn[i]) {
-                continue;
-            }
-            r = BOTC_SeatTrueRole(i);
-            if (BOTC_RoleTeam(r) == 2 || BOTC_RoleTeam(r) == 3) {
-                r = BOTC_PickBoardGood();
-                if (r >= 0) {
-                    BOTC_SetSeatRole(g_teller, i, r);
-                    BOTC_SetSeatRole(g_who[i], i, r);
-                }
-            }
-        }
-        BOTC_PmStore(g_teller, "【无神论者】在场：爪牙和恶魔的座位已换成不在场的善良角色（本局没有邪恶）。");
-    }
-    // 【炼金术士 × 提线木偶】（用户 2026-11-12）：炼金术士在场 → 提线木偶一定在场。
-    //   先创建提线木偶并分配假身份，后面的巡山人 / 气球驾驶员设置调整才能读到他的假身份。
-    BOTC_AlchemistMarionetteEnsure();
-    BOTC_MarionetteRoleSync();
-    // 【气球驾驶员 × 提线木偶】（用户 2026-11-12）：假身份为气球驾驶员时可能 +1 外来者。
-    // 【纯随机 0..4】（用户 2026-11-14）：卡扎力 / 堤丰之首 / 限 局以随机值为准，不再额外 +1。
-    if (BOTC_RoleInPlay(135) || BOTC_RoleInPlay(111) || BOTC_RoleInPlay(147)) {
-        if (BOTC_MarionetteFakeIs(72)) {
-            BOTC_PmStore(g_teller, "【气球驾驶员×提线木偶】卡扎力 / 堤丰之首 / 限在场 → 外来者保持随机 0..4，本次不再额外 +1。");
-        }
-    }
-    else {
-        BOTC_BalloonMarionetteComposition();
-    }
-    // 巡山人（77）在场：必定有一个外来者是落难少女（82）
-    //   用户 2026-11-08：大概率把一名外来者换成落难少女；小概率改为把一名
-    //   「无主动能力 / 一次性能力」的镇民转成外来者落难少女（外来者 +1、镇民 -1）。
-    //   没有可换的外来者时必定走镇民那条路，保证巡山人在场必有落难少女。
-    // 【设置调整只认真身】（用户 2026-11-12）：酒鬼不增加；
-    //   提线木偶以为自己是巡山人时按相克规则增加落难少女。
-    if ((BOTC_SeatOfRole(77) >= 2 || BOTC_MarionetteFakeIs(77)) && BOTC_SeatOfRole(82) < 2) {
-        // 候选外来者（酒鬼 14 / 疯子 38 也可以换，换走时收掉认知 token）
-        pick = 0;
-        candN = 0;
-        for (i = 2; i <= 13; i += 1) {
-            if (!g_seatOn[i]) {
-                continue;
-            }
-            r = BOTC_SeatTrueRole(i);
-            if (BOTC_RoleTeam(r) != 1) {
-                continue;
-            }
-            // 【酒鬼 / 疯子可以换】（用户 2026-11-08）：换走后会自动去掉「是酒鬼」/「是疯子」token
-            //   （发牌还没正式开始，BOTC_SetSeatRole 不会帮忙收旧身份 token，必须在换之前手动清）。
-            //   悟道者的认知覆盖座位仍然不换。
-            if (BOTC_ProtectTokOn(i, 140)) {
-                continue;
-            }
-            candN = candN + 1;
-            if (RandomInt(1, candN) == 1) {
-                pick = i;
-            }
-        }
-        // 小概率（20%）改成换镇民；没有可换的外来者时必定走这条
-        slot = 0;
-        if (pick < 2 || RandomInt(1, 100) <= 20) {
-            candN = 0;
-            for (i = 2; i <= 13; i += 1) {
-                if (!g_seatOn[i]) {
-                    continue;
-                }
-                r = BOTC_SeatTrueRole(i);
-                if (BOTC_RoleTeam(r) != 0) {
-                    continue;
-                }
-                if (!BOTC_RoleNewbieSafe(r)) {
-                    continue;                      // 只要无主动能力 / 一次性能力的镇民
-                }
-                if (BOTC_ProtectTokOn(i, 8) || BOTC_ProtectTokOn(i, 49) || BOTC_ProtectTokOn(i, 140)) {
-                    continue;
-                }
-                candN = candN + 1;
-                if (RandomInt(1, candN) == 1) {
-                    slot = i;
-                }
-            }
-        }
-        if (slot >= 2) {
-            r = BOTC_SeatTrueRole(slot);
-            if (r >= 0) {
-                g_scrUsed[r] = false;
-            }
-            BOTC_SetSeatRole(g_teller, slot, 82);
-            BOTC_SetSeatRole(g_who[slot], slot, 82);
-            g_scrUsed[82] = true;
-            BOTC_PmStore(g_teller, "【巡山人】在场：镇民的座位（" + BOTC_NameStr(slot) + "）已换成落难少女（外来者 +1、镇民 -1）。");
-        }
-        else if (pick >= 2) {
-            r = BOTC_SeatTrueRole(pick);
-            // 【酒鬼 / 疯子换走就收掉认知 token】（用户 2026-11-08）：必须在 BOTC_SetSeatRole 之前清，
-            //   否则写玩家自己那一份身份时还会套用「酒鬼 / 疯子」的认知覆盖，看到的不是落难少女。
-            if (r == 14) {
-                g_tokOn[(((g_teller * 14) + pick) * 256) + 8] = false;
-            }
-            if (r == 38) {
-                g_tokOn[(((g_teller * 14) + pick) * 256) + 49] = false;
-            }
-            if (r >= 0) {
-                g_scrUsed[r] = false;
-            }
-            BOTC_SetSeatRole(g_teller, pick, 82);
-            BOTC_SetSeatRole(g_who[pick], pick, 82);
-            g_scrUsed[82] = true;
-            if (r == 14) {
-                BOTC_PmStore(g_teller, "【巡山人】在场：酒鬼的座位（" + BOTC_NameStr(pick) + "）已换成落难少女，并去掉「是酒鬼」token。");
-            }
-            else if (r == 38) {
-                BOTC_PmStore(g_teller, "【巡山人】在场：疯子的座位（" + BOTC_NameStr(pick) + "）已换成落难少女，并去掉「是疯子」token。");
-            }
-            else {
-                BOTC_PmStore(g_teller, "【巡山人】在场：外来者的座位（" + BOTC_NameStr(pick) + "）已换成落难少女。");
-            }
-        }
-        else {
-            BOTC_PmStore(g_teller, "【巡山人】在场：没有可替换的外来者，也没有「无主动能力 / 一次性能力」的镇民，本局不加入落难少女。");
-        }
-    }
-    // 【半兽人（107）· 失足】/【解谜大师（109）· 醉酒】（用户 2026-11-09）：
-    //   不再在随机发身份时打标记，改到游戏正式开始、进入首夜时由 BOTC_OpeningMarkSync() 统一结算。
-    // 唱诗男孩（108）在场：一个镇民换成国王（104）—— 照上面「巡山人 → 落难少女」那条写法
-    // 【设置调整只认真身】（用户 2026-11-12）：以为自己是唱诗男孩的不触发
-    if (BOTC_SeatOfRole(108) >= 2 && BOTC_SeatOfRole(104) < 2) {
-        r = 0;
-        for (i = 2; i <= 13; i += 1) {
-            if (!g_seatOn[i]) { continue; }
-            if (BOTC_HasAbility(i, 108)) { continue; }
-            if (g_balPlus && BOTC_SeatTrueRole(i) == 72) { continue; }
-            if (BOTC_RoleTeam(BOTC_SeatTrueRole(i)) == 0) { r = i; break; }
-        }
-        if (r >= 2) {
-            BOTC_SetSeatRole(g_teller, r, 104);
-            BOTC_SetSeatRole(g_who[r], r, 104);
-            BOTC_PmStore(g_teller, "【唱诗男孩】在场：镇民的座位（" + BOTC_NameStr(r) + "）已换成国王。");
-        }
-    }
-    // 【堤丰之首（111）】（用户 2026-10-10）：发牌设置 —— 一个善良变爪牙 + 邪恶排成邻座、他坐中间
-    // 【设置调整只认真身】（用户 2026-11-12）：疯子以为自己是堤丰之首时不触发
-    if (BOTC_SeatOfRole(111) >= 2) {
-        BOTC_HfTyphonSetup();
-    }
-    BOTC_MarionetteSync();
-    // 【暴风捕手（113）/ 酒保（160）】（用户 2026-11-09）：发牌阶段不再提前打标记，
-    //   改到游戏正式开始、进入首夜时由 BOTC_OpeningMarkSync() 统一结算。
-    // 【诺-达鲺（70）/ 店小二（115）】（用户 2026-11-09）：随机发牌期间不再提前打标记，
-    //   改到游戏正式开始、进入首夜时由 BOTC_GameStartGo() 统一结算。
-    // 【赏金猎人 · 配板阶段转邪恶】（用户 2026-11-15）：随机配板收尾就把「邪恶」token
-    //   放到说书人魔典上（和酒鬼的「是酒鬼」token 一样），不等【确认发放】。
-    // 【无神论局跳过转邪恶】（2026-12-23）：无神论局必须保持 0 邪恶。
-    if (!g_athDeal) {
-        BOTC_BountySetupEvil();
-    }
+    // 【设置调整统一收尾】（用户 2026-12-24）：无神论纯善良 / 巡山人→落难少女 / 唱诗男孩→国王 /
+    //   气球驾驶员×提线木偶 / 卡扎力 / 召唤师 / 堤丰之首 / 提线木偶邻座 / 赏金猎人转邪恶，
+    //   与手动配板 BOTC_RsApply 共用 BOTC_SetupAdjustRun（同一份实现、同一顺序）。
+    BOTC_SetupAdjustRun(oc);
+    BOTC_CompFinalActual(g_teller);
     // 【认知偏差 token 不在这里拦截】（用户 2026-12-16）：是酒鬼(8) / 是疯子(49) / 是提线木偶(118) /
     //   是悟道者(140) 的放置合理性统一留到【游戏正式开始】由 BOTC_CogTokenPlaceErr() 检测；
     //   随机配板只负责按剧本摆放，不因这几枚标记不合规而中止发牌或弹提示。

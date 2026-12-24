@@ -396,12 +396,17 @@ class MarionetteMoveTokenTests(unittest.TestCase):
         self.assertFalse(toks.get((((TELLER * 14) + 5) * 256) + 118))
         self.assertTrue(toks.get((((TELLER * 14) + 10) * 256) + 118))
         self.assertEqual(true_role(10), 93)      # 接手者真身变提线木偶
-        self.assertEqual(true_role(5), 60)       # 原座位回退成那个「不在场」善良角色
+        # 2026-12-24：交换两格真实身份 —— 原座位拿到接手者原来的真身份（46），
+        # 不再「凭空变成那个不在场的善良角色（60）」（旧实现会让 60 从真实牌组消失）。
+        self.assertEqual(true_role(5), 46)
 
-    def test_cognition_rows_are_untouched(self) -> None:
-        _, _, mark, _, _, _ = self.run_move()
-        self.assertEqual(mark.get((TELLER * 14) + 10), 47)   # 接手者认知不变（角色 46）
-        self.assertEqual(mark.get((TELLER * 14) + 5), 61)    # 原座位镜像行也没被改写
+    def test_swap_keeps_real_roles_and_moves_belief(self) -> None:
+        _, _, mark, _, _, true_role = self.run_move()
+        self.assertEqual(mark.get((TELLER * 14) + 10), 61)   # 接手者认知 = 木偶的「以为是」卡（60）
+        self.assertEqual(mark.get((TELLER * 14) + 5), 47)    # 原座位 = 接手者原来的卡（46）
+        self.assertEqual(sorted([true_role(5), true_role(10)]), [46, 93])
+        # 真实牌组不增不减：46 与 93 各一张，假身份 60 只留在接手者的认知行
+        self.assertNotIn(60, [true_role(5), true_role(10)])
 
     def test_red_herring_is_recomputed_and_grim_rerendered(self) -> None:
         _, toks, _, red, grim, _ = self.run_move()
