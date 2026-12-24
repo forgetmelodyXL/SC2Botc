@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -51,6 +52,9 @@ HANDLES = {
     "g_mezeAskYes": 281,
     "g_mezeAskNo": 282,
     "g_specProxyBtn": 272,
+    "g_taotieOk": 291,
+    "g_taotieCancel": 292,
+    "g_taotieHagAll": 293,
 }
 ALSA_TYPE_BASE = 251
 
@@ -102,6 +106,9 @@ class SharedPanelHarness:
             "BOTC_AlsaahirTypeClick",
             "BOTC_MezeAnswer",
             "BOTC_TestProxyArm",
+            "BOTC_TaotieSubmit",
+            "BOTC_TaotieNone",
+            "BOTC_HagAllClick",
         ):
             self.funcs[name] = self._recorder(name)
         self.params = param_names(clean_source(), "BOTC_ClickPanelShared")
@@ -125,6 +132,12 @@ class SharedPanelHarness:
             "g_sgSeat": 0,
             "g_mezeAskSeat": 0,
             "g_alsaTypeBtn": type_btns,
+            "g_taotieOpen": Array(14, "g_taotieOpen"),
+            "g_taotieDlg": 1,
+            "g_skillPicking": Array(14, "g_skillPicking"),
+            "g_hagPhase": False,
+            "g_hagCandN": 0,
+            "g_hagAllBlock": False,
         }
         scope.update(HANDLES)
         scope.update(overrides)
@@ -224,8 +237,12 @@ class SlayClickTests(unittest.TestCase):
         self.assertEqual(harness.calls, [("BOTC_SlayAnswer", 0)])
 
     def test_only_teller_answers(self) -> None:
+        # 【非说书人不吞点击】（用户 2026-12-24）：以前玩家点中会 return true 但什么都不做，
+        # 现在落到下面继续判，最终返回 false，交回调用方，不会被静默吃掉。
         harness = SharedPanelHarness()
-        self.assertTrue(harness.click(PLAYER, HANDLES["g_slayX"]))
+        self.assertFalse(harness.click(PLAYER, HANDLES["g_slayX"]))
+        self.assertEqual(harness.calls, [])
+        self.assertFalse(harness.click(PLAYER, HANDLES["g_slayYes"]))
         self.assertEqual(harness.calls, [])
 
 
@@ -319,6 +336,149 @@ class DispatchWiringTests(unittest.TestCase):
         self.assertIn("if (g_gblSeat >= 2) {", body)
         self.assertIn("if (g_sgSeat >= 2) {", body)
         self.assertIn("if (p == g_teller) {", body)
+
+
+class TaotieMultiSelectClickTests(unittest.TestCase):
+    """饕餮（154）多选确认：玩家夜间面板，进提名阶段也要能点。"""
+
+    def test_player_confirms_and_cancels(self) -> None:
+        harness = SharedPanelHarness()
+        scope = {"g_taotieOpen": Array(14, "g_taotieOpen")}
+        scope["g_taotieOpen"].set(PLAYER, True)
+        self.assertTrue(harness.click(PLAYER, HANDLES["g_taotieOk"], **scope))
+        self.assertEqual(harness.calls, [("BOTC_TaotieSubmit", PLAYER)])
+        self.assertTrue(harness.click(PLAYER, HANDLES["g_taotieCancel"], **scope))
+        self.assertEqual(harness.calls, [("BOTC_TaotieNone", PLAYER)])
+
+    def test_closed_panel_does_not_swallow(self) -> None:
+        harness = SharedPanelHarness()
+        self.assertFalse(harness.click(PLAYER, HANDLES["g_taotieOk"]))
+        self.assertEqual(harness.calls, [])
+
+    def test_hag_all_branch_runs_for_teller(self) -> None:
+        harness = SharedPanelHarness()
+        scope = {
+            "g_taotieOpen": Array(14, "g_taotieOpen"),
+            "g_hagPhase": True,
+            "g_hagCandN": 2,
+        }
+        scope["g_taotieOpen"].set(TELLER, True)
+        self.assertTrue(harness.click(TELLER, HANDLES["g_taotieHagAll"], **scope))
+        self.assertEqual(harness.calls, [("BOTC_HagAllClick",)])
+
+    def test_closed_panel_does_not_swallow(self) -> None:
+        harness = SharedPanelHarness()
+        self.assertFalse(harness.click(PLAYER, HANDLES["g_taotieOk"]))
+        self.assertEqual(harness.calls, [])
+
+    def test_hag_all_branch_runs_for_teller(self) -> None:
+        harness = SharedPanelHarness()
+        scope = {
+            "g_taotieOpen": Array(14, "g_taotieOpen"),
+            "g_hagPhase": True,
+            "g_hagCandN": 2,
+        }
+        scope["g_taotieOpen"].set(TELLER, True)
+        self.assertTrue(harness.click(TELLER, HANDLES["g_taotieHagAll"], **scope))
+        self.assertEqual(harness.calls, [("BOTC_HagAllClick",)])
+
+
+class TellerOnlyGuardSourceTests(unittest.TestCase):
+    """赌徒 / 修行者 / 猎手三族：只认说书人，且非说书人不被吞掉。"""
+
+    def test_gambler_and_ascetic_are_teller_guarded(self) -> None:
+        body = function_body("BOTC_ClickPanelShared")
+        gbl = body[body.index("if (g_gblSeat >= 2) {"):body.index("if (g_sgSeat >= 2) {")]
+        self.assertIn("if (p == g_teller) {", gbl)
+        sg = body[body.index("if (g_sgSeat >= 2) {"):body.index("if (c == g_slayYes) {")]
+        self.assertIn("if (p == g_teller) {", sg)
+
+    def test_player_cannot_answer_gambler_or_ascetic(self) -> None:
+        harness = SharedPanelHarness()
+        self.assertFalse(harness.click(PLAYER, HANDLES["g_gblDie"], g_gblSeat=4))
+        self.assertFalse(harness.click(PLAYER, HANDLES["g_sgB1"], g_sgSeat=4))
+        self.assertEqual(harness.calls, [])
+
+
+class PhaseLockFeedbackTests(unittest.TestCase):
+    """提名阶段末尾不能再静默吞玩家点击。"""
+
+    def test_non_teller_branch_gives_notice(self) -> None:
+        source = load_script().replace("\r\n", "\n")
+        snippet = (
+            "        if (p != g_teller) {\n"
+            '            BOTC_Notice(p, "当前是提名阶段，这个按钮暂不可用。");\n'
+            "            return true;\n"
+            "        }\n"
+            "    }\n"
+        )
+        self.assertIn(snippet, source, "提名阶段末尾必须给提示，不能再静默吞点击")
+        split_at = source.index("if (g_phase != 0) {")
+        self.assertGreater(source.index(snippet), split_at, "提示分支要留在提名阶段锁里")
+
+
+class BoundaryNoticeTests(unittest.TestCase):
+    """边界按钮（首页上一页 / 末页下一页 / 空标记清除全部）要说话。"""
+
+    def test_token_prev_page_notice(self) -> None:
+        source = load_script()
+        start = source.index("if (c == g_tokPrev) {")
+        end = source.index("if (c == g_tokNext) {")
+        self.assertIn("已经是第一页了。", source[start:end])
+
+    def test_role_list_next_page_notice(self) -> None:
+        source = load_script()
+        self.assertEqual(source.count("已经是最后一页了。"), 4, "两段分发各一份：amne 页 + 正常页")
+
+    def test_token_clear_all_notice(self) -> None:
+        body = function_body("BOTC_TokClearAll")
+        self.assertIn("BOTC_TokMarkedFor(ob, t)", body)
+        source = load_script()
+        start = source.index("void BOTC_TokClearAll (int ob) {")
+        self.assertIn("没有可以清除的标记", source[start:start + 2500])
+
+
+class DeadUiRemovalTests(unittest.TestCase):
+    """已删除的死面板不许再被创建 / 刷新 / 接线。"""
+
+    GONE = (
+        "g_claimBtnDlg",        # 伪装身份入口（用户 2026-10-06 要求删除）
+        "g_claimBtnP",
+        "BOTC_ClaimBtnRender",
+        "g_alcDlg",             # 炼金术士旧独立面板（已改走通用身份网格）
+        "g_cultDlg",            # 教派提议旧面板（已改走魔典投票键）
+        "g_cultYes",
+        "g_cultNo",
+        "g_askDlg",             # 换座位申请
+        "g_handAskDlg",         # 申请当说书人
+        "g_handAskYes",
+        "g_tsBtnDlg",           # 已停用的换说书人 / 下台 / 换座
+        "g_stepDownBtnDlg",
+        "g_swapDlg",
+        "g_swapBtn",
+        "g_handBtn",
+        "g_hintDlg",            # 旧独立提示框（g_hintLbl 仍挂在魔典上，保留）
+        "g_bvPmBtn",            # 选板页时段投票（13 颗按钮 + 空实现）
+        "g_bvPubBtn",
+        "g_bvNomBtn",
+        "BOTC_BvRender",
+        "BOTC_BvApply",
+        "BOTC_BvStr",
+        "BOTC_BuildCult",
+        "BOTC_CultRender",
+        "BOTC_BuildSeatAsk",
+        "BOTC_BuildHandAsk",
+        "BOTC_HandAskStart",
+    )
+
+    def test_no_dead_ui_references(self) -> None:
+        source = load_script()
+        for token in self.GONE:
+            with self.subTest(token=token):
+                self.assertIsNone(
+                    re.search(r"\b" + re.escape(token) + r"\b", source),
+                    f"{token} 已删除，不应再出现（注意 BOTC_BuildCultChoice 是另一个仍在用的函数）",
+                )
 
 
 if __name__ == "__main__":

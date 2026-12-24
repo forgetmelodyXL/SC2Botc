@@ -84,6 +84,13 @@ class JudgeClickTests(unittest.TestCase):
             "g_alsaOk": 211,
             "g_alsaCancel": 212,
             "g_specProxyBtn": 222,
+            # 【饕餮（154）多选 + 麻脸巫婆全部阻止】（2026-12-24 收进这份分发）也保持「没有待处理」
+            "g_taotieOpen": Array(14, "g_taotieOpen"),
+            "g_taotieOk": 291,
+            "g_taotieCancel": 292,
+            "g_taotieHagAll": 293,
+            "g_hagPhase": False,
+            "g_hagCandN": 0,
         }
         handled = run_function_body(
             Source.body("BOTC_ClickPanelShared"),

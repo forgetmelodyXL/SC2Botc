@@ -524,18 +524,10 @@ int         g_nomBtnDlg;
 int         g_nomBtn;
 int         g_bsBtnDlg;      // 【切换板子】（正式开始之前给说书人换板子用）
 int         g_bsBtn;
-int         g_tsBtnDlg;       // 【换说书人】（用户 2026-10-06）：说书人面板上「切换板子」左边那颗按钮
-int         g_tsBtn;
-int         g_swapBtn;         // 【测试·换座位】（用户 2026-10-07）：摆在【换说书人】左边那颗按钮
-int         g_swapDlg;         // 它自己那个小对话框
 int         g_swapPickBy;      // 谁在选（说书人的客户端；0 = 没人在选）
 int         g_swapFirst;       // 已经点中的第一格（0 = 还没选）
 // 【换座位 · 正式版】（用户 2026-10-07）：正式开始前，任何玩家（含说书人）都能点【换座位】，
 //   向某一格的人发"想与你交换座位"的请求；对方同意 → 两边座位整体对调（换到说书人格的人当说书人）。
-int         g_askDlg;          // 请求框（屏幕正中醒目弹窗，用户 2026-11-06）
-int         g_askLbl;
-int         g_askYes;
-int         g_askNo;
 // 【恶魔想要死亡】（2026-12-08）：玩家本人二次确认；军团在夜晚军团夜序统一询问。
 int         g_dwDlg;
 int         g_dwTitle;
@@ -592,16 +584,7 @@ int         g_tellerPick;     // 【换说书人】正在选新说书人的那�
 //   走独立通道。② 说书人面板【让位】：开局前点它 → 点一个玩家格 → 走 BOTC_TellerHandover；
 //   开局后不允许指定，直接复用退出继承规则。③ 玩家【申请当说书人】：点它 → 发请求给说书人，
 //   说书人 15 秒内同意才交接，超时自动拒绝。
-int         g_stepDownBtnDlg;  // 说书人面板上【让位】那颗（正式开始前给说书人用）
-int         g_stepDownBtn;
-int         g_handBtn;         // 【申请当说书人】（2026-12-11）：跟【换座位】同一对话框，排在它下方
-int         g_handAskDlg;      // 玩家申请当说书人 → 说书人面前的请求框
-int         g_handAskLbl;
-int         g_handAskYes;
-int         g_handAskNo;
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
-int[14]     g_handAskFrom;      // 谁向说书人申请当说书人（0 = 没有；固定发给 g_teller）
-int         g_handAskSec;       // 说书人应答窗口（30 拍 = 15 秒）
 // 【换说书人 · 队列申请重构】（2026-12-12）：选剧本页新增【换说书人】按钮。
 //   玩家点 = 申请与说书人互换（进队列）；说书人点 = 从在场玩家列表里指定一人直接互换。
 //   队列 FIFO，说书人右下角弹窗逐位处理；队首 30 拍（15 秒）未操作默认拒绝。
@@ -764,11 +747,6 @@ int         g_alcBy;            // 猜的那个人（炼金术士座位，用于
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_alcBorrowBy;     // 【炼金术士(95)】每个座位借到的爪牙角色 + 1（0 = 还没定；支持多名持有者）
 bool[14]    g_alcChoice;        // 炼金声称的第一步：这个客户端正在选「间谍 / 寡妇」
-int         g_alcDlg;           // 炼金声称的「猜间谍 / 猜寡妇」选择框
-int         g_alcTitle;
-int         g_alcSpyBtn;
-int         g_alcWidowBtn;
-int         g_alcCancelBtn;
 int[14]     g_goblinClaimDay;   // 【哥布林(99)】按格子记录：今天这个座位公开声明过（0 = 没声明）
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 bool[14]    g_goblinClaim;      // 今天这个座位声明过哥布林（同一天每人一次，任何人可声称）
@@ -2102,13 +2080,6 @@ int[14]     g_philoLostRole;    // 那次浪费时选的角色（索引 + 1，0 
 int[14]     g_philoLostNight;   // 那次选择发生在第几夜（决定首夜 / 其他夜顺序）
 bool[14]    g_philoFakeAct;     // 这个座位今晚正在按「没获得的能力」假行动（面板照开、效果不生效）
 // 【异教领袖（106）· 教派投票】（用户 2026-10-10）
-int         g_cultDlg;
-int         g_cultTitle;
-int         g_cultCnt;
-int         g_cultInfo;
-int         g_cultNote;
-int         g_cultYes;
-int         g_cultNo;
 bool        g_cultOn;        // 正在教派投票
 int         g_cultWho;       // 提议人（格子）
 int         g_cultHead;      // 【教派投票】自己的标题标签（用户 2026-10-10：比提名标题左移 80，不共用那个标签）
@@ -3067,7 +3038,6 @@ int         g_bigDlg;
 int         g_bigLbl;
 // 【提名环节的常驻提示】用它自己单独的一个框（用户 2026-09-22）：位置比大字框低 200，
 //   塞进大字框里会因为超出框高被裁掉（实测字直接不见了），所以单开一个。
-int         g_hintDlg;
 int         g_hintLbl;
 // 大提示用的对话框项样式名（想换字体大小就改这个；也能在游戏里用聊天指令 style <名字> 现场试）
 string      g_bigStyle;
@@ -3218,13 +3188,6 @@ int         g_pmVisFor;           // 【跨局持久化】这份开关已经从�
 // 本局设置投票（用户 2026-09-17）：智能说书模式下，选板子页面右边那一块
 //   私聊时间（1~4 分钟 / 换成自由发言）、公聊时间（1~4 分钟）、提名时间（10 / 20 / 30 秒）
 //--------------------------------------------------------------------------------------------------
-int         g_bvDlg;              // 设置投票那一块的对话框（放在选板子页面「右边」）
-int         g_bvTitle;            // 标题
-int[6]      g_bvPmBtn;            // 私聊时间：1分 / 2分 / 3分 / 4分 / 自由（下标 0..4）
-int[4]      g_bvPubBtn;           // 公聊时间：1分 / 2分 / 3分 / 4分
-int[3]      g_bvNomBtn;           // 提名时间：10秒 / 20秒 / 30秒
-int[5]      g_bvLine;             // 票数文字（私聊 / 公聊 / 提名 / 小窗 / 你已选）
-int[4]      g_bvHead;             // 四个行标题（私聊时间 / 公聊时间 / 提名时间 / 第一天小窗）
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_bvPm;               // 每人投的私聊时间：0 没投 / 1..4 分钟 / 5 = 自由发言
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
@@ -3243,9 +3206,7 @@ int         g_claimChance;
 // 持续信息位（共情者 / 厨师 / 占卜师 / 送葬者 / 守鸦人）中毒或酒鬼时，
 //   「把一个座位看反」的概率（百分比）---- 一个座位只掷一次；恶魔永远不会被看错
 int         g_viewFlipChance;
-int[14]     g_claimBtnP;
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
-int[14]     g_claimBtnDlg;
 // 【玩家配置】（用户 2026-12-11 由「竞选角色」重构）：剧本页右上角入口 + 每个玩家一份面板。
 //   面板内含：本人战网名 + 开局场次/评分/积分快照（进图取一次，局内不再刷新）、
 //   竞选角色七选项下拉框、积分商店入口按钮。
@@ -4135,12 +4096,10 @@ void   BOTC_GrantDrunkToggle ();
 void   BOTC_GrantApply ();
 void   BOTC_GrantRecycle ();
 void   BOTC_GrantClose ();
-void   BOTC_BuildCult ();                   // 教派投票面板（用户 2026-10-10）
 void   BOTC_CultStart (int q);              // 有人声称异教领袖 → 开 20 秒投票
 void   BOTC_CultVoteAt (int p, int v);      // 投票 / 弃权（p = 格子）
 void   BOTC_CultEnd (bool timeout);         // 结算 + 清空
 void   BOTC_CultCancel (string why);        // 投票被打断（入夜 / 收环节）→ 作废这一轮
-void   BOTC_CultRender ();                  // 刷倒计时 / 谁还没投
 bool   BOTC_CultAllAgreed ();               // 存活善良玩家是不是都投了【投票】
 bool   BOTC_CultTimer_Func (bool testConds, bool runActions);
 void   BOTC_BuildCultChoice ();              // 【异教领袖】夜间改阵营弹窗（用户 2026-11-07）
@@ -4580,6 +4539,7 @@ void   BOTC_PendClaimFlush ();                 // 【入夜兜底】把还没播
 bool   BOTC_SpamAllow (int p);                 // 【防刷屏】公聊刷屏检测，返回 false = 本条不发
 void   BOTC_DeclareSlay (int p, int q);
 void   BOTC_BuildSlayAsk ();
+void   BOTC_HagAllClick ();
 void   BOTC_SlayAsk (int p, int q);
 void   BOTC_SlayAnswer (int ans);
 void   BOTC_SlayAskHide ();
@@ -5061,7 +5021,6 @@ void   BOTC_PromoteHide ();
 void   BOTC_InitMode ();
 string BOTC_SeatListStr ();
 void   BOTC_ClaimOpen (int ob, int who);
-void   BOTC_ClaimBtnRender ();
 void   BOTC_PickFilter (int p, bool goodOnly);
 void   BOTC_ClaimHint ();
 int    BOTC_BoardMax ();
@@ -5164,9 +5123,7 @@ void   BOTC_BoardInfoRender ();
 void   BOTC_PreNoticeRender ();
 void   BOTC_FakeBtnRender ();
 bool   BOTC_BoardTimer_Func (bool testConds, bool runActions);
-void   BOTC_BvRender ();
 void   BOTC_BvReset ();
-void   BOTC_BvApply ();
 int    BOTC_BoardTopVotes ();
 bool   BOTC_TokClick (int p, int c);
 int    BOTC_TokTabFilter (int i);   // 底部筛选按钮第 i 格 → 筛选值（0 格为「全部」）
@@ -5469,14 +5426,9 @@ void   BOTC_SwapSeatStart (int p);            // 【测试·换座位】（用�
 void   BOTC_SeatSwap (int x, int y);          // 【测试·换座位】：真换（身份/token/死亡/在场 + 谁坐哪格）
 void   BOTC_AfterSeatChange (int who);        // 【换位后统一重刷】（用户 2026-10-07）
 void   BOTC_BluffTellerUI ();                 // 【换说书人后，把"不在场身份"那两块面板的说书人专属控件重发一遍】
-void   BOTC_BuildSeatAsk ();                  // 【换座位 · 请求框】（用户 2026-10-07）
 void   BOTC_SeatAskStart (int p);             // 点【换座位】→ 进"点座位"模式
 void   BOTC_SeatAskSend (int p, int cell);    // 点中某一格 → 向那一格的人发请求
 void   BOTC_SeatAskAnswer (int p, bool yes);  // 对方点【同意】/【拒绝】
-void   BOTC_BuildHandAsk ();                  // 【申请当说书人 · 请求框】（2026-12-11）
-void   BOTC_HandAskStart (int p);             // 玩家点【申请当说书人】→ 发请求给说书人
-void   BOTC_HandAskAnswer (int p, bool yes);  // 说书人点【同意】/【拒绝】
-void   BOTC_HandAskTimeout ();                // 说书人 15 秒未处理 → 自动拒绝
 // 【换说书人 · 队列申请重构】（2026-12-12）：定义在 85021 行之后，需前置声明。
 void   BOTC_BuildSwapAsk ();                  // 右下角申请弹窗
 void   BOTC_BuildSwapPick ();                 // 说书人主动换人列表弹窗
@@ -13424,6 +13376,10 @@ bool BOTC_TokClick (int p, int c) {
         if (g_tokPage[p] > 1) {
             g_tokPage[p] = g_tokPage[p] - 1;
         }
+        else {
+            // 【已经在第一页也要说话】（用户 2026-12-24）：以前只是重绘一遍，看着像按钮坏了。
+            BOTC_Notice(p, "已经是第一页了。");
+        }
         BOTC_TokRender(p);
         return true;
     }
@@ -13455,6 +13411,7 @@ bool BOTC_TokClick (int p, int c) {
 //   点下去会落到函数末尾：面板不收、结论不写、流程不走（赌徒夜里点【死亡 / 存活】）。
 //   这里给「白天、夜间、提名阶段都可能出现」的面板与说书人工具只留一份接线，
 //   由 BOTC_ClickDo 在分段之前调用一次，两段都不再各写一份。
+
 bool BOTC_ClickPanelShared (int p, int c) {
     int i;
     if (c == 0) {
@@ -13478,29 +13435,35 @@ bool BOTC_ClickPanelShared (int p, int c) {
         }
     }
     // 【赌徒 · 说书人判定】：猜陌客 / 间谍时点「死亡 / 存活」，赌徒在夜里唤醒，g_phase == 0。
+    //   面板只对说书人可见，这里也只认说书人（与判定 / 灵言师一致）；非说书人不吞点击。
     if (g_gblSeat >= 2) {
-        if (c == g_gblDie) { BOTC_GblPick(p, 1); return true; }
-        if (c == g_gblLive) { BOTC_GblPick(p, 0); return true; }
-        if (c == g_gblX) { BOTC_GblClose(); return true; }
+        if (p == g_teller) {
+            if (c == g_gblDie) { BOTC_GblPick(p, 1); return true; }
+            if (c == g_gblLive) { BOTC_GblPick(p, 0); return true; }
+            if (c == g_gblX) { BOTC_GblClose(); return true; }
+        }
     }
-    // 【修行者（114）· 两选一】：顺时针 / 逆时针 / 右上角 X 三颗键一起收在这里。
+    // 【修行者（114）· 两选一】：顺时针 / 逆时针 / 右上角 X 三颗键一起收在这里，只认说书人。
     if (g_sgSeat >= 2) {
-        if (c == g_sgB1) { BOTC_SgPick(p, 1); return true; }
-        if (c == g_sgB2) { BOTC_SgPick(p, 2); return true; }
-        if (c == g_sgX) { BOTC_SgClose(); return true; }
+        if (p == g_teller) {
+            if (c == g_sgB1) { BOTC_SgPick(p, 1); return true; }
+            if (c == g_sgB2) { BOTC_SgPick(p, 2); return true; }
+            if (c == g_sgX) { BOTC_SgClose(); return true; }
+        }
     }
     // 【猎手 / 贞洁者 / 魔像 · 是 / 否】：右上角 X 等同【否】，只认说书人。
+    //   非说书人点到这里不再被吞掉（以前是 return true 但什么都不做）。
     if (c == g_slayYes) {
         if (p == g_teller) {
             BOTC_SlayAnswer(1);
+            return true;
         }
-        return true;
     }
     if (c == g_slayNo || c == g_slayNo2 || c == g_slayX) {
         if (p == g_teller) {
             BOTC_SlayAnswer(0);
+            return true;
         }
-        return true;
     }
     // 【戏法师（149）· 白天公开猜测】：白天能力，提名阶段也能打开面板，按钮必须照常响应。
     if (c == g_alsaOk) {
@@ -13517,6 +13480,18 @@ bool BOTC_ClickPanelShared (int p, int c) {
             return true;
         }
     }
+    // 【饕餮（154）· 多选确认】（用户 2026-12-24）：这是玩家夜间面板，原来只在自由段接线，
+    //   进提名阶段后【确认选择】/【一个也不选】点了没反应。收进统一收口，三个阶段都能点。
+    if (p >= 1 && p <= 13 && g_taotieOpen[p]) {
+        if (c == g_taotieOk) { BOTC_TaotieSubmit(p); return true; }
+        if (c == g_taotieCancel) { BOTC_TaotieNone(p); return true; }
+    }
+    // 【麻脸巫婆 · 生死无常 第①步 · 全部阻止】：只在第①步弹窗时显示，按钮本身已随面板收在说书人侧。
+    //   具体动作收在 BOTC_HagAllClick()，这里只做分发，避免统一收口里出现长段业务逻辑。
+    if (c == g_taotieHagAll && g_hagPhase && g_hagCandN > 0) {
+        BOTC_HagAllClick();
+        return true;
+    }
     // 【说书人工具 · 代理座位】：工具面板任何阶段都能打开，这颗键只认说书人。
     //   测试模式已改为按人数自动常驻（2026-12-23），不再有开关按钮。
     if (p == g_teller) {
@@ -13526,6 +13501,19 @@ bool BOTC_ClickPanelShared (int p, int c) {
         }
     }
     return false;
+}
+
+
+// 麻脸巫婆【全部阻止】的实际动作（按钮本身已收进统一收口，这里只负责状态收尾）
+void BOTC_HagAllClick () {
+    g_hagAllBlock = true;
+    BOTC_PmStore(g_teller, "【提醒】麻脸巫婆：你选择了全部阻止，今晚所有候选目标都不会被恶魔攻击杀死。");
+    // 关闭面板，自动弹第②步
+    g_taotieOpen[g_teller] = false;
+    g_skillPicking[g_teller] = false;
+    if (g_taotieDlg > 0) { DialogSetVisible(g_taotieDlg, PlayerGroupSingle(g_teller), false); }
+    DialogControlSetVisible(g_taotieHagAll, PlayerGroupSingle(g_teller), false);
+    BOTC_HagPhase2Open();
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -13910,17 +13898,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     }
     // 【投票踢人】（用户 2026-10-02）：正在 -kick 选人 → 点座位 = 对他发起踢出投票
     //   （点「说书人」那一格 = 对说书人本人发起）
-    // 【换座位已停用】（2026-12-12）：g_askPick 分支保留为空，避免悬空引用
-    if (g_askPick[p]) {
-        return true;
-    }
-    // 请求框上的【同意】/【拒绝】（换座位已停用，分支保留为空避免悬空引用）
-    if (c == g_askYes) {
-        return true;
-    }
-    if (c == g_askNo) {
-        return true;
-    }
     // 【恶魔想要死亡】本人二次确认
     if (c == g_dwYes) {
         BOTC_DWAnswer(p, true);
@@ -14726,11 +14703,18 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
                 if (g_amnePage[p] < 2) {
                     g_amnePage[p] = g_amnePage[p] + 1;
                 }
+                else {
+                    // 【已经在最后一页也要说话】（用户 2026-12-24）：以前只是重绘一遍，看着像按钮坏了。
+                    BOTC_Notice(p, "已经是最后一页了。");
+                }
             }
             else {
                 if (g_abPage[p] < 5) {
                     if (g_abPage[p] == 3) { g_jinxPage[p] = 1; }
                     g_abPage[p] = g_abPage[p] + 1;
+                }
+                else {
+                    BOTC_Notice(p, "已经是最后一页了。");
                 }
             }
             BOTC_AbNewRender(p);
@@ -14898,10 +14882,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             BOTC_GrimClose(p);
             return true;
         }
-        if (c == g_claimBtnP[p]) {
-            BOTC_ClaimOpen(p, BOTC_PosOf(p));
-            return true;
-        }
 
         if (c == g_wakeBtn) {
             if (p == g_teller) {
@@ -14928,20 +14908,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
                 }
                 else {
                     BOTC_OrganChoose(0);
-                }
-            }
-            return true;
-        }
-        if (c == g_alcSpyBtn || c == g_alcWidowBtn || c == g_alcCancelBtn) {
-            if (g_alcChoice[p]) {
-                if (c == g_alcSpyBtn) {
-                    BOTC_AlchemistPickRole(p, 18);
-                }
-                else if (c == g_alcWidowBtn) {
-                    BOTC_AlchemistPickRole(p, 75);
-                }
-                else {
-                    BOTC_AlchemistPickRole(p, 0);
                 }
             }
             return true;
@@ -15128,16 +15094,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
                 return true;
             }
         }
-        // 【异教领袖（106）· 教派投票】（用户 2026-10-10）：全员 20 秒投票 / 弃权
-        if (c == g_cultYes) {
-            BOTC_CultVoteAt(BOTC_PosOf(p), 1);
-            return true;
-        }
-        if (c == g_cultNo) {
-            BOTC_CultVoteAt(BOTC_PosOf(p), 2);
-            return true;
-        }
-
         // 【控件按格子索引】（用户 2026-10-07「确认按钮无效」）：面板是按格子建/发的，点击事件给的是物理座位 → 一律转成 BOTC_PosOf(p)
         if (c == g_skillBtn[BOTC_PosOf(p)]) {
             // 间谍没有目标可选：点技能直接把说书人那份魔典摊给他看
@@ -15666,7 +15622,11 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             BOTC_ToggleHide(p);
             return true;
         }
+        // 【不再静默吞点击】（用户 2026-12-24）：提名阶段里落到这里的玩家操作一律给一句提示。
+        //   以前这里直接 return true，只在自由段接线的面板（例如饕餮多选）点了完全没反应，
+        //   玩家只能反复点、看不出是「阶段不允许」还是「按钮坏了」。
         if (p != g_teller) {
+            BOTC_Notice(p, "当前是提名阶段，这个按钮暂不可用。");
             return true;
         }
     }
@@ -15865,11 +15825,18 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             if (g_amnePage[p] < 2) {
                 g_amnePage[p] = g_amnePage[p] + 1;
             }
+            else {
+                // 【已经在最后一页也要说话】（用户 2026-12-24）：以前只是重绘一遍，看着像按钮坏了。
+                BOTC_Notice(p, "已经是最后一页了。");
+            }
         }
         else {
             if (g_abPage[p] < 5) {
                 if (g_abPage[p] == 3) { g_jinxPage[p] = 1; }
                 g_abPage[p] = g_abPage[p] + 1;
+            }
+            else {
+                BOTC_Notice(p, "已经是最后一页了。");
             }
         }
         BOTC_AbNewRender(p);
@@ -16138,27 +16105,8 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     if (c == g_juggRoleBtn[2]) { BOTC_JugglerPickRow(p, 3); return true; }
     if (c == g_juggRoleBtn[3]) { BOTC_JugglerPickRow(p, 4); return true; }
     if (c == g_juggRoleBtn[4]) { BOTC_JugglerPickRow(p, 5); return true; }
-    // 【戏法师（149）· 白天公开猜测】在 BOTC_ClickPanelShared() 分发（白天与提名阶段都要能点）。
-    if (c == g_taotieOk) {
-        BOTC_TaotieSubmit(p);
-        return true;
-    }
-    if (c == g_taotieCancel) {
-        BOTC_TaotieNone(p);
-        return true;
-    }
-    // 【生死无常 · 全部阻止】按钮（只在麻脸巫婆第①步弹窗时显示）
-    if (c == g_taotieHagAll && g_hagPhase && g_hagCandN > 0) {
-        g_hagAllBlock = true;
-        BOTC_PmStore(g_teller, "【提醒】麻脸巫婆：你选择了全部阻止，今晚所有候选目标都不会被恶魔攻击杀死。");
-        // 关闭面板，自动弹第②步
-        g_taotieOpen[p] = false;
-        g_skillPicking[p] = false;
-        if (g_taotieDlg > 0) { DialogSetVisible(g_taotieDlg, PlayerGroupSingle(g_teller), false); }
-        DialogControlSetVisible(g_taotieHagAll, PlayerGroupSingle(g_teller), false);
-        BOTC_HagPhase2Open();
-        return true;
-    }
+    // 【饕餮（154）· 三颗键】与【麻脸巫婆 · 全部阻止】统一在 BOTC_ClickPanelShared() 分发
+    //   （用户 2026-12-24：提名阶段也要能点），这里不再各写一份。
     // 【真人说书 · 信息位答题框】（用户 2026-09-20）：确定 / 取消
     if (c == g_nobleOk) {
         BOTC_NobleSend();
@@ -16481,11 +16429,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         BOTC_SkipClick(BOTC_PosOf(p));
         return true;
     }
-    // 邪恶玩家自己的【伪装身份】：给自己选一个善良身份当掩护
-    if (c == g_claimBtnP[p]) {
-        BOTC_ClaimOpen(p, BOTC_PosOf(p));
-        return true;
-    }
 
     // 说书人：【唤醒】按钮（自由阶段也能用 ---- 晚上就在这个阶段）
     //   夜里 g_phase 通常是 0，会走到这里；必须和 BOTC_ClickDo 里的同名分支一样走
@@ -16515,20 +16458,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             }
             else {
                 BOTC_OrganChoose(0);
-            }
-        }
-        return true;
-    }
-    if (c == g_alcSpyBtn || c == g_alcWidowBtn || c == g_alcCancelBtn) {
-        if (g_alcChoice[p]) {
-            if (c == g_alcSpyBtn) {
-                BOTC_AlchemistPickRole(p, 18);
-            }
-            else if (c == g_alcWidowBtn) {
-                BOTC_AlchemistPickRole(p, 75);
-            }
-            else {
-                BOTC_AlchemistPickRole(p, 0);
             }
         }
         return true;
@@ -16728,15 +16657,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             }
             return true;
         }
-    }
-    // 【异教领袖（106）· 教派投票】（用户 2026-10-10）：全员 20 秒投票 / 弃权
-    if (c == g_cultYes) {
-        BOTC_CultVoteAt(BOTC_PosOf(p), 1);
-        return true;
-    }
-    if (c == g_cultNo) {
-        BOTC_CultVoteAt(BOTC_PosOf(p), 2);
-        return true;
     }
     // 被唤醒玩家的【使用技能】与目标面板
 
@@ -18845,12 +18765,6 @@ void BOTC_BuildPanel (int p) {
     g_noteOpenBtn[p] = BOTC_NewButton(g_noteBtnDlg[p], 120, 26, 0, 0, "笔记");
     DialogSetVisible(g_noteBtnDlg[p], PlayerGroupSingle(p), true);
 
-    // 伪装身份按钮（在笔记下方）：只有邪恶角色会看到它
-    DialogCreate(120, 26, c_anchorBottomLeft, 1638, 18, false);
-    g_claimBtnDlg[p] = DialogLastCreated();
-    DialogSetVisible(g_claimBtnDlg[p], PlayerGroupAll(), false);
-    g_claimBtnP[p] = BOTC_NewButton(g_claimBtnDlg[p], 120, 26, 0, 0, "伪装身份");
-    DialogSetVisible(g_claimBtnDlg[p], PlayerGroupSingle(p), false);
 
     // 【玩家配置】按钮（用户 2026-12-11 由「竞选角色」改名）：挪到屏幕右上角【菜单】左边、同一行，
     //   剧本选择页与进入剧本后都持续显示（选板页由 HideAllUI 保留入口，只收面板）
@@ -24276,9 +24190,8 @@ void BOTC_GameStartGo () {
         BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "（游戏正式开始重新锁定身份）----");
     }
     UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("游戏正式开始"));
-    // 【伪装身份按钮已删除】（用户 2026-10-06 要求「直接删了吧」）：不再显示那颗按钮。
-    //   （原来这里调 BOTC_ClaimBtnRender()；相关面板/逻辑保留在脚本里没删，只是不出现入口，
-    //     以免误删影响其它引用。）
+    // 【伪装身份入口已彻底删除】（用户 2026-10-06 要求「直接删了吧」；2026-12-24 清掉残留控件、
+    //   每拍文字刷新和走不到的点击分支）。伪装面板本身仍保留，需要时可由说书人工具打开。
     // 智能说书：干扰项就此锁定，本局不再变动
     BOTC_WakeRender();
     BOTC_SkillBtnRender();
@@ -25243,7 +25156,6 @@ void BOTC_ResetGameVars () {
     g_alcBy = 0;
     g_alcGuess = 0;
     g_alcDay = 0;
-    DialogSetVisible(g_alcDlg, PlayerGroupAll(), false);
     for (i = 0; i <= 13; i += 1) {
         for (j = 0; j <= 13; j += 1) {
             g_boffinDoneBy[(i * 14) + j] = false;
@@ -25382,7 +25294,6 @@ void BOTC_GameStartCancel () {
     BOTC_PeriodRecord("---- 说书人取消了正式开始 ----");
     BOTC_Notice(g_teller, "已取消正式开始：全场魔典（含说书人）已清空，请重新发牌或手动标记身份。");
     g_herringLock = false;
-    BOTC_ClaimBtnRender();
     BOTC_SkillBtnRender();
     BOTC_WakeRender();             // 【开始唤醒 / 说书人工具】按「还没开始」收起（用户 2026-11-08）
     BOTC_DeclareRender();          // 【声称/猜测 / 胜负】按「还没开始」收起
@@ -25424,17 +25335,6 @@ void BOTC_BuildNight () {
     DialogSetVisible(g_bsBtnDlg, PlayerGroupAll(), false);
     g_bsBtn = BOTC_NewButton(g_bsBtnDlg, 240, 40, 0, 0, "切换剧本");
     DialogSetVisible(g_bsBtnDlg, PlayerGroupSingle(g_teller), false);
-    // 【换座位 / 申请当说书人 / 让位 / 测试·换座位 已停用】（2026-12-12）：换座位功能整体下线，
-    //   保留空对话框句柄避免显隐代码悬空引用，按钮本身不再创建。
-    DialogCreate(240, 88, c_anchorTopLeft, 1090, 8, false);
-    g_tsBtnDlg = DialogLastCreated();
-    DialogSetVisible(g_tsBtnDlg, PlayerGroupAll(), false);
-    DialogCreate(240, 40, c_anchorTopLeft, 840, 8, false);
-    g_stepDownBtnDlg = DialogLastCreated();
-    DialogSetVisible(g_stepDownBtnDlg, PlayerGroupAll(), false);
-    DialogCreate(240, 40, c_anchorTopLeft, 600, 96, false);
-    g_swapDlg = DialogLastCreated();
-    DialogSetVisible(g_swapDlg, PlayerGroupAll(), false);
 
     // 提名按钮右侧：聊天时段切换（自由 → 公聊 → 私聊 循环），同样只有说书人看得到
     DialogCreate(240, 40, c_anchorTopLeft, 1340, 8, false);
@@ -37493,7 +37393,6 @@ void BOTC_PhaseUiForceClose (bool keepPanels) {
     }
     g_cultOn = false;
     g_cultWho = 0;
-    DialogSetVisible(g_cultDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_cultChDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_cdDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_hagAskDlg, PlayerGroupAll(), false);
@@ -37511,9 +37410,7 @@ void BOTC_PhaseUiForceClose (bool keepPanels) {
     DialogSetVisible(g_fakeAskDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_fakeDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_gossipDlg, PlayerGroupAll(), false);
-    DialogSetVisible(g_alcDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_tokDlg, PlayerGroupAll(), false);
-    DialogSetVisible(g_askDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_winAdminDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_congratsDlg, PlayerGroupAll(), false);
     if (!keepPanels) {
@@ -38474,26 +38371,6 @@ void BOTC_BuildWinAdmin () {
     g_winAdminClose = BOTC_NewButton(g_winAdminDlg, 200, 44, 940, 250, "关闭");
 }
 
-// 【教派投票面板】（用户 2026-10-10）：声称异教领袖之后开给**所有人**，20 秒【投票】/【弃权】
-void BOTC_BuildCult () {
-    DialogCreate(780, 300, c_anchorCenter, 0, -110, false);
-    g_cultDlg = DialogLastCreated();
-    DialogSetVisible(g_cultDlg, PlayerGroupAll(), false);
-    g_cultTitle = BOTC_NewLabelC(g_cultDlg, 740, 32, 20, 14, StringToText("教派提议"));
-    libNtve_gf_SetDialogItemStyle(g_cultTitle, "ModLeftSize20", PlayerGroupAll());
-    libNtve_gf_SetDialogItemAcceptMouse(g_cultTitle, false, PlayerGroupAll());
-    g_cultCnt = BOTC_NewLabel(g_cultDlg, 740, 32, 20, 56, StringToText("剩余 20 秒"));
-    libNtve_gf_SetDialogItemStyle(g_cultCnt, "ModLeftSize20", PlayerGroupAll());
-    libNtve_gf_SetDialogItemAcceptMouse(g_cultCnt, false, PlayerGroupAll());
-    g_cultInfo = BOTC_NewLabelC(g_cultDlg, 740, 26, 20, 96, StringToText(""));
-    libNtve_gf_SetDialogItemStyle(g_cultInfo, "ModLeftSize16", PlayerGroupAll());
-    libNtve_gf_SetDialogItemAcceptMouse(g_cultInfo, false, PlayerGroupAll());
-    g_cultYes = BOTC_NewButton(g_cultDlg, 300, 52, 50, 140, "投票（同意加入）");
-    g_cultNo = BOTC_NewButton(g_cultDlg, 300, 52, 430, 140, "弃权");
-    g_cultNote = BOTC_NewLabelC(g_cultDlg, 740, 24, 20, 214, StringToText("所有存活善良玩家都投【投票】→ 按异教领袖当时的阵营判胜负"));
-    libNtve_gf_SetDialogItemStyle(g_cultNote, "ModLeftSize16", PlayerGroupAll());
-    libNtve_gf_SetDialogItemAcceptMouse(g_cultNote, false, PlayerGroupAll());
-}
 
 // 开始教派投票（q = 提议人的格子）
 void BOTC_CultStart (int q) {
@@ -38538,11 +38415,10 @@ void BOTC_CultVoteAt (int p, int v) {
     if (p < 1 || p > 13) {
         return;
     }
-    // 【和原生提名共用一张票表】（用户 2026-11-20）：BOTC_CultAllAgreed / BOTC_CultRender 读的都是 g_vote，
+    // 【和原生提名共用一张票表】（用户 2026-11-20）：BOTC_CultAllAgreed 读的就是 g_vote，
     //   这里原来写在另一张独立票表里，会让面板上点【投票】的票永远不算数（结算判没投、名单一直挂着）。
     g_vote[p] = v;
     g_voteWasDead[p] = false;          // 教派投票不消耗死人票（与 BOTC_VoteSet 的教派分支同一口径）
-    BOTC_CultRender();
     BOTC_NomUI();                      // 座位上的投票标记跟着刷新
     // 【必须等满 20 秒】（用户 2026-10-10）：这里**不**提前结算，到点由 g_tCult 计时器统一结算
 }
@@ -38563,45 +38439,6 @@ bool BOTC_CultAllAgreed () {
     return true;
 }
 
-// 刷新：倒计时 + 还没投的善良玩家
-void BOTC_CultRender () {
-    int i;
-    int sec;
-    string s;
-    bool secret;
-    if (!g_cultOn) {
-        return;
-    }
-    libNtve_gf_SetDialogItemText(g_cultTitle, BOTC_NameSubstText(StringToText("教派提议：" + BOTC_NameStr(g_cultWho) + " 邀请所有人加入他的教派")), PlayerGroupAll());
-    sec = FixedToInt(TimerGetRemaining(g_tCult));
-    if (sec < 0) {
-        sec = 0;
-    }
-    libNtve_gf_SetDialogItemText(g_cultCnt, StringToText("剩余 " + IntToString(sec) + " 秒"), PlayerGroupAll());
-    s = "";
-    secret = BOTC_OrganActive();
-    for (i = 2; i <= 13; i += 1) {
-        if (!g_seatOn[i]) { continue; }
-        // 【已退出玩家不计入】（用户 2026-11-24）：这里跟 BOTC_CultAllAgreed 同一口径
-        if (g_leftKeepP[g_who[i]]) { continue; }
-        // 【死了的善良玩家也要投】（用户 2026-10-10）：这里跟 BOTC_CultAllAgreed 同一口径
-        if (BOTC_SeatAlign(i) != 0) { continue; }
-        if (g_vote[i] == 1) { continue; }
-        if (secret) { continue; }
-        if (StringLength(s) > 0) { s = s + ","; }
-        s = s + BOTC_NameStr(i);
-    }
-    if (secret) {
-        s = "街头风琴手能力生效：投票人与票数均保密";
-    }
-    else {
-        if (StringLength(s) <= 0) {
-            s = "（善良玩家都投完了）";
-        }
-        s = "还没投的善良玩家：" + s;
-    }
-    libNtve_gf_SetDialogItemText(g_cultInfo, BOTC_NameSubstText(StringToText(s)), PlayerGroupAll());
-}
 
 // 结算 + 清空（timeout = 是不是倒计时到点）
 void BOTC_CultEnd (bool timeout) {
@@ -38625,7 +38462,6 @@ void BOTC_CultEnd (bool timeout) {
         g_vote[i] = 0;                   // 原生那张投票表也清掉（原生收尾口径）
         g_voteWasDead[i] = false;
     }
-    DialogSetVisible(g_cultDlg, PlayerGroupAll(), false);    // 我自己那块面板不再用了，顺手收掉
     // 【20 秒到点就把【投票】/【弃权】收回】（用户 2026-10-10）：这里显式收一次，
     //   不管还原成哪个阶段都保证这两颗按钮一定消失（座位上的投票标记由 g_vote 清空后 NomUI 重画成空白）
     DialogControlSetVisible(g_voteYes, PlayerGroupAll(), false);
@@ -38658,7 +38494,6 @@ void BOTC_CultCancel (string why) {
     }
     g_cultPhaseBak = 0;
     libNtve_gf_StopTimer(g_tVote);           // 20 秒投票计时器一起停掉，免得下一轮提名被它提前结算
-    DialogSetVisible(g_cultDlg, PlayerGroupAll(), false);
     DialogControlSetVisible(g_voteYes, PlayerGroupAll(), false);
     DialogControlSetVisible(g_voteNo, PlayerGroupAll(), false);
     DialogControlSetVisible(g_cultHead, PlayerGroupAll(), false);
@@ -44503,7 +44338,6 @@ void BOTC_PickChoose (int ob, int idx) {
                 BOTC_NoticeSub(ob, "你已设置伪装身份：自称是「" + g_roleName[idx] + "」。点了【清除身份】可以取消。");
             }
         }
-        BOTC_ClaimBtnRender();         // 按钮文字跟着更新成「伪装：X」
         DialogSetVisible(g_pickDlg, PlayerGroupSingle(ob), false);
         return;
     }
@@ -57477,20 +57311,6 @@ void BOTC_PickFilter (int p, bool goodOnly) {
     BOTC_PickAlignRender(p);
 }
 
-// 邪恶玩家（爪牙 / 恶魔）自己的【伪装身份】按钮：只有他们是邪恶、且身份已经发下去之后才显示。
-//   按钮文字直接显示现在自称的身份（「伪装：镇长」），一眼就能看出自己有没有设过。
-void BOTC_ClaimBtnRender () {
-    int p;
-    for (p = 2; p <= 13; p += 1) {
-        DialogSetVisible(g_claimBtnDlg[p], PlayerGroupSingle(p), false);   // 【AI 已废弃】声称按钮原来只有智能说书才露（2026-10-16 清死代码）
-        if (g_claim[BOTC_PosOf(p)] >= 0) {
-            libNtve_gf_SetDialogItemText(g_claimBtnP[p], StringToText("伪装：" + g_roleName[g_claim[BOTC_PosOf(p)]]), PlayerGroupSingle(p));
-        }
-        else {
-            libNtve_gf_SetDialogItemText(g_claimBtnP[p], StringToText("伪装身份"), PlayerGroupSingle(p));
-        }
-    }
-}
 
 // 【临时测试】把「你」那个座位弄成猎手（索引 10）：
 //   场上本来有猎手就跟他整行对调（身份 + token），没有就跟一个镇民对调（不动配板）
@@ -60168,7 +59988,6 @@ void BOTC_DeclareClick (int p) {
         g_alcChoice[p] = false;
         g_alcPick[p] = false;
         g_alcRolePick[p] = 0;
-        DialogSetVisible(g_alcDlg, PlayerGroupSingle(p), false);
         // 还在「猜间谍/寡妇」的身份网格（模式 20）也一起收掉
         if (g_pickMode[p] == 20) {
             g_pickMode[p] = 0;
@@ -63562,20 +63381,6 @@ void BOTC_BuildExperimentalRoles () {
     DialogControlSetVisible(g_organYes, PlayerGroupAll(), false);
     DialogControlSetVisible(g_organNo, PlayerGroupAll(), false);
 
-    // 炼金术士声称第一步：先明确要猜间谍还是寡妇。
-    DialogCreate(560, 180, c_anchorRight, 320, -70, false);
-    g_alcDlg = DialogLastCreated();
-    DialogSetVisible(g_alcDlg, PlayerGroupAll(), false);
-    g_alcTitle = BOTC_NewLabelC(g_alcDlg, 530, 42, 15, 12, StringToText("炼金术士：猜哪一名爪牙？"));
-    libNtve_gf_SetDialogItemStyle(g_alcTitle, "ModLeftSize20", PlayerGroupAll());
-    libNtve_gf_SetDialogItemAcceptMouse(g_alcTitle, false, PlayerGroupAll());
-    g_alcSpyBtn = BOTC_NewButton(g_alcDlg, 150, 52, 35, 85, "猜间谍");
-    g_alcWidowBtn = BOTC_NewButton(g_alcDlg, 150, 52, 205, 85, "猜寡妇");
-    g_alcCancelBtn = BOTC_NewButton(g_alcDlg, 150, 52, 375, 85, "取消");
-    DialogControlSetVisible(g_alcSpyBtn, PlayerGroupAll(), false);
-    DialogControlSetVisible(g_alcWidowBtn, PlayerGroupAll(), false);
-    DialogControlSetVisible(g_alcCancelBtn, PlayerGroupAll(), false);
-
 }
 
 void BOTC_BuildManInfo () {
@@ -65868,7 +65673,6 @@ bool BOTC_VixenNightStep (int beforeOrd) {
                 BOTC_PairClearSeat(target);
                 BOTC_TellAlignChange(target, 1);
                 BOTC_PmStore(g_teller, "【狐媚娘】" + BOTC_NameStr(target) + " 在狐媚娘被处决后的当晚转变为邪恶阵营。");
-                BOTC_ClaimBtnRender();
                 BOTC_SeatStateSync();
             }
         }
@@ -71979,7 +71783,6 @@ void BOTC_GoonTouch (int chooser, int target) {
     if (ca == 1) {
         g_tokOn[(((g_teller * 14) + g) * 256) + 15] = true;         // 邪恶
         g_tokOn[(((g_teller * 14) + g) * 256) + 14] = false;        // 别两个都挂着
-        BOTC_ClaimBtnRender();        // 真身变邪恶了：邪恶那个【伪装身份】按钮跟着刷出来
     }
     else {
         g_tokOn[(((g_teller * 14) + g) * 256) + 15] = false;
@@ -75272,7 +75075,6 @@ void BOTC_MdAskConfirm () {
         BOTC_PairClearSeat(q);
         BOTC_TellAlignChange(q, 1);
         BOTC_PmStore(g_teller, "【赏金猎人】设置调整：" + BOTC_NameStr(q) + " 已转为邪恶阵营。");
-        BOTC_ClaimBtnRender();
         BOTC_SeatStateSync();
         BOTC_GrimRender(g_teller);
         return;
@@ -75495,7 +75297,6 @@ void BOTC_ManualDeathConfirm () {
             g_mdPick[q] = false;
         }
         if (n > 0) {
-            BOTC_ClaimBtnRender();
             BOTC_SeatStateSync();
         }
         BOTC_GrimRender(g_teller);
@@ -83384,7 +83185,6 @@ void BOTC_CultChoiceAnswer (int ans) {
     }
     BOTC_SetReg(q, -1, -1);             // 真身阵营刚变 → 登记层缓存作废，技能按新阵营算
     BOTC_GrimRender(g_teller);
-    BOTC_ClaimBtnRender();
     BOTC_PmStore(g_teller, "【异教领袖】" + BOTC_NameStr(q) + " 变成 " + BOTC_NameStr(t) + " 的阵营 → " + BOTC_AlignName(al) + "。");
     // 【阵营转变告知】（用户 2026-11-20）：仅当阵营真的改变时告知异教领袖本人；没变则保持安静。
     //   用通用的【阵营变化】系统信息，不暴露异教领袖这个角色。
@@ -91168,7 +90968,6 @@ void BOTC_WinFinalize (int side, string why1, string why2) {
     //   并退出提名阶段（免得胜负面板后面还挂着上一轮的投票标记）。
     BOTC_NomReset();
     g_cultOn = false;          // 【教派投票】：胜负已定就把这一轮投票收掉
-    DialogSetVisible(g_cultDlg, PlayerGroupAll(), false);
     // 【结算固定公聊】（用户 2026-11-13）：如果正处在私聊阶段，先自动切回公聊；
     //   并把所有人残留的【私聊】输入模式拨回公聊，之后不能再切回私聊 / 提名阶段。
     BOTC_ChatModeSet(2);
@@ -92931,69 +92730,6 @@ void BOTC_BuildBoard () {
         g_boardBtn[i] = BOTC_NewButton(g_boardDlg, 320, 80, x, 630, "板子");
         DialogControlSetVisible(g_boardBtn[i], PlayerGroupAll(), false);
     }
-    //--------------------------------------------------------------------------------------------
-    // 右边那块「本局设置（投票）」（用户 2026-09-17）：只有智能说书模式才显示
-    //   私聊时间（1~4 分钟 / 换成自由发言）· 公聊时间（1~4 分钟）· 提名时间（10 / 20 / 30 秒）
-    //--------------------------------------------------------------------------------------------
-    g_bvDlg = g_boardDlg;              // 直接挂在选板子页面上：跟着它一起显隐
-    g_bvTitle = BOTC_NewLabelC(g_boardDlg, 430, 34, 1470, 150, StringToText("本局设置（投票）"));
-    libNtve_gf_SetDialogItemStyle(g_bvTitle, "ModLeftSize20", PlayerGroupAll());
-    libNtve_gf_SetDialogItemAcceptMouse(g_bvTitle, false, PlayerGroupAll());
-    DialogControlSetVisible(g_bvTitle, PlayerGroupAll(), false);
-    // 行 1：私聊时间（1 / 2 / 3 / 4 分钟 + 自由发言）
-    g_bvHead[0] = BOTC_NewLabel(g_boardDlg, 430, 24, 1470, 190, StringToText("私聊时间（自由 = 把私聊时间换成自由发言）"));
-    libNtve_gf_SetDialogItemStyle(g_bvHead[0], "ModLeftSize16", PlayerGroupAll());
-    libNtve_gf_SetDialogItemAcceptMouse(g_bvHead[0], false, PlayerGroupAll());
-    DialogControlSetVisible(g_bvHead[0], PlayerGroupAll(), false);
-    for (i = 0; i < 5; i += 1) {
-        if (i == 4) {
-            s = "自由";
-        }
-        else {
-            s = IntToString(i + 1) + "分";
-        }
-        g_bvPmBtn[i] = BOTC_NewButton(g_boardDlg, 80, 38, 1470 + (i * 86), 216, s);
-        DialogControlSetVisible(g_bvPmBtn[i], PlayerGroupAll(), false);
-    }
-    // 行 2：公聊时间（1 / 2 / 3 / 4 分钟）
-    g_bvHead[1] = BOTC_NewLabel(g_boardDlg, 430, 24, 1470, 262, StringToText("公聊时间"));
-    libNtve_gf_SetDialogItemStyle(g_bvHead[1], "ModLeftSize16", PlayerGroupAll());
-    libNtve_gf_SetDialogItemAcceptMouse(g_bvHead[1], false, PlayerGroupAll());
-    DialogControlSetVisible(g_bvHead[1], PlayerGroupAll(), false);
-    for (i = 0; i < 4; i += 1) {
-        s = IntToString(i + 1) + "分";
-        g_bvPubBtn[i] = BOTC_NewButton(g_boardDlg, 100, 38, 1470 + (i * 107), 288, s);
-        DialogControlSetVisible(g_bvPubBtn[i], PlayerGroupAll(), false);
-    }
-    // 行 3：提名时间（自由提名阶段的秒数：10 / 20 / 30 秒）
-    g_bvHead[2] = BOTC_NewLabel(g_boardDlg, 430, 24, 1470, 334, StringToText("提名时间（自由提名）"));
-    libNtve_gf_SetDialogItemStyle(g_bvHead[2], "ModLeftSize16", PlayerGroupAll());
-    libNtve_gf_SetDialogItemAcceptMouse(g_bvHead[2], false, PlayerGroupAll());
-    DialogControlSetVisible(g_bvHead[2], PlayerGroupAll(), false);
-    for (i = 0; i < 3; i += 1) {
-        if (i == 0) {
-            s = "10秒";
-        }
-        else {
-            if (i == 1) {
-                s = "20秒";
-            }
-            else {
-                s = "30秒";
-            }
-        }
-        g_bvNomBtn[i] = BOTC_NewButton(g_boardDlg, 133, 38, 1470 + (i * 143), 360, s);
-        DialogControlSetVisible(g_bvNomBtn[i], PlayerGroupAll(), false);
-    }
-    // 票数 + 每人自己的「你已选」
-    for (i = 0; i < 5; i += 1) {
-        g_bvLine[i] = BOTC_NewLabel(g_boardDlg, 430, 22, 1470, 486 + (i * 24), StringToText(""));
-        libNtve_gf_SetDialogItemStyle(g_bvLine[i], "ModLeftSize16", PlayerGroupAll());
-        libNtve_gf_SetDialogItemAcceptMouse(g_bvLine[i], false, PlayerGroupAll());
-        DialogControlSetVisible(g_bvLine[i], PlayerGroupAll(), false);
-    }
-    // 选板子的提示里补一句：现在不用等所有人都投
-    BOTC_BvRender();
 }
 
 // 黑布：等光照全黑之后再铺上去（所以看不出跳变），保证 UI 背后是纯黑、也是兜底
@@ -93036,7 +92772,6 @@ void BOTC_HideAllUI () {
         DialogSetVisible(g_abBtnDlg[p], PlayerGroupAll(), false);
         DialogSetVisible(g_tipBtnDlg[p], PlayerGroupAll(), false);
         DialogSetVisible(g_noteBtnDlg[p], PlayerGroupAll(), false);
-        DialogSetVisible(g_claimBtnDlg[p], PlayerGroupAll(), false);
         // 【玩家配置】选板页也要能点（用户 2026-11-11 二改）：入口按钮保留，只收面板
         DialogSetVisible(g_jrBtnDlg[p], PlayerGroupSingle(p), true);
         if (g_jrDlg[p] != 0) {
@@ -93086,7 +92821,6 @@ void BOTC_HideAllUI () {
     DialogSetVisible(g_specDlg, PlayerGroupAll(), false);   // 【发送特定信息】（用户 2026-10-10）
     DialogSetVisible(g_scholarDlg, PlayerGroupAll(), false); // 【博学小助手】（用户 2026-12-17）只读面板
     DialogSetVisible(g_recogDlg, PlayerGroupAll(), false);  // 手动互认输入面板
-    DialogSetVisible(g_cultDlg, PlayerGroupAll(), false);   // 【教派投票】（用户 2026-10-10）
     // 【计时器】（用户 2026-10-04 截图：选板子时露出一个「展开计时」）：它原来是建完就挂给说书人、
     //   靠黑布盖住的；黑布降到最低层之后就露出来了 → 选板子期间显式收掉，选完由 BOTC_ShowAllUI 放回初始状态。
     DialogSetVisible(g_tmDlg, PlayerGroupAll(), false);
@@ -93100,7 +92834,6 @@ void BOTC_HideAllUI () {
         g_dlgDrag[p] = 0;
     }
     // 【测试·换座位】发布版隐藏（用户 2026-10-09）：这里也保持收着，别让"界面全开"把它放出来
-    DialogSetVisible(g_swapDlg, PlayerGroupAll(), false);
 }
 
 // 选完板子把界面放回来（之前收起面板的人保持收起）
@@ -93126,7 +92859,6 @@ void BOTC_ShowAllUI () {
     }
     // 右上角三个按钮、发牌按钮的显隐交给 NomUI 统一处理
     BOTC_NomUI();
-    BOTC_ClaimBtnRender();
     BOTC_WakeRender();
     BOTC_SkillBtnRender();
     // 这三条也在 NomUI 里管：正式开始之前不出现（用户 2026-09-17）
@@ -93411,14 +93143,6 @@ void BOTC_BuildBigNotice () {
     g_bigLbl = BOTC_NewLabelC(g_bigDlg, 600, 40, 234, 0, StringToText(""));
     libNtve_gf_SetDialogItemStyle(g_bigLbl, g_bigStyle, PlayerGroupAll());
     libNtve_gf_SetDialogItemAcceptMouse(g_bigLbl, false, PlayerGroupAll());   // 别挡住下面的点击
-    // 【常驻提示的独立框】（用户 2026-09-22）：跟大字框同一个 X 锚点 / 偏移，只是往下 400 ----
-    //   （大字框在 y=295，它就在 y=695；里面的标签还是 (214, 150)，落点 = 大字原来的位置 + 400）
-    //   （用户 2026-09-30 起这个框不再显示文字：提示挪到魔典里了，见下面 g_hintLbl 那几行）
-    DialogCreate(600, 200, c_anchorTop, 100, 595, false);
-    g_hintDlg = DialogLastCreated();
-    DialogSetImageVisible(g_hintDlg, false);
-    DialogSetVisible(g_hintDlg, PlayerGroupAll(), false);
-    // ⚠ 用户 2026-09-30：这一行从「独立提示框 g_hintDlg」改成挂在魔典 g_grimDlg 上（魔典关掉它跟着藏）
     //   位置 (425,725) 是魔典内部坐标：x 按圆桌中心 515 减去估宽一半（9 个全角字 × 20 号 ≈ 180）凑的居中；
     //   想左右挪就改 425、上下挪就改 725。字号用 ModLeftSize20（比大字那档 ObjectiveDisplay 小一号）。
     g_hintLbl = BOTC_NewLabelC(g_grimDlg, 700, 40, 425, 725, StringToText(""));
@@ -93634,12 +93358,9 @@ void BOTC_BsBtnRender () {
     // 说书人的【换座位】配置可能刚被读档恢复，先同步一次再决定按钮显隐。
     BOTC_NameModeSync();
     DialogSetVisible(g_bsBtnDlg, PlayerGroupAll(), false);
-    DialogSetVisible(g_tsBtnDlg, PlayerGroupAll(), false);              // 【换座位】已停用（2026-12-12），始终隐藏
-    DialogSetVisible(g_stepDownBtnDlg, PlayerGroupAll(), false);       // 【让位】已停用（2026-12-12），始终隐藏
     DialogSetVisible(g_legBtnDlg, PlayerGroupAll(), false);
     BOTC_LegacyPanelHide();
     DialogSetVisible(g_legPanel, PlayerGroupAll(), false);
-    DialogSetVisible(g_swapDlg, PlayerGroupAll(), false);              // 【测试·换座位】已停用（2026-12-12），始终隐藏
     if (g_started || g_boardOpen) {
         return;
     }
@@ -94068,7 +93789,6 @@ void BOTC_SeatChangeUiCancel () {
     }
     g_cultOn = false;
     g_cultWho = 0;
-    DialogSetVisible(g_cultDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_cultChDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_cdDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_hagAskDlg, PlayerGroupAll(), false);
@@ -94086,9 +93806,7 @@ void BOTC_SeatChangeUiCancel () {
     DialogSetVisible(g_fakeAskDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_fakeDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_gossipDlg, PlayerGroupAll(), false);
-    DialogSetVisible(g_alcDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_tokDlg, PlayerGroupAll(), false);
-    DialogSetVisible(g_askDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_winAdminDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_congratsDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_wikiDlg, PlayerGroupAll(), false);
@@ -94200,7 +93918,6 @@ void BOTC_AfterSeatChange (int who) {
     }
     BOTC_SkillBtnRender();
     BOTC_NomUI();                           // 说书人专属按钮（发牌 / 手动配板 / 确认发放 / 正式开始）
-    BOTC_ClaimBtnRender();                  // 【伪装身份】按钮
     BOTC_WakeRender();                      // 【唤醒 / 手动唤醒 / 互认】按钮
     // 说书人那几块"先全收、再给新说书人开"
     DialogSetVisible(g_bluffDlg, PlayerGroupAll(), false);
@@ -94289,11 +94006,6 @@ void BOTC_SwapCancelAll () {
     }
     g_swapPickBy = 0;
     g_swapFirst = 0;
-    // 【申请当说书人一并清掉】（2026-12-11）：说书人确认发放 / 正式开始时，未处理的申请也作废。
-    if (g_handAskFrom[g_teller] != 0) {
-        BOTC_HandAskAnswer(g_teller, false);
-        BOTC_NoticeSub(g_teller, "申请当说书人已作废（游戏状态已变更）。");
-    }
 }
 
 void BOTC_SwapSeatStart (int p) {
@@ -94301,63 +94013,10 @@ void BOTC_SwapSeatStart (int p) {
     return;
 }
 
-// 【换座位 · 请求框】（用户 2026-10-07；2026-11-06 改为魔典中间的醒目弹窗）：
-//   原来贴在魔典底部下方且隐藏背景，容易被忽略；现在放到魔典正中、带底框和说明文字，
-//   收到请求的人一眼就能看到【同意】/【拒绝】。
-void BOTC_BuildSeatAsk () {
-    DialogCreate(760, 250, c_anchorRight, 146, -110, false);
-    g_askDlg = DialogLastCreated();
-    DialogSetVisible(g_askDlg, PlayerGroupAll(), false);
-    BOTC_NewLabelC(g_askDlg, 720, 34, 20, 16, StringToText("换座位请求"));
-    libNtve_gf_SetDialogItemStyle(DialogControlLastCreated(), "ModLeftSize20", PlayerGroupAll());
-    // 【不要逐字显示】（用户 2026-11-07）：请求人名字一填进去就整段立即显示，
-    //   不用 NewLabelC（第 9 个参数会开「逐字显示」）。
-    g_askLbl = BOTC_NewLabel(g_askDlg, 720, 40, 20, 62, StringToText(""));
-    libNtve_gf_SetDialogItemStyle(g_askLbl, "ModLeftSize20", PlayerGroupAll());
-    libNtve_gf_SetDialogItemAcceptMouse(g_askLbl, false, PlayerGroupAll());
-    BOTC_NewLabelC(g_askDlg, 720, 26, 20, 112, StringToText("点击【同意】双方座位互换；15 秒内未处理将自动拒绝。"));
-    libNtve_gf_SetDialogItemStyle(DialogControlLastCreated(), "ModLeftSize16", PlayerGroupAll());
-    g_askYes = BOTC_NewButton(g_askDlg, 260, 52, 70, 160, "同意");
-    g_askNo = BOTC_NewButton(g_askDlg, 260, 52, 430, 160, "拒绝");
-    DialogControlSetVisible(g_askLbl, PlayerGroupAll(), false);
-    DialogControlSetVisible(g_askYes, PlayerGroupAll(), false);
-    DialogControlSetVisible(g_askNo, PlayerGroupAll(), false);
-}
 
-// 【申请当说书人 · 请求框】（2026-12-11）：玩家点【申请当说书人】→ 弹窗给说书人，
-//   说书人 15 秒内点【同意】才走 BOTC_TellerHandover 交接；超时自动拒绝。
-void BOTC_BuildHandAsk () {
-    DialogCreate(760, 250, c_anchorRight, 146, -110, false);
-    g_handAskDlg = DialogLastCreated();
-    DialogSetVisible(g_handAskDlg, PlayerGroupAll(), false);
-    BOTC_NewLabelC(g_handAskDlg, 720, 34, 20, 16, StringToText("申请当说书人"));
-    libNtve_gf_SetDialogItemStyle(DialogControlLastCreated(), "ModLeftSize20", PlayerGroupAll());
-    g_handAskLbl = BOTC_NewLabel(g_handAskDlg, 720, 40, 20, 62, StringToText(""));
-    libNtve_gf_SetDialogItemStyle(g_handAskLbl, "ModLeftSize20", PlayerGroupAll());
-    libNtve_gf_SetDialogItemAcceptMouse(g_handAskLbl, false, PlayerGroupAll());
-    BOTC_NewLabelC(g_handAskDlg, 720, 26, 20, 112, StringToText("同意后你下场玩，说书人交接给他；15 秒内未处理自动拒绝。"));
-    libNtve_gf_SetDialogItemStyle(DialogControlLastCreated(), "ModLeftSize16", PlayerGroupAll());
-    g_handAskYes = BOTC_NewButton(g_handAskDlg, 260, 52, 70, 160, "同意");
-    g_handAskNo = BOTC_NewButton(g_handAskDlg, 260, 52, 430, 160, "拒绝");
-    DialogControlSetVisible(g_handAskLbl, PlayerGroupAll(), false);
-    DialogControlSetVisible(g_handAskYes, PlayerGroupAll(), false);
-    DialogControlSetVisible(g_handAskNo, PlayerGroupAll(), false);
-}
 
-// 【玩家点【申请当说书人】已停用】（2026-12-12）：换座位/说书人交接整体下线，保留空函数避免悬空引用。
-void BOTC_HandAskStart (int p) {
-    return;
-}
 
-// 【说书人点同意 / 拒绝申请已停用】（2026-12-12）
-void BOTC_HandAskAnswer (int p, bool yes) {
-    return;
-}
 
-// 【申请当说书人 15 秒超时已停用】（2026-12-12）
-void BOTC_HandAskTimeout () {
-    return;
-}
 
 //==================================================================================================
 // 【换说书人 · 队列申请】（2026-12-12 重构）：选剧本页【换说书人】按钮
@@ -94919,15 +94578,6 @@ void BOTC_ReqTick () {
                 if (g_askSec[p] <= 0) {
                     BOTC_SeatAskTimeout(p);
                 }
-            }
-        }
-    }
-    // 【申请当说书人 · 15 秒超时】（2026-12-11）：说书人一直不答复 → 自动拒绝。
-    if (g_handAskFrom[g_teller] != 0) {
-        if (g_handAskSec > 0) {
-            g_handAskSec = g_handAskSec - 1;
-            if (g_handAskSec <= 0) {
-                BOTC_HandAskTimeout();
             }
         }
     }
@@ -96005,7 +95655,6 @@ void BOTC_BoardRender () {
     // 逼下一次 tick 把倒计时补上
     g_boardLastSec = -1;
     BOTC_BoardTick();
-    BOTC_BvRender();              // 右边那块「本局设置（投票）」跟着一起刷新
     BOTC_BoardStartBtnRender();
     BOTC_SwapBoardRender();       // 【换说书人】按钮显隐（2026-12-12）
     BOTC_BoardNavRender();        // 【上一页】/【下一页】显隐（2026-12-23 民间剧本分页）
@@ -96206,7 +95855,6 @@ void BOTC_BoardFinish (int b) {
     UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, StringToText("本局板子：" + BOTC_BoardName(b)));
     BOTC_PeriodRecord("---- 本局板子：" + BOTC_BoardName(b) + " ----");
     // 智能说书：结算本局设置投票（私聊 / 公聊 / 提名时间）
-    BOTC_BvApply();
     BOTC_PickLayout();             // 板子定了：两个图标网格按这个板子的角色重排
     BOTC_RsLayout();
     // 【游戏内名称】（用户 2026-11-17）：按说书人本次设置决定是否进入取名阶段。
@@ -111127,7 +110775,6 @@ void BOTC_AlchemistAsk (int p) {
     g_alcChoice[p] = true;
     g_alcPick[p] = false;
     g_alcRolePick[p] = 0;
-    DialogSetVisible(g_alcDlg, PlayerGroupSingle(p), false);
     // 复用已经稳定的通用身份面板，避免独立小窗在某些客户端层级下不显示。
     g_pickMode[p] = 20;
     g_pickWho[p] = p;
@@ -111159,7 +110806,6 @@ void BOTC_AlchemistPickRole (int p, int role) {
         return;
     }
     g_alcChoice[p] = false;
-    DialogSetVisible(g_alcDlg, PlayerGroupSingle(p), false);
     if (role != 18 && role != 75) {
         g_alcPick[p] = false;
         g_alcRolePick[p] = 0;
@@ -116558,7 +116204,7 @@ bool BOTC_BoardTimer_Func (bool testConds, bool runActions) {
 // 本局设置投票（用户 2026-09-17）
 //   智能说书模式下，选板子页面右边多出一块：私聊时间 / 公聊时间 / 提名时间
 //   · 每位玩家（2..13）每一项都能投一票，再点一次同一项 = 取消那一票
-//   · 选板子结束那一刻结算（BOTC_BvApply）：票多的赢；平票取「离默认值最近」的，再平取小的
+//   · 本局设置改由【游戏配置】面板手动设置（投票入口已删除，用户 2026-12-24）
 //   · 没人投的那一项 = 用默认值（私聊 3 分钟 / 公聊 3 分钟 / 提名 20 秒 / 不开小窗）
 //--------------------------------------------------------------------------------------------------
 void BOTC_BvReset () {
@@ -116638,76 +116284,6 @@ int BOTC_BvWinner (int kind, int cnt, int def) {
     return best;
 }
 
-// 选项的短名字（显示「你已选」用）
-string BOTC_BvStr (int kind, int v) {
-    if (kind == 0) {
-        if (v == 0) {
-            return "未选";
-        }
-        if (v == 5) {
-            return "自由";
-        }
-        return IntToString(v) + "分";
-    }
-    if (kind == 1) {
-        if (v == 0) {
-            return "未选";
-        }
-        return IntToString(v) + "分";
-    }
-    if (kind == 2) {
-        if (v == 0) {
-            return "未选";
-        }
-        if (v == 1) {
-            return "10秒";
-        }
-        if (v == 3) {
-            return "30秒";
-        }
-        return "20秒";
-    }
-    if (v == 0) {
-        return "未投";
-    }
-    if (v == 1) {
-        return "要";
-    }
-    return "不要";
-}
-
-// 刷新右边那一块：票数 + 每个人自己的「你已选」
-void BOTC_BvRender () {
-    int k;
-    string s;
-    string mine;
-    if (g_bvTitle == 0) {
-        return;
-    }
-    // 只有智能说书模式才显示（手动说书由说书人自己控场，不需要投票）
-    for (k = 0; k < 5; k += 1) {
-        DialogControlSetVisible(g_bvPmBtn[k], PlayerGroupAll(), false);
-    }
-    for (k = 0; k < 4; k += 1) {
-        DialogControlSetVisible(g_bvPubBtn[k], PlayerGroupAll(), false);
-    }
-    for (k = 0; k < 3; k += 1) {
-        DialogControlSetVisible(g_bvNomBtn[k], PlayerGroupAll(), false);
-    }
-    for (k = 0; k < 3; k += 1) {
-        DialogControlSetVisible(g_bvHead[k], PlayerGroupAll(), false);
-    }
-    for (k = 0; k < 5; k += 1) {
-        DialogControlSetVisible(g_bvLine[k], PlayerGroupAll(), false);
-    }
-    DialogControlSetVisible(g_bvTitle, PlayerGroupAll(), false);
-}
-
-
-// 结算（选板子结束那一刻）：把投票结果写成「本局设置」，智能说书人的白天节奏照它走
-void BOTC_BvApply () {
-    // 本局设置投票已废弃（真人说书由说书人手动控场）
-}
 
 // 得票最多的板子拿了几票（提前结束用：超过本局玩家的一半就直接进入）
 int BOTC_BoardTopVotes () {
@@ -117505,8 +117081,23 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
 
 void BOTC_TokClearAll (int ob) {
     int t;
+    int n;
     // 119 由军团系统维护，222 由革命者配对系统维护；说书人的「清除全部」也不能删掉它们，
     // 其他观察者仍清理自己的普通标记。
+    // 【没有可清的就说话】（用户 2026-12-24）：以前点了只是重绘一遍，看着像按钮坏了。
+    n = 0;
+    for (t = 0; t < 256; t += 1) {
+        if (t == 222 || (ob == g_teller && t == 119)) {
+            continue;
+        }
+        if (BOTC_TokMarkedFor(ob, t)) {
+            n = n + 1;
+        }
+    }
+    if (n <= 0) {
+        BOTC_Notice(ob, "这一格现在没有可以清除的标记。");
+        return;
+    }
     // 【伪造魔典】（用户 2026-11-07）：只清伪造数据。
     if (g_tokFake) {
         for (t = 0; t < 256; t += 1) {
@@ -122524,7 +122115,6 @@ void BOTC_ConfirmDeal () {
     //   只在随机配板时自动放置一次；确认发放阶段不再自动补放，缺 token 时由【游戏正式开始】
     //   的配板检测拦下并提醒说书人手动处理。
     // 身份发下去之后，邪恶角色那边才会出现【伪装身份】按钮
-    BOTC_ClaimBtnRender();
     // 【戏子（改）（169）】确认发牌阶段不提前挂醉酒 token；正式开始进入首夜时再统一结算。
     // 【弄臣 / 水手 / 茶艺师 / 暴风捕手 / 涡流】（用户 2026-11-09）：确认发放阶段不再提前打标记，
     //   改到游戏正式开始、进入首夜时由 BOTC_OpeningMarkSync() 统一结算。
@@ -122564,7 +122154,6 @@ void BOTC_CancelDeal () {
     BOTC_GrimResetPerPlayer();     // 只清玩家行，说书人真值行不动
     g_swapUnlocked = true;         // 收回身份 → 【换座位】按钮放回来
     BOTC_BsBtnRender();
-    BOTC_ClaimBtnRender();         // 邪恶角色的【伪装身份】按钮收起
     BOTC_GrimShareRender();
     // 还开着「游戏帮助 / 我的角色」的玩家：角色那一栏立刻变回未发放状态
     for (p = 1; p <= 13; p += 1) {
@@ -124835,7 +124424,6 @@ void BOTC_DeclareCancelAll () {
             g_alcChoice[p] = false;
             g_alcPick[p] = false;
             g_alcRolePick[p] = 0;
-            DialogSetVisible(g_alcDlg, PlayerGroupSingle(p), false);
             if (p != g_teller) {
                 BOTC_Notice(p, "提名环节开始了：你这次炼金术士声称自动取消了。");
             }
@@ -126906,11 +126494,6 @@ void BOTC_LeftCleanup (int q) {
         if (g_askFrom[r] == p) {
             g_askFrom[r] = 0;
             g_askSec[r] = 0;
-            libNtve_gf_SetDialogItemText(g_askLbl, StringToText(""), PlayerGroupSingle(r));
-            DialogControlSetVisible(g_askLbl, PlayerGroupSingle(r), false);
-            DialogControlSetVisible(g_askYes, PlayerGroupSingle(r), false);
-            DialogControlSetVisible(g_askNo, PlayerGroupSingle(r), false);
-            DialogSetVisible(g_askDlg, PlayerGroupSingle(r), false);
             if (BOTC_PlayerHere(r)) {
                 BOTC_Notice(r, "对方已经离开游戏，换座位请求已取消。");
             }
@@ -126920,11 +126503,6 @@ void BOTC_LeftCleanup (int q) {
         r = g_askFrom[p];
         g_askFrom[p] = 0;
         g_askSec[p] = 0;
-        libNtve_gf_SetDialogItemText(g_askLbl, StringToText(""), PlayerGroupSingle(p));
-        DialogControlSetVisible(g_askLbl, PlayerGroupSingle(p), false);
-        DialogControlSetVisible(g_askYes, PlayerGroupSingle(p), false);
-        DialogControlSetVisible(g_askNo, PlayerGroupSingle(p), false);
-        DialogSetVisible(g_askDlg, PlayerGroupSingle(p), false);
         if (r >= 1 && r <= 13 && BOTC_PlayerHere(r)) {
             BOTC_Notice(r, "对方已经离开游戏，换座位请求已取消。");
         }
@@ -128012,7 +127590,6 @@ bool BOTC_Tick_Func (bool testConds, bool runActions) {
     }
     BOTC_CdRender();
     if (g_cultOn) {
-        BOTC_CultRender();             // 【教派投票】倒计时 + 还没投的人（用户 2026-10-10）
     }
     BOTC_TimerAiInit();            // 只负责「入夜把倒计时收掉」（2026-10-16 起不再自动开表、不再自动换类型）
     BOTC_TimerTick();              // 时段倒计时走表
@@ -128660,8 +128237,6 @@ void BOTC_Init () {
     BOTC_BuildKick();           // 【投票踢人】那个中间的对话框（用户 2026-10-02）
     BOTC_BuildObsKickAsk();     // 【观察者】踢出二次确认框（用户 2026-12-21）
     BOTC_BuildMute();           // 【说书人禁言】时长下拉框（用户 2026-12-21）
-    BOTC_BuildSeatAsk();        // 【换座位 · 请求框】（用户 2026-10-07）：魔典底部下方的无背景框
-    BOTC_BuildHandAsk();        // 【申请当说书人 · 请求框】（2026-12-11）
     BOTC_DWBuild();             // 【恶魔想要死亡 · 二次确认 / 军团邀请】
     BOTC_BuildCopyAsk();        // 【是否抄录魔典】（用户 2026-11-06）：间谍 / 寡妇看完真魔典后选择
     BOTC_BuildFakeAsk();        // 【伪造魔典】中毒 / 醉酒间谍或寡妇看魔典时的二选一
@@ -128670,7 +128245,6 @@ void BOTC_Init () {
     BOTC_BuildRecog();          // 【发送互认】手动填写面板
     BOTC_BuildMBluff();         // 【手动发送不在场身份】独立面板（用户 2026-11-04）
     BOTC_BuildGrant();          // 【赋予能力】说书人测试面板
-    BOTC_BuildCult();           // 【教派投票】面板（用户 2026-10-10）
     BOTC_BuildWinAdmin();       // 【胜负控制】独立面板最后创建，保证压在魔典和其他面板之上
     // 【面板层级】（用户 2026-11-04）：对话框按创建先后分层，后建的在上。
     //   这里统一把三个大弹窗和笔记放到最后：夜间顺序 → 剧本角色表 → 游戏帮助 → 笔记，
