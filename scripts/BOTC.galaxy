@@ -4890,6 +4890,8 @@ bool   BOTC_LunaticFakeAsk (int seat);        // 【疯子·假疯子】询问�
 bool   BOTC_LunaticMinionAsk (int seat);      // 【疯子·假爪牙】假疯子答完后弹出假爪牙框，返回是否弹出
 void   BOTC_LunaticFakeKillAsk (int seat);    // 【疯子·假疯子】每晚询问是否告知「假疯子」杀了谁
 bool   BOTC_LunHermitDemonSeat (int seat);    // 【认知偏差】该座位是不是「以为自己是恶魔」的隐士（174 + 恶魔认知）
+bool   BOTC_LunHermitCogOn ();                // 【认知偏差】场上有没有「以为自己是恶魔」的隐士
+bool   BOTC_LunBiasAnySeat ();                // 【疯子夜序】本局要不要走疯子那套假身份（真疯子 或 认知偏差隐士）
 bool   BOTC_LunCogSeatOk (int seat);          // 【认知偏差】这个座位要不要走疯子那套假身份弹窗
 bool   BOTC_LunBiasSeatOk (int seat);         // 【认知偏差】这个座位要不要单独发一整套假身份
 int    BOTC_LunBiasScan ();                   // 【认知偏差】标记本次要逐个发一整套假身份的座位，返回个数
@@ -72725,8 +72727,8 @@ bool BOTC_LunBiasSeatOk (int seat) {
     return BOTC_LunHermitDemonSeat(seat);
 }
 
-// 【本局有没有真疯子】（用户 2026-12-23）：认知偏差这一整套只在有真疯子时启动 ——
-//   只有隐士（没有真疯子）的单人场景保持原有行为不变（首夜不发假爪牙 / 假提线）。
+// 【本局有没有真疯子】（用户 2026-12-23）：只数真疯子 / 借来的疯子，供认知偏差座位判定用。
+//   入口把关从 2026-12-24 起改由 BOTC_LunBiasAnySeat() 合并「隐士获得疯子能力」这一路。
 bool BOTC_LunHasRealLunatic () {
     int i;
     for (i = 2; i <= 13; i += 1) {
@@ -72735,6 +72737,28 @@ bool BOTC_LunHasRealLunatic () {
         }
     }
     return false;
+}
+
+// 【场上有没有「以为自己是恶魔」的隐士】（用户 2026-12-24）：隐士获得疯子能力这条路径的入口判定，
+//   与真疯子分开数，下面 BOTC_LunBiasAnySeat() 合并两者。
+bool BOTC_LunHermitCogOn () {
+    int i;
+    for (i = 2; i <= 13; i += 1) {
+        if (BOTC_LunHermitDemonSeat(i)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 【疯子这一套要不要走】（用户 2026-12-24）：真疯子，或隐士获得疯子能力（以为自己是恶魔）。
+//   （2026-12-23 曾规定「只有隐士时首夜不发假身份」，2026-12-24 用户改口：隐士这条能力路径
+//     必须和常规疯子完全一致地进入同一处夜序分发，不再单独判一条。）
+bool BOTC_LunBiasAnySeat () {
+    if (BOTC_LunHasRealLunatic()) {
+        return true;
+    }
+    return BOTC_LunHermitCogOn();
 }
 
 // 标记本次要逐个发一整套假身份的座位，返回座位数。
@@ -72828,8 +72852,10 @@ void BOTC_LunaticInfo () {
     // 【按座位逐个发放】（用户 2026-12-23）：场上同时有疯子和「以为自己是恶魔」的隐士时，
     //   两名角色都要被认知为恶魔 → 各发一整套假身份（假疯子 / 假爪牙 / 假提线木偶），
     //   逐个弹窗、逐个发送，互不覆盖、不串内容；单人场景（只有疯子 / 只有隐士）行为不变。
-    if (!BOTC_LunHasRealLunatic()) {
-        return;                            // 入口口径不变：没有真疯子就不走这一套
+    // 【隐士获得疯子能力】（用户 2026-12-24）：入口口径改成「真疯子 或 认知偏差隐士」，
+    //   隐士这条能力路径接到同一处分发，不再要求场上有真疯子牌。
+    if (!BOTC_LunBiasAnySeat()) {
+        return;
     }
     if (BOTC_LunBiasScan() <= 0) {
         return;
@@ -75384,8 +75410,9 @@ void BOTC_SendFirstNightMarionetteInfo () {
     }
     BOTC_SendMarionetteToDemons();
     // 【按座位逐个问】（用户 2026-12-23）：疯子与「以为自己是恶魔」的隐士各问一次假提线木偶；
-    //   逐个弹窗，答完一个再问下一个，互不覆盖。没有真疯子时保持原口径（只有隐士不发这一套）。
-    if (BOTC_LunHasRealLunatic()) {
+    //   逐个弹窗，答完一个再问下一个，互不覆盖。
+    // 【隐士获得疯子能力】（用户 2026-12-24）：只有隐士、没有真疯子牌时也走这一条，与真疯子同一处分发。
+    if (BOTC_LunBiasAnySeat()) {
         BOTC_LunBiasScan();
         g_lunBiasMiIdx = 1;
         if (BOTC_LunBiasMarionetteNext()) {
@@ -75462,7 +75489,8 @@ void BOTC_PoppyRecognize () {
     }
     BOTC_SendFirstNightMinionInfo();
     lu = BOTC_RealLunaticSeat();
-    if (lu >= 2 && !BOTC_SeatDead(lu)) {
+    // 【隐士获得疯子能力】（用户 2026-12-24）：没有活着的真疯子、只有认知偏差隐士时也补发这一套。
+    if ((lu >= 2 && !BOTC_SeatDead(lu)) || BOTC_LunHermitCogOn()) {
         BOTC_LunaticInfo();
     }
     BOTC_SendFirstNightDemonInfo();
@@ -75622,12 +75650,20 @@ bool BOTC_AutoWakeEvilStep () {
     if (g_evilStep == 2) {
         g_evilStep = g_evilStep + 1;
         q = BOTC_RealLunaticSeat();
-        if (q < 2) {
-            // 本局没有真疯子：不占唤醒位，继续判断恶魔信息或更早的角色。
+        // 【隐士获得疯子能力】（用户 2026-12-24）：本局没有真疯子牌、但场上有人「以为自己是恶魔」
+        //   的隐士时，这一位仍要按疯子同一套假身份夜序走；两者都没有才不占唤醒位。
+        if (q < 2 && !BOTC_LunBiasAnySeat()) {
+            // 本局既没有真疯子、也没有认知偏差隐士：不占唤醒位，继续判断恶魔信息或更早的角色。
             continue;
         }
         // 普通首夜链上的假爪牙 / 提线 / 国王 / 书生 / 假疯子统一留到第 20 位后发送。
         g_lunInfoHold = true;
+        if (q < 2) {
+            // 只有认知偏差隐士：同一处分发（BOTC_LunaticInfo 内部逐个座位弹窗），不另写一条链。
+            BOTC_LunaticInfo();
+            BOTC_WakeRender();
+            return true;
+        }
         if (BOTC_LegionLunatic()) {
             if (BOTC_LegionOn()) {
                 BOTC_PmStore(g_teller, "【疯子】他以为自己是「军团」→ 已在军团阶段由说书人手动填写善良玩家。");

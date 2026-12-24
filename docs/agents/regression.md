@@ -122,7 +122,7 @@
 
 - 场上同时有疯子（38）与「以为自己是恶魔」的隐士（174）时，两者都要被认知为恶魔：各自一套假疯子 / 假爪牙 / 假提线木偶，逐个弹窗、逐个发送；不得只发给其中一个、也不得把同一份内容群发（`BOTC_LunBiasScan()` / `BOTC_LunBiasFakeNext()` / `BOTC_LunBiasMarionetteNext()`）。
 - 记录全部按座位：`g_lunMin[(seat*4)+k]`、`g_lunFake[seat]`、`g_lunFakeKillNight[seat]`；换座位由 `BOTC_SwapPerSeatRuntime()` 跟着搬，新局由 `BOTC_ResetGameVars()` 清零。
-- 单人场景不变：只有疯子时照旧一套；只有隐士（没有真疯子）时首夜不发假爪牙 / 假提线（`BOTC_LunHasRealLunatic()` 守住入口）；哲学家 / 食人族借来的疯子沿用旧口径，不额外占一份。
+- 单人场景：只有疯子时照旧一套；只有隐士（没有真疯子牌）时，2026-12-24 起也照常走这一整套（`BOTC_LunBiasAnySeat()` / `BOTC_LunHermitCogOn()` 放行），与真疯子共用同一处夜序分发；哲学家 / 食人族借来的疯子仍沿用旧口径，不额外占一份。
 - 隐士判定只看座位状态（真身 174 + 魔典认知卡是恶魔），内置剧本与自定义剧本同一口径；悟道者 / 提线木偶的假隐士（真身 118 / 93）不算。
 - 【唤醒下一个】提前收起假疯子弹窗时由 `BOTC_LunBiasSkipRest()` 一并跳过剩余座位，不补弹新框盖住下一位的唤醒面板。
 - 覆盖见 `tools/tests/test_lunatic_hermit_bias.py`。

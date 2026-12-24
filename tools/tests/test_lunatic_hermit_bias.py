@@ -123,6 +123,8 @@ def function_params(name: str) -> list[str]:
 
 REAL_FUNCS = (
     "BOTC_LunHermitDemonSeat",
+    "BOTC_LunHermitCogOn",
+    "BOTC_LunBiasAnySeat",
     "BOTC_LunCogSeatOk",
     "BOTC_LunBiasSeatOk",
     "BOTC_LunHasRealLunatic",
@@ -398,19 +400,24 @@ class SingleSeatBehaviourTests(unittest.TestCase):
         self.assertEqual(len(h.popups), 2)
         self.assertEqual(h.seat_messages(4), ["【信息】你得知座位9是爪牙。"])
 
-    def test_single_hermit_without_lunatic_still_gets_nothing(self) -> None:
+    def test_single_hermit_without_lunatic_uses_the_same_chain(self) -> None:
+        # 【隐士获得疯子能力】（用户 2026-12-24）：没有真疯子牌时，认知偏差隐士照样走
+        # 疯子那一整套（假疯子 → 假爪牙 → 假提线木偶），与真疯子同一处分发。
         h = BiasHarness()
         h.seat(7, HERMIT, believes=DEMON, tokens=(179,))
         h.seat(9, DEMON)
         h.seat(5, MARIONETTE)
-        # 扫描看得见他（认知偏差座位），但入口口径「没有真疯子就不走这一套」保持不变。
         self.assertEqual(h.call("BOTC_LunBiasScan"), 1)
         h.call("BOTC_LunaticInfo")
-        self.assertEqual(h.popups, [])
+        self.assertEqual(h.popups, [(7, 23)])
+        h.funcs["BOTC_LunInfoAdd"](7, "座位3是疯子")
+        self.assertTrue(h.call1("BOTC_LunaticMinionAsk", 7))
+        self.assertEqual(h.popups[-1], (7, 0))
+        h.funcs["BOTC_LunInfoAdd"](7, "座位3,座位10 是爪牙")
+        h.call("BOTC_LunBiasFakeDone")
+        self.assertEqual(h.seat_messages(7), ["【信息】你得知座位3是疯子。", "【信息】你得知座位3,座位10 是爪牙。"])
         h.call("BOTC_SendFirstNightMarionetteInfo")
-        self.assertEqual(h.popups, [])
-        self.assertEqual(h.messages, [])
-        self.assertIn("本次没有额外发送假提线信息", "\n".join(h.teller))
+        self.assertEqual(h.popups[-1], (7, 15))
 
     def test_two_real_lunatics_each_get_their_own_set(self) -> None:
         # 【无神论者局 / 多名真疯子】过去是「一份内容同时发给所有真疯子」，现在各发各的。
@@ -536,13 +543,14 @@ class BiasWiringTests(unittest.TestCase):
 
     def test_marionette_step_uses_the_per_seat_chain(self) -> None:
         body = function_body("BOTC_SendFirstNightMarionetteInfo")
-        self.assertIn("BOTC_LunHasRealLunatic()", body)
+        self.assertIn("BOTC_LunBiasAnySeat()", body)
         self.assertIn("BOTC_LunBiasMarionetteNext()", body)
         self.assertLess(body.index("BOTC_LunBiasMarionetteNext()"), body.index("BOTC_RealLunaticSeat()"))
 
-    def test_lunatic_info_keeps_the_real_lunatic_entry(self) -> None:
+    def test_lunatic_info_keeps_the_same_entry_for_hermit(self) -> None:
         body = function_body("BOTC_LunaticInfo")
-        self.assertIn("BOTC_LunHasRealLunatic()", body)
+        self.assertIn("BOTC_LunBiasAnySeat()", body)
+        self.assertNotIn("BOTC_LunHasRealLunatic()", body)
         self.assertIn("BOTC_LunBiasScan()", body)
         self.assertIn("BOTC_LunBiasFakeNext()", body)
 
@@ -580,6 +588,44 @@ class BiasWiringTests(unittest.TestCase):
         self.assertIn("g_lunFake[x]", body)
         self.assertIn("g_lunFakeKillNight[x]", body)
         self.assertIn("g_lunMin[(x * 4) + i]", body)
+
+
+class HermitLunaticNightPathTests(unittest.TestCase):
+    """隐士获得疯子能力：与真疯子共用同一处夜序分发（2026-12-24）。"""
+
+    def test_gate_helper_counts_the_hermit(self) -> None:
+        h = BiasHarness()
+        h.seat(7, HERMIT, believes=DEMON, tokens=(179,))
+        self.assertTrue(h.call("BOTC_LunHermitCogOn"))
+        self.assertTrue(h.call("BOTC_LunBiasAnySeat"))
+
+    def test_gate_helper_ignores_drunk_cognition(self) -> None:
+        h = BiasHarness()
+        h.seat(7, HERMIT, believes=1, tokens=(179,))
+        self.assertFalse(h.call("BOTC_LunHermitCogOn"))
+        self.assertFalse(h.call("BOTC_LunBiasAnySeat"))
+
+    def test_real_lunatic_still_passes_the_gate(self) -> None:
+        h = BiasHarness()
+        h.seat(4, LUNATIC)
+        self.assertFalse(h.call("BOTC_LunHermitCogOn"))
+        self.assertTrue(h.call("BOTC_LunBiasAnySeat"))
+
+    def test_auto_wake_step_does_not_require_a_real_lunatic(self) -> None:
+        body = function_body("BOTC_AutoWakeEvilStep")
+        step = body[body.rindex("if (g_evilStep == 2) {"):]
+        step = step[:step.index("if (g_evilStep == 3)")]
+        self.assertIn("BOTC_LunBiasAnySeat()", step)
+        self.assertIn("BOTC_LunaticInfo();", step)
+
+    def test_poppy_path_also_accepts_the_hermit(self) -> None:
+        body = function_body("BOTC_PoppyRecognize")
+        self.assertIn("BOTC_LunHermitCogOn()", body)
+
+    def test_single_definition(self) -> None:
+        text = load_script()
+        for name in ("bool BOTC_LunHermitCogOn ()", "bool BOTC_LunBiasAnySeat ()"):
+            self.assertEqual(text.count(name + " {"), 1, name)
 
 
 if __name__ == "__main__":
