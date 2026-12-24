@@ -1,10 +1,11 @@
 """圣洁之魂（89）初始邪恶基线 / 配板检测 ⑯ 单测。
 
-2026-12-17 用户口径：
-    · 初始邪恶数量固定为 3，不再按座位真实阵营统计；
+2026-12-17 用户口径；2026-12-24 修正人数口径：
+    · 初始邪恶数量基线 = 本局标准初始邪恶数（g_mcTab[人数] + 1，即标准爪牙数 + 1 名恶魔），
+      不再写死 3 ---- 角色页【角色简介】写明「标准的邪恶玩家数量印在了旅行者列表和初始设置表上」，
+      7～9 人局标准只有 1 名爪牙 + 1 名恶魔 = 2 名邪恶，写死 3 会多放行一名转邪；
     · 场上存在真实身份为赏金猎人（90，含认知偏差还原后的真身）的座位 → +1；
     · 场上的恶魔真实身份为堤丰之首（111）→ +1；
-    · 两者同时存在 → 3+1+1 = 5；
     · BOTC_HolySoulBlocks() 上限仍是「初始数量 + 1」，已经是邪恶的人不占新增名额；
     · 配板检测 ⑯ 与基线完全统一：圣洁之魂在板时上限 = 基线 + 1、当前值按
       BOTC_SeatAlign() == 1 实时统计；不在板时保持旧表 g_mcTab[n] + 1 与 demonN + mn。
@@ -57,12 +58,19 @@ def function_body(source: str, name: str) -> str:
 
 
 class BaseEvilHarness:
-    """给 BOTC_HolySoulBaseEvil 提供座位 / 真身。"""
+    """给 BOTC_HolySoulBaseEvil 提供座位 / 真身 / 人数表。"""
 
-    def __init__(self, roles: dict[int, int], off_roles: dict[int, int] | None = None) -> None:
+    def __init__(self, roles: dict[int, int], off_roles: dict[int, int] | None = None,
+                 players: int = 10) -> None:
         self.roles = dict(roles)
         self.off_roles = dict(off_roles or {})
-        self.scope = {"g_seatOn": Array(14, "g_seatOn")}
+        self.scope = {
+            "g_seatOn": Array(14, "g_seatOn"),
+            "g_mcTab": Array(16, "g_mcTab"),
+            "g_seatN": players,
+        }
+        for seat, count in MC_TAB.items():
+            self.scope["g_mcTab"].set(seat, count)
         for seat in self.roles:
             self.scope["g_seatOn"].set(seat, True)
         self.funcs = {"BOTC_SeatRealRole": self.real_role}
@@ -83,15 +91,31 @@ class HolySoulBaseEvilTests(unittest.TestCase):
         cls.base_body = function_body(cls.text, "BOTC_HolySoulBaseEvil")
         cls.block_body = function_body(cls.text, "BOTC_HolySoulBlocks")
 
-    def base(self, roles: dict[int, int]) -> int:
-        return BaseEvilHarness(roles).run(self.base_body)
+    def base(self, roles: dict[int, int], players: int = 10) -> int:
+        return BaseEvilHarness(roles, players=players).run(self.base_body)
 
     # ── 基线公式 ──────────────────────────────────────────────
-    def test_default_is_three(self) -> None:
+    def test_default_is_three_at_ten_players(self) -> None:
         self.assertEqual(self.base({2: 1, 3: 4, 4: 31, 5: 41}), 3)
+
+    def test_seven_to_nine_players_base_two(self) -> None:
+        # 7～9 人局：1 名爪牙 + 1 名恶魔 = 2 名邪恶（P0 原先把这里写死成 3）。
+        for players in (7, 8, 9):
+            self.assertEqual(self.base({2: 1, 3: 4, 4: 31, 5: 41}, players), 2, players)
+
+    def test_five_to_six_players_base_two(self) -> None:
+        for players in (5, 6):
+            self.assertEqual(self.base({2: 1, 3: 4, 4: 31}, players), 2, players)
+
+    def test_ten_to_twelve_players_base_three(self) -> None:
+        for players in (10, 11, 12):
+            self.assertEqual(self.base({2: 1, 3: 4, 4: 31, 5: 41}, players), 3, players)
 
     def test_bounty_hunter_adds_one(self) -> None:
         self.assertEqual(self.base({2: 1, 3: 4, 4: 31, 5: BOUNTY_HUNTER, 6: 41}), 4)
+
+    def test_seven_player_bounty_hunter_base_three(self) -> None:
+        self.assertEqual(self.base({2: 1, 3: 4, 4: 31, 5: BOUNTY_HUNTER}, 7), 3)
 
     def test_typhon_adds_one(self) -> None:
         self.assertEqual(self.base({2: 1, 3: 31, 4: TYPHON}), 4)
@@ -112,7 +136,7 @@ class HolySoulBaseEvilTests(unittest.TestCase):
 
     def test_baseline_never_reads_real_alignment(self) -> None:
         # 公式只认 90 / 111 两张真身，不数「真实阵营为邪恶」的人数：
-        # 3 名爪牙 + 1 名恶魔全在场时基线仍是 3。
+        # 10 人局 3 名爪牙 + 1 名恶魔全在场时基线仍是 3。
         self.assertEqual(self.base({2: 31, 3: 32, 4: 33, 5: 41}), 3)
 
     # ── 上限 = 基线 + 1 ───────────────────────────────────────
@@ -182,7 +206,9 @@ class CompCheckEvilCapTests(unittest.TestCase):
         scope["g_legacyOn"].set(89, holy_soul)
         base_body = self.base_body
         funcs = {
-            "BOTC_HolySoulBaseEvil": lambda: BaseEvilHarness(roles or {2: 1, 3: 4}).run(base_body),
+            "BOTC_HolySoulBaseEvil": lambda: BaseEvilHarness(
+                roles or {2: 1, 3: 4}, players=n
+            ).run(base_body),
         }
         return int(run_function_body(self.cap_body, scope, funcs))
 
@@ -202,18 +228,21 @@ class CompCheckEvilCapTests(unittest.TestCase):
         funcs = {"BOTC_SeatAlign": lambda q: 1 if q in evil_seats else 0}
         return int(run_function_body(self.now_body, scope, funcs))
 
-    # 上限：圣洁之魂在板 = 基线 + 1
-    def test_cap_default_four(self) -> None:
-        self.assertEqual(self.cap(7, {2: 1, 3: 4}), 4)
+    # 上限：圣洁之魂在板 = 基线 + 1（基线按人数表，7 人局 = 2 + 1 = 3）
+    def test_cap_default_three_at_seven_players(self) -> None:
+        self.assertEqual(self.cap(7, {2: 1, 3: 4}), 3)
 
-    def test_cap_bounty_hunter_five(self) -> None:
-        self.assertEqual(self.cap(7, {2: 1, 3: BOUNTY_HUNTER}), 5)
+    def test_cap_bounty_hunter_four_at_seven_players(self) -> None:
+        self.assertEqual(self.cap(7, {2: 1, 3: BOUNTY_HUNTER}), 4)
 
-    def test_cap_typhon_five(self) -> None:
-        self.assertEqual(self.cap(7, {2: 31, 3: TYPHON}), 5)
+    def test_cap_typhon_four_at_seven_players(self) -> None:
+        self.assertEqual(self.cap(7, {2: 31, 3: TYPHON}), 4)
 
-    def test_cap_both_six(self) -> None:
-        self.assertEqual(self.cap(7, {2: BOUNTY_HUNTER, 3: TYPHON}), 6)
+    def test_cap_both_five_at_seven_players(self) -> None:
+        self.assertEqual(self.cap(7, {2: BOUNTY_HUNTER, 3: TYPHON}), 5)
+
+    def test_cap_default_four_at_ten_players(self) -> None:
+        self.assertEqual(self.cap(10, {2: 1, 3: 4}), 4)
 
     # 上限：圣洁之魂不在板走旧表 g_mcTab[n] + 1
     def test_cap_without_holy_soul_uses_old_table(self) -> None:

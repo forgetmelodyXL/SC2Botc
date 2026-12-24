@@ -163,6 +163,25 @@
 - 攻击一名已经死亡的邻近镇民时，`BOTC_DemonStrike()` 会直接跳过该刀，此时不得触发中毒，也不得因此覆盖说书人已有的 token。
 - 目标被僧侣 / 士兵 / 免死 token / 镇长替死拦下，或僵怖首次假死时，按「这一刀没有造成死亡」处理，不触发中毒。
 - 正常击杀邻近镇民仍打 token 138 到下个黄昏，由 `BOTC_HunDunClear()` 清除；混沌死亡 / 离场与第二局都不得残留。
+- 中毒按当前阵营实时重算（2026-12-24）：角色页【角色简介】「转变为善良阵营立即中毒，转变为邪恶阵营立即解除中毒」；
+  `BOTC_SeatIsPoisoned` 里 138 只在 `BOTC_SeatAlign(q) == 0` 时算中毒，138 不得再和 80 / 81 一起无条件返回；
+  效果是否仍在看场上是否还有人带 138，覆盖 `tools/tests/test_chaos_align_poison.py`。
+
+### 角色审计 P0（2026-12-24）
+
+- 管家（13）投票：主人没投票 / 撤票时，管家的票**仍然统计有效**，`BOTC_VoteSet` 不得把 `g_vote[p]` 改成弃权；
+  闭眼投票（街头风琴手）才由 `BOTC_ButlerVoteCounts` 按主人票决定是否计票。覆盖 `tools/tests/test_butler_vote_stays.py`。
+- 亡骨魔（69）× 主谋（42）：亡骨魔死亡 / 离场时，被它杀死的主谋仍保留「保留能力」79 与被动胜利能力；
+  `BOTC_SourceGoneCleanup` 扫到 79 且持有者真身是主谋时跳过清理，81「中毒（亡骨魔）」仍随来源收掉。
+  死亡主谋带 79 时 `BOTC_CheckWin` 的加时一夜一天分支必须能触发。覆盖 `tools/tests/test_vigormortis_mastermind.py`。
+- 鸩（124）选中自己：只中毒（144）不死亡，次数照常消耗；选中其他在场镇民才中毒并死亡。覆盖 `tools/tests/test_dross_self_pick.py`。
+- 小精灵（91）：中毒 / 醉酒 / 提线木偶时仍照常记录 `g_pixieRoleBy` / `g_pixieSeatBy` 并打「疯狂（小精灵）」116，
+  只在私聊提示这次信息可以为假。覆盖 `tools/tests/test_pixie_impaired_mark.py`。
+- 戏子（改）（169）：本人死亡不解除其他善良玩家的 217；只有中途退出（`BOTC_TargetLeft`）或身份被换走才清。覆盖 `tools/tests/test_actor_death_drunk.py`。
+- 哈迪寂亚（87）：「三人都存活」按选择结算后的实际存活判，选「死去」但被 `BOTC_DeathBlocker` 挡住的玩家计入存活，
+  并撤掉其 112「选择死」；相克 · 主谋仍按原文「三人都选择存活」判。覆盖 `tools/tests/test_hades_post_resolution_alive.py`。
+- 圣洁之魂（89）：初始邪恶基线 = `g_mcTab[g_seatN] + 1`（5～9 人 2、10～12 人 3），再加赏金猎人 / 堤丰之首；
+  配板检测 ⑯ 的上限同步为「基线 + 1」，不得再写死 3。覆盖 `tools/tests/test_holy_soul_base_evil.py`。
 
 ### 邪恶茶会（173）
 
@@ -430,7 +449,9 @@
   私聊路径与公聊同一套禁言口径（`g_muteP`），但私聊内容照发。到灵言师夜序不再自动转邪恶：
   `BOTC_MezeNightStep()` 弹「是 / 否」确认框（`BOTC_BuildMezeAsk`），是 = 转邪恶并落 token 15 / 103 / 104，
   否 = 无事发生；两者都消耗这一格的关键词，确认框没答完不得推进夜序。结算前灵言师死亡不再让记录失效
-  （说出即成立），能力被移除 / 换身份仍然作废。覆盖见 `tools/tests/test_meze_keyword.py`。
+  （说出即成立），能力被移除 / 换身份仍然作废。能力失效（中毒 / 醉酒）时按【规则细节】当次即消耗关键词
+  并补落 token 104，不得再顺延到清醒的夜晚。覆盖见 `tools/tests/test_meze_keyword.py` 与
+  `tools/tests/test_meze_consume_on_fail.py`。
 - 夜序表只有 `BOTC_GrimInitData()` 里那一张，同一索引不得被赋值两次（`role audit --all`
   在初始化函数内发现重复赋值即报错）；改位次只改那一条，不得再追加「覆盖表」。
   规格里的 `first_night_order` / `other_night_order` 必须等于脚本最后一次赋值（运行时生效值），

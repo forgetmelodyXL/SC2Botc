@@ -2897,8 +2897,9 @@ bool        g_dealNoHag;       // 【随机配板 · 麻脸巫婆（67）】（�
 // 游戏正式开始时的初始邪恶名单快照（2026-12-14 起小怪宝恶人频道改按真实角色判定，不再读这份名单；
 //   2026-12-17 起也不再作为圣洁之魂的计数依据，只保留给需要「开局那一刻谁邪恶」的场合）。
 bool[14]    g_startEvil;
-// 【圣洁之魂（89）】（用户 2026-11-08；2026-12-17 改为固定基线）：初始邪恶数量基线，
-//   不再按座位真实阵营统计，而是 BOTC_HolySoulBaseEvil() 的公式结果（3 + 赏金猎人 +1 + 堤丰之首 +1）。
+// 【圣洁之魂（89）】（用户 2026-11-08；2026-12-17 改为固定基线；2026-12-24 按人数）：
+//   初始邪恶数量基线，不再按座位真实阵营统计，而是 BOTC_HolySoulBaseEvil() 的公式结果
+//   （标准初始邪恶数 = g_mcTab[人数] + 1，再 + 赏金猎人 +1、堤丰之首 +1）。
 //   只在首夜 BOTC_GameStartGo 采样一次；复活 / 改身份 / 换座不重算，新局重置后重新采样。
 int         g_startEvilN;
 // 每个「观察者 × 座位」的判定只做一次，之后一直沿用：
@@ -4542,7 +4543,7 @@ bool   BOTC_RoleInPlayOther (int idx, int exceptSeat);
 int    BOTC_SeatTeam (int q);
 int    BOTC_SeatAlign (int q);
 int    BOTC_EvilTotalAll ();                // 【圣洁之魂（89）】全场邪恶玩家总数（含死亡）
-int    BOTC_HolySoulBaseEvil ();            // 【圣洁之魂（89）】初始邪恶数量基线（3 + 赏金猎人 + 堤丰之首）
+int    BOTC_HolySoulBaseEvil ();            // 【圣洁之魂（89）】初始邪恶数量基线（标准人数表 + 赏金猎人 + 堤丰之首）
 int    BOTC_CompEvilCap (int n);            // 【配板检测 ⑯】邪恶化身上限：圣洁之魂在板按基线 + 1，否则旧表
 int    BOTC_CompEvilNow (int demonMinionN); // 【配板检测 ⑯】当前邪恶人数：圣洁之魂在板按实时阵营统计
 bool   BOTC_HolySoulOn ();                  // 【圣洁之魂（89）】本局是否生效
@@ -17435,7 +17436,11 @@ void BOTC_MezeResolve (int seat, int sayer) {
         return;
     }
     if (!BOTC_AbilityWorks(seat, 85)) {
-        BOTC_PmStore(g_teller, "【灵言师】" + BOTC_NameStr(sayer) + " 已说出关键词，但灵言师当前不生效，本次不转阵营。");
+        // 【提示标记 · 失去能力】放置条件：「即使灵言师此时失去能力，只要满足他的能力本身的
+        //   触发条件，就需要放置。」（用户 2026-12-24）能力已在上方消耗，这里补落 104。
+        g_tokOn[(((g_teller * 14) + seat) * 256) + 104] = true;
+        BOTC_PmStore(g_teller, "【灵言师】" + BOTC_NameStr(sayer) + " 已说出关键词，但灵言师当前不生效：本次不转阵营，能力已消耗。");
+        BOTC_GrimRender(g_teller);
         return;
     }
     if (BOTC_SeatAlign(sayer) != 0) {
@@ -17532,7 +17537,18 @@ bool BOTC_MezeNightStep (int best, int bestOrd) {
             continue;
         }
         if (!BOTC_AbilityWorks(q, 85)) {
-            BOTC_PmStore(g_teller, "【灵言师】" + BOTC_NameStr(sayer) + " 已说出关键词，但灵言师当前不生效，顺延到他清醒的夜晚再确认。");
+            // 【能力失效 = 当次即消耗】（用户 2026-12-24，角色页【规则细节】原文）：「如果一名玩家
+            //   即将在夜里转为邪恶时灵言师醉酒中毒了，那么那名玩家会仍然保持善良阵营不变——灵言师
+            //   会因此消耗他的能力的使用次数，并且无法在随后再让其他玩家转为邪恶阵营。」
+            //   【提示标记 · 失去能力】放置条件也写明「即使灵言师此时失去能力，只要满足他的能力
+            //   本身的触发条件，就需要放置」。所以这里不再顺延，直接消耗这一格的关键词并打 104。
+            g_mezeSay[q] = 0;
+            g_mezeDone[q] = true;
+            g_mezeUsed[q] = true;
+            g_mezeWord[q] = "";
+            g_tokOn[(((g_teller * 14) + q) * 256) + 104] = true;   // 失去能力（灵言师）
+            BOTC_PmStore(g_teller, "【灵言师】" + BOTC_NameStr(sayer) + " 已说出关键词，但灵言师当前不生效：他保持善良，灵言师的能力已消耗。");
+            BOTC_GrimRender(g_teller);
             continue;
         }
         BOTC_MezeAskOpen(q, sayer);
@@ -23836,9 +23852,10 @@ void BOTC_GameStartGo () {
     first = false;
     if (g_nightNum <= 0 && g_dayNum <= 0) {
         first = true;
-        // 【开局邪恶总数 · 固定基线】（用户 2026-12-17）：g_startEvilN 不再按座位真实阵营统计，
-        //   改由 BOTC_HolySoulBaseEvil() 计算：默认 3，场上有真实身份为赏金猎人（90）的座位 +1，
-        //   有堤丰之首（111）+1。名单快照 g_startEvil 仍照旧记录，只作参考，不参与计数。
+        // 【开局邪恶总数 · 固定基线】（用户 2026-12-17；2026-12-24 按人数）：g_startEvilN 不再按座位
+        //   真实阵营统计，改由 BOTC_HolySoulBaseEvil() 计算：标准初始邪恶数（g_mcTab[人数] + 1），
+        //   场上有真实身份为赏金猎人（90）的座位 +1，有堤丰之首（111）+1。
+        //   名单快照 g_startEvil 仍照旧记录，只作参考，不参与计数。
         for (i = 2; i <= 13; i += 1) {
             g_startEvil[i] = g_seatOn[i] && BOTC_SeatAlign(i) == 1;
         }
@@ -46163,13 +46180,20 @@ bool BOTC_ActorBlocksAlign (int q) {
 }
 
 // 入夜同步「善良醉酒」：戏子（改）在场时，除旅行者与相克角色外的善良玩家都醉酒；戏子本人不醉。
+//   【死亡不解除】（用户 2026-12-24，角色页原文）：「除旅行者和戏子（改）以外的善良玩家都会在
+//   整局游戏中醉酒」「即使你失去能力」；【提示标记】的移除时机是「戏子（改）离场时」。
+//   所以这里只按「在场且没有退出」找戏子座位，不再要求本人存活；本人死亡后 217 仍留在其他
+//   善良玩家身上，只有他退出游戏（离场）或身份被换走时才停止。
 void BOTC_ActorSync () {
     int q;
     int acSeat;
     bool acOn;
     acSeat = 0;
     for (q = 2; q <= 13; q += 1) {
-        if (g_seatOn[q] && !BOTC_SeatDead(q) && BOTC_HasAbility(q, 169)) {
+        if (!g_seatOn[q] || BOTC_TargetLeft(q)) {
+            continue;
+        }
+        if (BOTC_HasAbility(q, 169)) {
             acSeat = q;
             break;
         }
@@ -48687,6 +48711,13 @@ void BOTC_SourceGoneCleanup (int q, bool dying) {
             if (!BOTC_TokGoneWithSource(t)) {
                 continue;
             }
+            // 【相克 · 亡骨魔 × 主谋】（用户 2026-12-24）：角色页【规则细节】写的是
+            //   「如果亡骨魔死亡，被亡骨魔杀死的主谋依然保留能力。」
+            //   亡骨魔离场时不能把主谋身上的「保留能力」79 一起收掉，否则
+            //   BOTC_CheckWin 里「死亡主谋仍保留能力 → 加时一夜一天」的分支永远不会触发。
+            if (t == 79 && BOTC_SeatTrueRole(i) == 42) {
+                continue;
+            }
             // 【借来的能力「已用掉」记录只跟本人走】（用户 2026-11-23）：12 猎手 / 17 贞洁者 / 44 教授 /
             //   45 刺客 / 46 弄臣 / 47 侍臣 / 68 女裁缝 / 69 艺术家 / 98 巡山人 / 99 工程师 / 100 渔夫 /
             //   101 魔像 / 104 灵言师 / 147 守夜人 都是「这一格用掉了自己那份能力」的记账。
@@ -49016,7 +49047,7 @@ void BOTC_MarkDeadPlainCore (int q) {
     }
     BOTC_VillageSync();            // 【村夫】村夫死亡（离场）→ 撤掉他身上的「醉酒（村夫）」；仍有 ≥2 名则改放给另一名
     BOTC_BartenderSync();          // 【酒保】非处决死亡 → 立即撤掉「醉酒（酒保）」196（用户 2026-11-11）
-    BOTC_ActorSync();              // 【戏子（改）】死亡离场立即收回醉酒 token 217
+    BOTC_ActorSync();              // 【戏子（改）】死亡不解除全体善良醉酒（页面：整局游戏中醉酒，离场才移除）
     BOTC_GrimRender(g_teller);                // 立刻刷一次（用户 2026-09-20）
     BOTC_DeclareRender();              // 他那一格立刻换成【死后声称】（用户 2026-09-20）
     // 【退出 / 掉线 / 被踢出】（用户 2026-11-11）：只打蓝叉，不触发任何角色死亡技能
@@ -49368,7 +49399,7 @@ void BOTC_MarkDeathRowTokCore (int q, int row, int tok, bool pierce, bool forceA
     //   以前这里不刷，所以 token 面板里已经打上✓了、圆桌上却还是空的。
     BOTC_VillageSync();            // 【村夫】村夫死亡（离场）→ 撤掉他身上的「醉酒（村夫）」；仍有 ≥2 名则改放给另一名
     BOTC_BartenderSync();          // 【酒保】非处决死亡 → 立即撤掉「醉酒（酒保）」196（用户 2026-11-11）
-    BOTC_ActorSync();              // 【戏子（改）】夜间死亡标记落地后立即收回醉酒 token 217
+    BOTC_ActorSync();              // 【戏子（改）】夜间死亡不解除全体善良醉酒（页面：离场时才移除）
     BOTC_GrimRender(g_teller);
     BOTC_SkinSourceCheck();
 }
@@ -51079,8 +51110,8 @@ int BOTC_RawSeatAlign (int q) {
 // 【圣洁之魂（89）】（用户 2026-11-08）：传奇角色。本局带它时，游戏过程中全场邪恶玩家
 //   总数（无论生死）最多只能比开局设置多一名；名额用完后，任何玩家都不能再加入邪恶阵营，
 //   说书人手动打「邪恶(15)」token 也一并拦下。
-//   「开局设置」= 首夜 BOTC_GameStartGo 采样一次的 g_startEvilN；2026-12-17 起按固定基线
-//   BOTC_HolySoulBaseEvil() 计算（3 + 赏金猎人 + 堤丰之首），不再按座位真实阵营统计。
+//   「开局设置」= 首夜 BOTC_GameStartGo 采样一次的 g_startEvilN；2026-12-17 起按固定公式
+//   BOTC_HolySoulBaseEvil() 计算（标准初始邪恶数 + 赏金猎人 + 堤丰之首），不再按座位真实阵营统计。
 //   准备阶段的说书人手动调整不计入限制，正式开始后才开始约束。
 int BOTC_EvilTotalAll () {
     int q;
@@ -51099,9 +51130,12 @@ int BOTC_EvilTotalAll () {
     return n;
 }
 
-// 【圣洁之魂（89）· 初始邪恶基线】（用户 2026-12-17）：不再按座位真实阵营统计，改为固定公式：
-//   默认 3；场上存在真实身份为赏金猎人（角色 90，含认知偏差还原后的真身）的座位时 +1；
-//   场上的恶魔真实身份为堤丰之首（角色 111）时 +1；两者同时存在则 3+1+1=5。
+// 【圣洁之魂（89）· 初始邪恶基线】（用户 2026-12-17 起改用公式；2026-12-24 修正人数口径）：
+//   基线 = 本局标准初始邪恶数（g_mcTab[人数] + 1，即标准爪牙数 + 1 名恶魔），
+//   不再写死 3 ---- 7～9 人局标准只有 1 名爪牙 + 1 名恶魔 = 2 名邪恶，写死 3 会让圣洁之魂
+//   多放行一名转邪（角色页【角色简介】：「标准的邪恶玩家数量印在了旅行者列表和初始设置表上」）。
+//   场上存在真实身份为赏金猎人（角色 90，含认知偏差还原后的真身）的座位时 +1；
+//   场上的恶魔真实身份为堤丰之首（角色 111）时 +1。
 //   真身口径走 BOTC_SeatRealRole()：酒鬼 / 疯子 / 提线木偶 / 悟道者 / 隐士等认知偏差会还原，
 //   变脸师临时借来的角色不算。只在首夜 BOTC_GameStartGo 采样一次，复活 / 改身份 / 换座不重算。
 int BOTC_HolySoulBaseEvil () {
@@ -51110,7 +51144,7 @@ int BOTC_HolySoulBaseEvil () {
     int n;
     bool bounty;
     bool typhon;
-    n = 3;
+    n = g_mcTab[g_seatN] + 1;
     bounty = false;
     typhon = false;
     for (q = 2; q <= 13; q += 1) {
@@ -51135,7 +51169,7 @@ int BOTC_HolySoulBaseEvil () {
 }
 
 // 【配板检测 ⑯ · 邪恶化身上限】（用户 2026-12-17 完全统一口径）：圣洁之魂在板时
-//   上限 = BOTC_HolySoulBaseEvil() + 1（基线 3 + 赏金猎人 + 堤丰之首，再加圣洁之魂那一格）；
+//   上限 = BOTC_HolySoulBaseEvil() + 1（标准初始邪恶数 + 赏金猎人 + 堤丰之首，再加圣洁之魂那一格）；
 //   圣洁之魂不在板时保持旧逻辑：g_mcTab[n] + 1（标准爪牙 + 恶魔）。
 int BOTC_CompEvilCap (int n) {
     if (g_legacyOn[89]) {
@@ -52075,8 +52109,8 @@ bool BOTC_SeatIsPoisonedOther (int q) {
         return false;
     }
     // 【僧侣保护】（用户 2026-11-18）：被保护的玩家当晚免疫恶魔能力造成的中毒 ----
-    //   普卡 63 / 诺-达鲺 80 / 亡骨魔 81 / 混沌 138 都是恶魔能力；
-    //   （痢蛭 120 在 BOTC_SeatIsPoisoned 里单独判。）
+    //   普卡 63 / 诺-达鲺 80 / 亡骨魔 81 都是恶魔能力；
+    //   （混沌 138 在 BOTC_SeatIsPoisoned 里按当前阵营单独判，痢蛭 120 也在那里判。）
     // 【借能力恶魔】（用户 2026-12-11）：投毒者 7 / 舞蛇人 85 / 寡妇 96 / 限 169 /
     //   食人族 178 / 蛊雕 198 本来不是恶魔能力 ---- 但如果当前场上有个恶魔座位
     //   （姑获鸟 168 / 科学怪人挂载等）正在使用这份能力打这枚 token，也算恶魔造成。
@@ -52084,7 +52118,7 @@ bool BOTC_SeatIsPoisonedOther (int q) {
         if (g_tokOn[(((g_teller * 14) + q) * 256) + 63] && BOTC_PukkaPoisonOn()) {
             return true;
         }
-        if (g_tokOn[(((g_teller * 14) + q) * 256) + 80] || g_tokOn[(((g_teller * 14) + q) * 256) + 81] || g_tokOn[(((g_teller * 14) + q) * 256) + 138]) {
+        if (g_tokOn[(((g_teller * 14) + q) * 256) + 80] || g_tokOn[(((g_teller * 14) + q) * 256) + 81]) {
             return true;
         }
     }
@@ -52135,6 +52169,7 @@ bool BOTC_LleechPoisonOnCore () {
 }
 
 bool BOTC_SeatIsPoisoned (int q) {
+    int i;
     if (q < 1 || q > 13) {
         return false;                     // 允许 1：说书人自己那一格
     }
@@ -52154,10 +52189,16 @@ bool BOTC_SeatIsPoisoned (int q) {
             return true;
         }
     }
-    // 【混沌（121）】（用户 2026-10-16）：他那一刀杀了邻近镇民 → 所有善良玩家中毒；
-    //   这枚 token 面板上就叫「中毒」---- 带着它就算中毒（用户 2026-10-16 简化，不再按阵营现算）
-    if (g_tokOn[(((g_teller * 14) + q) * 256) + 138]) {
-        return true;
+    // 【混沌（121）】（用户 2026-10-16；2026-12-24 按页面改为随阵营重算）：角色页【角色简介】
+    //   原文：「在效果期间，如果玩家转变为了善良阵营，就会立即中毒。如果玩家转变为了邪恶阵营，
+    //   就会立即解除中毒。」所以只在当前真身阵营为善良时算中毒，阵营变化由 BOTC_SeatAlign 实时重算；
+    //   效果是否还在，看场上是否还有任意座位带着 138（混沌离场 / 天亮清掉后自然失效）。
+    if (q >= 2 && q <= 13 && BOTC_SeatAlign(q) == 0) {
+        for (i = 2; i <= 13; i += 1) {
+            if (g_tokOn[(((g_teller * 14) + i) * 256) + 138]) {
+                return true;
+            }
+        }
     }
     return false;
 }
@@ -61343,7 +61384,8 @@ bool BOTC_HdAutoFunc (bool testConds, bool runActions) {
 void BOTC_HdResolve () {
     int i;
     int t;
-    int nLive;
+    bool allChoseLive;
+    bool allLive;
     int hdSeat;
     int mmSeat;
     int demonCnt;
@@ -61364,41 +61406,74 @@ void BOTC_HdResolve () {
             g_tokOn[(((g_teller * 14) + t) * 256) + 110] = false;
         }
     }
-    // 三个人都选「活着」→ 三个人全算「死亡」（先把「复活」撤掉，再统一打「死亡」）
-    nLive = 0;
+    // 【「都存活」按结算后的实际存活判】（用户 2026-12-24，角色页【规则细节】原文）：
+    //   「「如果他们都存活」判断条件不会关注这些玩家是如何做出选择的，而只看在这些选择结算后
+    //    玩家是否存活。选择「死去」的存活玩家如果受到免死能力的保护，会因此存活并计入
+    //    「如果他们都存活」的判断条件。」
+    //   所以先把每个人结算后会不会活算出来：选「活着」→ 活（已公开死亡的会在天亮复活）；
+    //   选「死亡」→ 只有被免死能力挡住才算活。三方都活才触发「全部死亡」。
+    allChoseLive = true;
+    allLive = true;
     for (i = 0; i < 3; i += 1) {
         t = g_hdTar[i];
-        if (t >= 2 && t <= 13 && g_tokOn[(((g_teller * 14) + t) * 256) + 113]) {
-            nLive = nLive + 1;
+        if (t < 2 || t > 13) {
+            allChoseLive = false;
+            allLive = false;
+            continue;
+        }
+        if (g_tokOn[(((g_teller * 14) + t) * 256) + 113]) {
+            continue;                      // 选了「活着」：结算后按存活算
+        }
+        allChoseLive = false;
+        if (g_tokOn[(((g_teller * 14) + t) * 256) + 112]) {
+            if (BOTC_DeathBlocker(t, 1, 1, false) == "") {
+                allLive = false;           // 选了「死亡」且没被保护 → 结算后是死的
+            }
+        }
+        else {
+            if (BOTC_SeatDead(t)) {
+                allLive = false;
+            }
         }
     }
-    if (nLive >= 3) {
+    if (allLive) {
+        // 三个人结算后都存活 → 能被哈迪寂亚杀死的玩家全部死亡（受免死保护的仍然活着，并计入上面的判断）
         for (i = 0; i < 3; i += 1) {
             t = g_hdTar[i];
-            if (t >= 2 && t <= 13) {
-                g_tokOn[(((g_teller * 14) + t) * 256) + 113] = false;
+            if (t < 2 || t > 13) {
+                continue;
+            }
+            g_tokOn[(((g_teller * 14) + t) * 256) + 113] = false;
+            if (BOTC_DeathBlocker(t, 1, 1, false) != "") {
+                g_tokOn[(((g_teller * 14) + t) * 256) + 112] = false;
+                BOTC_PmStore(g_teller, "【哈迪寂亚】" + BOTC_NameStr(t) + " 被免死能力保护：三人都存活时仍然不会死亡。");
+            }
+            else {
                 g_tokOn[(((g_teller * 14) + t) * 256) + 112] = true;
             }
         }
-        BOTC_PmStore(g_teller, "【哈迪寂亚】三个人都选了「活着」→ 三个人全部死亡。");
-        // 【相克 · 主谋】（INDEX 001）：哈迪寂亚死于处决且主谋存活时，三人都选存活 → 邪恶获胜。
-        hdSeat = 0;
-        for (i = 2; i <= 13; i += 1) {
-            if (g_seatOn[i] && BOTC_SeatTrueRole(i) == 87 && BOTC_SeatDead(i) && g_deadKind[i] == 3) {
-                hdSeat = i;
-                break;
-            }
-        }
-        if (hdSeat >= 2) {
-            mmSeat = 0;
+        BOTC_PmStore(g_teller, "【哈迪寂亚】三个人结算后都存活 → 能被哈迪寂亚杀死的玩家全部死亡。");
+        // 【相克 · 主谋】（INDEX 001）：哈迪寂亚死于处决且主谋存活时，三人都选择存活 → 邪恶获胜。
+        //   相克原文只写「都选择存活」，所以这里仍按选择判，不跟上面的实际存活判定混用。
+        if (allChoseLive) {
+            hdSeat = 0;
             for (i = 2; i <= 13; i += 1) {
-                if (g_seatOn[i] && BOTC_AbilityWorks(i, 42) && !BOTC_SeatDead(i)) {
-                    mmSeat = i;
+                if (g_seatOn[i] && BOTC_SeatTrueRole(i) == 87 && BOTC_SeatDead(i) && g_deadKind[i] == 3) {
+                    hdSeat = i;
                     break;
                 }
             }
-            if (mmSeat >= 2) {
-                BOTC_ShowWin(1, "主谋的阴谋得逞：哈迪寂亚死于处决，三名善良玩家都选择了存活，", "邪恶阵营获胜。");
+            if (hdSeat >= 2) {
+                mmSeat = 0;
+                for (i = 2; i <= 13; i += 1) {
+                    if (g_seatOn[i] && BOTC_AbilityWorks(i, 42) && !BOTC_SeatDead(i)) {
+                        mmSeat = i;
+                        break;
+                    }
+                }
+                if (mmSeat >= 2) {
+                    BOTC_ShowWin(1, "主谋的阴谋得逞：哈迪寂亚死于处决，三名善良玩家都选择了存活，", "邪恶阵营获胜。");
+                }
             }
         }
     }
@@ -61409,7 +61484,14 @@ void BOTC_HdResolve () {
             continue;
         }
         if (g_tokOn[(((g_teller * 14) + t) * 256) + 112]) {
-            BOTC_HdKill(t);
+            // 【免死保护】结算时若被挡住，撤掉「选择死」，按结算后实际存活处理。
+            if (BOTC_DeathBlocker(t, 1, 1, false) != "") {
+                g_tokOn[(((g_teller * 14) + t) * 256) + 112] = false;
+                BOTC_PmStore(g_teller, "【哈迪寂亚】" + BOTC_NameStr(t) + " 选择了死，但被免死能力保护，不会死亡。");
+            }
+            else {
+                BOTC_HdKill(t);
+            }
         }
         else {
             if (g_tokOn[(((g_teller * 14) + t) * 256) + 113]) {
@@ -63930,14 +64012,13 @@ void BOTC_MiFnSend () {
     if (role == 26) {
         // 【小精灵】（用户 2026-11-10）：先点【选镇民】选一个在场且活着的镇民角色，
         //   确认后给该角色对应的玩家打「疯狂（小精灵）」token。
-        // 【能力失效】（用户 2026-11-12 统一口径）：中毒 / 酒鬼 / 提线木偶 → 不放置标记。
+        // 【能力失效仍照常打标记】（用户 2026-12-24，角色页【规则细节】原文）：
+        //   「如果小精灵在得知信息时，因为醉酒中毒等原因导致得知了错误信息时，仍然会正常将他的
+        //     「疯狂」标记放置在一名镇民玩家的角色标记旁。」
+        //   所以中毒 / 酒鬼 / 提线木偶时不再整段作废：信息可以为假，但 g_pixieRoleBy 与
+        //   「疯狂（小精灵）」token 照常记录，之后仍可按页面的「清醒健康 + 足够疯狂」获得能力。
         if (!BOTC_SkillWorks(seat)) {
-            BOTC_PmStore(g_teller, "【小精灵】" + BOTC_NameStr(seat) + " 中毒/酒鬼/提线木偶 → 这次能力失效，不放置「疯狂（小精灵）」标记。");
-            g_pixiePickRole = 0;
-            BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
-            g_miSeat = 0;
-            g_miRole = -1;
-            return;
+            BOTC_PmStore(g_teller, "【小精灵】" + BOTC_NameStr(seat) + " 中毒/酒鬼/提线木偶：这次得知的角色可以为假，但仍照常放置「疯狂（小精灵）」标记。");
         }
         if (g_pixiePickRole <= 0) {
             BOTC_Notice(g_teller, "先点【选镇民】选一个在场且活着的镇民角色。");
@@ -80566,6 +80647,15 @@ void BOTC_DrossPick (int role) {
         BOTC_PmStore(g_teller, "【鸩】" + BOTC_NameStr(p) + " 选择了「" + g_roleName[role] + "」，但他不在场（或已经死亡），无事发生。");
         return;
     }
+    // 【选中自己】（用户 2026-12-24，角色页【规则细节】原文）：「如果鸩选择了自己，他会中毒但不会死亡。
+    //   因为鸩先让自己中毒失去了能力，所以通常情况下鸩不会死于自己的能力。」
+    //   所以这里只落中毒标记，不走 BOTC_MarkDeathQuietSrc。
+    if (t == p) {
+        g_tokOn[(((g_teller * 14) + p) * 256) + 144] = true;
+        BOTC_GrimRender(g_teller);
+        BOTC_PmStore(g_teller, "【鸩】" + BOTC_NameStr(p) + " 选中了自己：「" + g_roleName[role] + "」中毒，但不会死于自己的能力。");
+        return;
+    }
     if (BOTC_HasAbility(t, 86)) {
         BOTC_PmStore(g_teller, "【鸩×罂粟种植者】" + BOTC_NameStr(p) + " 选择了罂粟种植者 " + BOTC_NameStr(t) + "：罂粟种植者不会因为鸩的能力中毒。");
         return;
@@ -84461,7 +84551,7 @@ void BOTC_SkillConfirmCore (int p) {
             BOTC_GrimRender(g_teller);
             BOTC_PmStore(g_teller, "【夜间】管家 " + BOTC_NameStr(p) + " 的主人是 " + BOTC_NameStr(g_butlerMaster) + "。");
         }
-        BOTC_InfoSeat(p, "【信息】你今晚的主人是 " + BOTC_NameStr(g_butlerMaster) + "：明天他投有罪票，你才能投有罪票，否则只能弃权。");
+        BOTC_InfoSeat(p, "【信息】你今晚的主人是 " + BOTC_NameStr(g_butlerMaster) + "：明天他投票时你才能投票；即使违规投票，票仍然会被统计。");
     }
     // ■ 水手（23）：谁醉由说书人点（【二选一醉酒】面板，用户 2026-10-16）----
     //   左边 = 水手他自己，右边 = 他选的那名玩家；点哪个哪个醉到下一个黄昏。
@@ -124897,17 +124987,16 @@ void BOTC_VoteSet (int p, int v) {
             }
         }
     }
-    // 管家规则：只有他昨晚选的主人先投了「有罪票」，他才能投有罪票；
-    //   主人没投（或者弃权）时，管家这一票只能算弃权。管家自己中毒 / 酒鬼时不受这条限制。
+    // 管家规则：他应该只在主人投票时才投票（角色页【角色简介】/【运作方式】）；
+    //   但【他投出来的票仍然有效】---- 页面【规则细节】写的是「即使管家作弊投票，他的票也仍然会被
+    //   统计并且有效」，【运作方式】也要求「违规投票仍统计管家的票」。所以这里只私下提醒，
+    //   不再把 g_vote 强改成弃权。闭眼投票（街头风琴手）那一份仍由 BOTC_ButlerVoteCounts 按主人票决定计票。
     //   【管家已经死了就不管这条】（用户 2026-10-13）：死了的人是「死人票」，不该再被生前的主人卡住。
     if (v == 1 && !BOTC_OrganActive() && p == g_butlerSeat && g_butlerSeat >= 2 && !BOTC_SeatRegDead(p)) {
         if (!BOTC_SeatImpaired(p)) {
             if (g_butlerMaster >= 2) {
                 if (g_vote[g_butlerMaster] != 1) {
-                    g_vote[p] = 2;
-                    BOTC_Notice(BOTC_SeatPid(p), "管家规则：你的主人（" + BOTC_NameStr(g_butlerMaster) + "）还没投有罪票，你这一票只能算弃权。");
-                    BOTC_NomUI();
-                    return;
+                    BOTC_Notice(BOTC_SeatPid(p), "管家规则：你的主人（" + BOTC_NameStr(g_butlerMaster) + "）还没投票；你这一票仍然统计有效。");
                 }
             }
         }
@@ -124924,13 +125013,9 @@ void BOTC_VoteSet (int p, int v) {
         return;
     }
     g_vote[p] = v;
-    // 【主人撤票 → 管家那一票跟着作废】（用户 2026-10-13）：管家是「主人先投有罪票，他才能投」，
-    //   主人后来改成弃权时，管家已经举着的那一票要一起收掉（不然他会一直举着一张无效票）。
-    if (v != 1 && !BOTC_OrganActive() && p == g_butlerMaster && g_butlerSeat >= 2) {
-        if (g_vote[g_butlerSeat] == 1 && !BOTC_SeatImpaired(g_butlerSeat) && !BOTC_SeatRegDead(g_butlerSeat)) {
-            g_vote[g_butlerSeat] = 2;      // 【不提示】（用户 2026-10-13）：直接把那一票收成弃权
-        }
-    }
+    // 【主人撤票】【管家那一票照样有效】（用户 2026-12-24）：页面【规则细节】明确「即使管家的投票
+    //   被说书人统计后主人在自己的票被统计之前又把手放下，管家的票依然会被计算且不算作弊」，
+    //   所以这里不再把管家已经投出的票改成弃权。管家是否应该在主人撤票后收手由他本人负责。
     // 【记下这一票投出时他死没死】（用户 2026-10-02）：统计那一步只吃「投的时候就已经死了」的死人票；
     //   否则白天被猎手打死的玩家，会因为他活着时投过的票在统计时被判成「死人票已用掉」。
     if (v == 1) {
