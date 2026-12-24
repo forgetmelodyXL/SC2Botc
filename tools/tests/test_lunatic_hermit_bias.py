@@ -133,6 +133,7 @@ REAL_FUNCS = (
     "BOTC_LunBiasFakeDone",
     "BOTC_LunBiasMarionetteNext",
     "BOTC_LunBiasSkipRest",
+    "BOTC_LunFakeSeatClean",
     "BOTC_LunaticFakeAsk",
     "BOTC_LunaticMinionAsk",
     "BOTC_LunaticMarionetteAsk",
@@ -626,6 +627,60 @@ class HermitLunaticNightPathTests(unittest.TestCase):
         text = load_script()
         for name in ("bool BOTC_LunHermitCogOn ()", "bool BOTC_LunBiasAnySeat ()"):
             self.assertEqual(text.count(name + " {"), 1, name)
+
+
+class LunFakeSeatDedupTests(unittest.TestCase):
+    """疯子得知的三种假身份座位互斥（2026-12-24）。
+
+    用户口径：假疯子 / 假爪牙 / 假提线木偶的座位号不能重复，也不能是疯子本人；
+    数量不够时按现有「空格不补」的兜底少发几条。
+    """
+
+    def build(self) -> BiasHarness:
+        h = BiasHarness()
+        h.seat(4, LUNATIC)
+        return h
+
+    def clean(self, h: BiasHarness, seat: int, cand: int) -> int:
+        return int(h.funcs["BOTC_LunFakeSeatClean"](seat, cand))
+
+    def test_own_seat_is_dropped(self) -> None:
+        h = self.build()
+        self.assertEqual(self.clean(h, 4, 4), 0)
+
+    def test_fake_lunatic_conflict_is_dropped(self) -> None:
+        h = self.build()
+        h.scope["g_lunFake"].set(4, 6)
+        self.assertEqual(self.clean(h, 4, 6), 0)
+
+    def test_fake_minion_conflict_is_dropped(self) -> None:
+        h = self.build()
+        h.scope["g_lunMin"].set(4 * 4, 7)
+        self.assertEqual(self.clean(h, 4, 7), 0)
+
+    def test_other_lunatic_seat_does_not_block(self) -> None:
+        h = self.build()
+        h.seat(10, LUNATIC)
+        h.scope["g_lunFake"].set(10, 6)
+        self.assertEqual(self.clean(h, 4, 6), 6)
+
+    def test_valid_and_out_of_range_values(self) -> None:
+        h = self.build()
+        self.assertEqual(self.clean(h, 4, 9), 9)
+        for cand in (0, 1, 14):
+            self.assertEqual(self.clean(h, 4, cand), 0, cand)
+
+    def test_ok_handler_uses_the_shared_filter(self) -> None:
+        ok = function_body("BOTC_ManInfoOk")
+        for line in (
+            "g_evilA = BOTC_LunFakeSeatClean(seat, g_evilA);",
+            "g_evilB = BOTC_LunFakeSeatClean(seat, g_evilB);",
+            "g_evilC = BOTC_LunFakeSeatClean(seat, g_evilC);",
+            "g_evilD = BOTC_LunFakeSeatClean(seat, g_evilD);",
+        ):
+            self.assertIn(line, ok, line)
+        self.assertIn("BOTC_LunFakeSeatClean(seat, g_evilA) != g_evilA", ok)
+        self.assertIn("g_lunFake[seat] >= 2 && g_lunFake[seat] == g_evilA", ok)
 
 
 if __name__ == "__main__":

@@ -124,6 +124,7 @@
 - 记录全部按座位：`g_lunMin[(seat*4)+k]`、`g_lunFake[seat]`、`g_lunFakeKillNight[seat]`；换座位由 `BOTC_SwapPerSeatRuntime()` 跟着搬，新局由 `BOTC_ResetGameVars()` 清零。
 - 单人场景：只有疯子时照旧一套；只有隐士（没有真疯子牌）时，2026-12-24 起也照常走这一整套（`BOTC_LunBiasAnySeat()` / `BOTC_LunHermitCogOn()` 放行），与真疯子共用同一处夜序分发；哲学家 / 食人族借来的疯子仍沿用旧口径，不额外占一份。
 - 隐士判定只看座位状态（真身 174 + 魔典认知卡是恶魔），内置剧本与自定义剧本同一口径；悟道者 / 提线木偶的假隐士（真身 118 / 93）不算。
+- 三种假身份座位互斥（2026-12-24）：假疯子 / 假爪牙 / 假提线木偶统一走 `BOTC_LunFakeSeatClean()`，排除疯子本人座位与已发过的另一种假身份；假爪牙多格逐格清洗、少发的格子按空位处理。
 - 【唤醒下一个】提前收起假疯子弹窗时由 `BOTC_LunBiasSkipRest()` 一并跳过剩余座位，不补弹新框盖住下一位的唤醒面板。
 - 覆盖见 `tools/tests/test_lunatic_hermit_bias.py`。
 
