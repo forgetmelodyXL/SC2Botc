@@ -81364,7 +81364,9 @@ void BOTC_BrokerSelect (int p, int a, int b) {
     }
     ra = BOTC_SeatTrueRole(a);
     rb = BOTC_SeatTrueRole(b);
-    if (ra < 0 || ra > 172 || rb < 0 || rb > 172) {
+    // 【角色 ID 范围】（用户 2026-12-24）：隐士（174）/ 公主（179）/ 自定义角色（301+）
+    //   也必须能形成熟客，与酿酒师同一口径按 BOTC_RoleIdValid 判定。
+    if (!BOTC_RoleIdValid(ra) || !BOTC_RoleIdValid(rb)) {
         BOTC_PmStore(g_teller, "【掮客】目标身份尚未确定，本次不生效。");
         return;
     }
