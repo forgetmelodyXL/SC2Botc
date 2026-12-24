@@ -640,10 +640,12 @@ class RoleSpecTests(unittest.TestCase):
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
+        # 【2026-12-24 阵营配色收口】颜色改为从统一调色板取（BOTC_TeamColor），
+        #   阵营色号不再写在关键词表里；色号与一致性由 test_team_palette.py 锁定。
         for marker in (
-            'BOTC_PutWord(t, "饕餮", Color(255, 0, 0))',
-            'BOTC_PutWord(t, "蛊雕", Color(255, 69, 0))',
-            'BOTC_PutWord(t, "典狱长", Color(255, 0, 0))',
+            'BOTC_PutWord(t, "饕餮", BOTC_TeamColor(3))',
+            'BOTC_PutWord(t, "蛊雕", BOTC_TeamColor(2))',
+            'BOTC_PutWord(t, "典狱长", BOTC_TeamColor(3))',
         ):
             self.assertIn(marker, source)
 

@@ -6349,6 +6349,66 @@ color BOTC_SysCatColor (int cat) {
     return Color(169, 169, 169);
 }
 
+//--------------------------------------------------------------------------------------------------
+// 【阵营配色 · 单一真源】（用户 2026-12-24）
+//   六类阵营色只在这里定义一次：色号写成 0xRRGGBB，界面用的 Color() 和聊天用的
+//   <c val="RRGGBB"> 十六进制串都由同一个整数拆出来。下面这些位置一律从这里取色，不再各写一份：
+//     · BOTC_RoleTeamColor   —— 界面主色（角色名 / 阵营分类标题 / 魔典）
+//     · BOTC_RoleHtml        —— 私聊 / 频道里的 <c val> 包装
+//     · BOTC_KeyColor        —— 关键词上色表
+//     · BOTC_BoardInfoRender —— 板面信息行的镇 / 外 / 爪 / 恶
+//   ⚠ 外来者有意与镇民同色（#00BFFF），奇遇有意与传奇同色（#FFD700），不新增颜色。
+//   ⚠ g_tipLine 是静态 string 表，里面的 <c val="RRGGBB"> 无法参数化，
+//     由 tools/tests/test_team_palette.py 锁定为调色板色号且与所属阵营一致。
+//--------------------------------------------------------------------------------------------------
+const int c_teamRgbTown     = 0x00BFFF;     // 0 镇民（天蓝）
+const int c_teamRgbOutsider = 0x00BFFF;     // 1 外来者（有意与镇民同色）
+const int c_teamRgbMinion   = 0xFF4500;     // 2 爪牙（橙）
+const int c_teamRgbDemon    = 0xFF0000;     // 3 恶魔（红）
+const int c_teamRgbLegend   = 0xFFD700;     // 4 传奇（金）
+const int c_teamRgbMiracle  = 0xFFD700;     // 5 奇遇（有意与传奇同色）
+
+// team（0..5，其它值按镇民处理）→ 0xRRGGBB
+int BOTC_TeamRgb (int team) {
+    if (team == 1) {
+        return c_teamRgbOutsider;
+    }
+    if (team == 2) {
+        return c_teamRgbMinion;
+    }
+    if (team == 3) {
+        return c_teamRgbDemon;
+    }
+    if (team == 4) {
+        return c_teamRgbLegend;
+    }
+    if (team == 5) {
+        return c_teamRgbMiracle;
+    }
+    return c_teamRgbTown;
+}
+
+// team → 界面 Color
+color BOTC_TeamColor (int team) {
+    int v;
+    v = BOTC_TeamRgb(team);
+    return Color(IntToFixed((v / 65536) % 256), IntToFixed((v / 256) % 256), IntToFixed(v % 256));
+}
+
+// 0..255 → 两位大写十六进制（StringSub 的结束下标含在内）
+string BOTC_HexByte (int v) {
+    string hx;
+    hx = "0123456789ABCDEF";
+    return StringSub(hx, (v / 16) % 16, (v / 16) % 16) + StringSub(hx, v % 16, v % 16);
+}
+
+// team → 聊天 <c val="RRGGBB"> 用的六位十六进制
+string BOTC_TeamHex (int team) {
+    int v;
+    v = BOTC_TeamRgb(team);
+    return BOTC_HexByte(v / 65536) + BOTC_HexByte((v / 256) % 256) + BOTC_HexByte(v % 256);
+}
+
 text BOTC_SysTagColor (text t) {
     int close;
     int cat;
@@ -6379,84 +6439,88 @@ text BOTC_SysTagColor (text t) {
 text BOTC_KeyColor (text t) {
     t = BOTC_SysTagColor(t);
     // 七个分类词
-    t = BOTC_PutWord(t, "小恶魔", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "镇民", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "外来者", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "爪牙", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "恶魔", Color(255, 0, 0));
+    t = BOTC_PutWord(t, "小恶魔", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "镇民", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "外来者", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "爪牙", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "恶魔", BOTC_TeamColor(3));
     t = BOTC_PutWord(t, "中毒", Color(128, 0, 128));
     t = BOTC_PutWord(t, "善良", Color(30, 144, 255));
+    // 【2026-12-24 配色收口】邪恶茶会（173）必须排在「邪恶」前面，否则会被先切坏
+    t = BOTC_PutWord(t, "邪恶茶会", BOTC_TeamColor(5));   // 173 奇遇（金）
     t = BOTC_PutWord(t, "邪恶", Color(139, 0, 0));
     // 镇民（天蓝）
-    t = BOTC_PutWord(t, "图书管理员", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "洗衣妇", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "调查员", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "厨师", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "共情者", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "占卜师", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "送葬者", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "僧侣", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "守鸦人", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "贞洁者", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "猎手", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "士兵", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "镇长", Color(0, 191, 255));
+    t = BOTC_PutWord(t, "图书管理员", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "洗衣妇", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "调查员", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "厨师", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "共情者", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "占卜师", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "送葬者", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "僧侣", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "守鸦人", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "贞洁者", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "猎手", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "士兵", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "镇长", BOTC_TeamColor(0));
     // 外来者（天蓝）
-    t = BOTC_PutWord(t, "管家", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "酒鬼", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "陌客", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "圣徒", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "食人魔", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "戏法师", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "召唤师", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "熊孩子", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "书生", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "狐媚娘", Color(255, 69, 0));
+    t = BOTC_PutWord(t, "管家", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "酒鬼", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "陌客", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "圣徒", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "食人魔", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "戏法师", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "召唤师", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "熊孩子", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "书生", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "狐媚娘", BOTC_TeamColor(2));
     // 爪牙（橙）
-    t = BOTC_PutWord(t, "投毒者", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "间谍", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "红唇女郎", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "男爵", Color(255, 69, 0));
+    t = BOTC_PutWord(t, "投毒者", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "间谍", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "红唇女郎", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "男爵", BOTC_TeamColor(2));
     // ---- 【黯月初升的角色名】（用户 2026-09-20）：以前只列了暗流涌动那 22 个，
     //      所以 BMR 的角色名在日志 / 能力表 / 角色提示里全都不上色。----
     // 镇民（天蓝）
-    t = BOTC_PutWord(t, "祖母", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "水手", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "侍女", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "驱魔人", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "旅店老板", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "赌徒", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "造谣者", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "侍臣", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "教授", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "吟游诗人", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "茶艺师", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "和平主义者", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "弄臣", Color(0, 191, 255));
+    t = BOTC_PutWord(t, "祖母", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "水手", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "侍女", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "驱魔人", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "旅店老板", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "赌徒", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "造谣者", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "侍臣", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "教授", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "吟游诗人", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "茶艺师", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "和平主义者", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "弄臣", BOTC_TeamColor(0));
     // 外来者（天蓝）
-    t = BOTC_PutWord(t, "修补匠", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "月之子", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "莽夫", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "疯子", Color(0, 191, 255));
+    t = BOTC_PutWord(t, "修补匠", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "月之子", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "莽夫", BOTC_TeamColor(1));
+    // 【2026-12-24 配色收口】疯子助手（175）必须排在「疯子」前面，否则会被先切坏
+    t = BOTC_PutWord(t, "疯子助手", BOTC_TeamColor(5));   // 175 奇遇（金）
+    t = BOTC_PutWord(t, "疯子", BOTC_TeamColor(1));
     // 爪牙（橙）
-    t = BOTC_PutWord(t, "教父", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "魔鬼代言人", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "刺客", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "主谋", Color(255, 69, 0));
+    t = BOTC_PutWord(t, "教父", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "魔鬼代言人", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "刺客", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "主谋", BOTC_TeamColor(2));
     // 恶魔（红）
-    t = BOTC_PutWord(t, "僵怖", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "普卡", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "沙巴洛斯", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "珀", Color(255, 0, 0));
+    t = BOTC_PutWord(t, "僵怖", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "普卡", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "沙巴洛斯", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "珀", BOTC_TeamColor(3));
     // ---- 实验性角色 ----
-    t = BOTC_PutWord(t, "魔术师", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "瘟疫医生", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "炸弹人", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "鹰身女妖", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "街头风琴手", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "维齐尔", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "酿酒师", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "【限】", Color(255, 69, 0));
+    t = BOTC_PutWord(t, "魔术师", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "瘟疫医生", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "炸弹人", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "鹰身女妖", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "街头风琴手", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "维齐尔", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "酿酒师", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "【限】", BOTC_TeamColor(2));
     t = BOTC_PutWord(t, "大限将至", Color(128, 0, 128));
     // ---- 【新关键词】（用户 2026-09-20）：醉酒的紫、处决的暗红、反刍/起死回生/复活的绿、不会死亡的天蓝 ----
     t = BOTC_PutWord(t, "醉酒", Color(128, 0, 128));
@@ -6465,143 +6529,145 @@ text BOTC_KeyColor (text t) {
     t = BOTC_PutWord(t, "起死回生", Color(124, 252, 0));
     t = BOTC_PutWord(t, "复活", Color(124, 252, 0));
     t = BOTC_PutWord(t, "不会死亡", Color(30, 144, 255));
-    t = BOTC_PutWord(t, "离开了小镇", Color(255, 0, 0));   // 【玩家离开游戏】那条公聊提示里的红字（用户 2026-10-02）
+    t = BOTC_PutWord(t, "离开了小镇", BOTC_TeamColor(3));   // 【玩家离开游戏】那条公聊提示里的红字（用户 2026-10-02）
     // ---- 梦殒春宵（板子 3）的角色名（镇民 / 外来者天蓝 / 爪牙橙 / 恶魔红）----
-    t = BOTC_PutWord(t, "钟表匠", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "筑梦师", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "舞蛇人", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "数学家", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "卖花女孩", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "城镇公告员", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "神谕者", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "博学者", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "女裁缝", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "哲学家", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "艺术家", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "杂耍艺人", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "贤者", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "畸形秀演员", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "心上人", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "理发师", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "呆瓜", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "镜像双子", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "女巫", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "洗脑师", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "麻脸巫婆", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "方古", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "亡骨魔", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "诺-达鲺", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "涡流", Color(255, 0, 0));
+    t = BOTC_PutWord(t, "钟表匠", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "筑梦师", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "舞蛇人", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "数学家", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "卖花女孩", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "城镇公告员", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "神谕者", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "博学者", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "女裁缝", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "哲学家", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "艺术家", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "杂耍艺人", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "贤者", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "畸形秀演员", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "心上人", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "理发师", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "呆瓜", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "镜像双子", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "女巫", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "洗脑师", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "麻脸巫婆", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "方古", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "亡骨魔", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "诺-达鲺", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "涡流", BOTC_TeamColor(3));
     // ---- 梦殒春宵的新关键词 ----
     t = BOTC_PutWord(t, "疯狂", Color(255, 0, 255));
     t = BOTC_PutWord(t, "角色变化", Color(0, 206, 209));
     t = BOTC_PutWord(t, "信息错误", Color(255, 140, 0));
     // ---- 瓦釜雷鸣（板子 4）的新角色名（用户 2026-09-23）：以前没补进这张表，
     //      于是公屏 / 私聊 / 日志 / 角色能力表里提到他们全是灰的 ----
-    t = BOTC_PutWord(t, "气球驾驶员", Color(0, 191, 255));   // 镇民（天蓝）
-    t = BOTC_PutWord(t, "失忆者", Color(0, 191, 255));       // 镇民（天蓝）
-    t = BOTC_PutWord(t, "食人族", Color(0, 191, 255));       // 镇民（天蓝）
-    t = BOTC_PutWord(t, "寡妇", Color(255, 69, 0));        // 爪牙（橙）
-    t = BOTC_PutWord(t, "贵族", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "巡山人", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "工程师", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "渔夫", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "农夫", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "无神论者", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "罂粟种植者", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "魔像", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "落难少女", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "恐惧蔓延了", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "精神病患者", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "灵言师", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "哈迪寂亚", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "哨兵", Color(255, 215, 0));
-    t = BOTC_PutWord(t, "圣洁之魂", Color(255, 215, 0));
-    t = BOTC_PutWord(t, "天使", Color(255, 215, 0));
-    t = BOTC_PutWord(t, "革命者", Color(255, 215, 0));
-    t = BOTC_PutWord(t, "灯神", Color(255, 215, 0));      // 【2026-12-11 用户新增】灯神也是传奇，与圣洁之魂同色
-    t = BOTC_PutWord(t, "赏金猎人", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "小精灵", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "告密者", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "提线木偶", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "军团", Color(255, 0, 0));
+    t = BOTC_PutWord(t, "气球驾驶员", BOTC_TeamColor(0));   // 镇民（天蓝）
+    t = BOTC_PutWord(t, "失忆者", BOTC_TeamColor(0));       // 镇民（天蓝）
+    t = BOTC_PutWord(t, "食人族", BOTC_TeamColor(0));       // 镇民（天蓝）
+    t = BOTC_PutWord(t, "寡妇", BOTC_TeamColor(2));        // 爪牙（橙）
+    t = BOTC_PutWord(t, "贵族", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "巡山人", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "工程师", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "渔夫", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "农夫", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "无神论者", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "罂粟种植者", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "魔像", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "落难少女", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "恐惧蔓延了", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "精神病患者", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "灵言师", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "哈迪寂亚", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "哨兵", BOTC_TeamColor(4));
+    t = BOTC_PutWord(t, "圣洁之魂", BOTC_TeamColor(4));
+    t = BOTC_PutWord(t, "天使", BOTC_TeamColor(4));
+    t = BOTC_PutWord(t, "革命者", BOTC_TeamColor(4));
+    t = BOTC_PutWord(t, "灯神", BOTC_TeamColor(4));      // 【2026-12-11 用户新增】灯神也是传奇，与圣洁之魂同色
+    t = BOTC_PutWord(t, "赏金猎人", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "小精灵", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "告密者", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "提线木偶", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "军团", BOTC_TeamColor(3));
     // ---- 横行霸道（板子 8）的新角色名（用户 2026-10-10）：以前没补进这张表，
     //      于是公屏 / 私聊 / 日志 / 角色能力表里提到他们全是灰的 ----
-    t = BOTC_PutWord(t, "炼金术士", Color(0, 191, 255));   // 镇民（天蓝）
-    t = BOTC_PutWord(t, "将军", Color(0, 191, 255));       // 镇民
-    t = BOTC_PutWord(t, "政客", Color(0, 191, 255));       // 外来者
-    t = BOTC_PutWord(t, "巫师", Color(255, 69, 0));        // 爪牙（橙）
-    t = BOTC_PutWord(t, "哥布林", Color(255, 69, 0));      // 爪牙
-    t = BOTC_PutWord(t, "痢蛭", Color(255, 0, 0));         // 恶魔（红）
-    t = BOTC_PutWord(t, "异端分子", Color(0, 191, 255));   // 外来者
-    t = BOTC_PutWord(t, "恐惧之灵", Color(255, 69, 0));    // 爪牙
+    t = BOTC_PutWord(t, "炼金术士", BOTC_TeamColor(0));   // 镇民（天蓝）
+    t = BOTC_PutWord(t, "将军", BOTC_TeamColor(0));       // 镇民
+    t = BOTC_PutWord(t, "政客", BOTC_TeamColor(1));       // 外来者
+    t = BOTC_PutWord(t, "巫师", BOTC_TeamColor(2));        // 爪牙（橙）
+    t = BOTC_PutWord(t, "哥布林", BOTC_TeamColor(2));      // 爪牙
+    t = BOTC_PutWord(t, "痢蛭", BOTC_TeamColor(3));         // 恶魔（红）
+    t = BOTC_PutWord(t, "异端分子", BOTC_TeamColor(1));   // 外来者
+    t = BOTC_PutWord(t, "恐惧之灵", BOTC_TeamColor(2));    // 爪牙
     // ---- 何方教众（板子 9）的 11 个新角色名（用户 2026-10-10）----
-    t = BOTC_PutWord(t, "传教士", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "国王", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "村夫", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "异教领袖", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "半兽人", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "唱诗男孩", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "解谜大师", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "狂热者", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "堤丰之首", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "小怪宝", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "暴风捕手", Color(255, 215, 0));
+    t = BOTC_PutWord(t, "传教士", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "国王", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "村夫", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "异教领袖", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "半兽人", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "唱诗男孩", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "解谜大师", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "狂热者", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "堤丰之首", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "小怪宝", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "暴风捕手", BOTC_TeamColor(5));
     // ---- 风雅集（板子 10）的 8 个新角色名（用户 2026-10-16）----
-    t = BOTC_PutWord(t, "修行者", Color(0, 191, 255));   // 镇民（天蓝）
-    t = BOTC_PutWord(t, "店小二", Color(0, 191, 255));   // 镇民
-    t = BOTC_PutWord(t, "郎中", Color(0, 191, 255));     // 镇民
-    t = BOTC_PutWord(t, "变脸师", Color(0, 191, 255));   // 镇民
-    t = BOTC_PutWord(t, "悟道者", Color(0, 191, 255));   // 镇民
-    t = BOTC_PutWord(t, "逆臣", Color(0, 191, 255));     // 外来者
-    t = BOTC_PutWord(t, "帽匠", Color(0, 191, 255));     // 外来者
-    t = BOTC_PutWord(t, "混沌", Color(255, 0, 0));       // 恶魔（红）
+    t = BOTC_PutWord(t, "修行者", BOTC_TeamColor(0));   // 镇民（天蓝）
+    t = BOTC_PutWord(t, "店小二", BOTC_TeamColor(0));   // 镇民
+    t = BOTC_PutWord(t, "郎中", BOTC_TeamColor(0));     // 镇民
+    t = BOTC_PutWord(t, "变脸师", BOTC_TeamColor(0));   // 镇民
+    t = BOTC_PutWord(t, "悟道者", BOTC_TeamColor(0));   // 镇民
+    t = BOTC_PutWord(t, "逆臣", BOTC_TeamColor(1));     // 外来者
+    t = BOTC_PutWord(t, "帽匠", BOTC_TeamColor(1));     // 外来者
+    t = BOTC_PutWord(t, "混沌", BOTC_TeamColor(3));       // 恶魔（红）
     // ---- 旧《赎罪小镇》保留角色名 + 《心理博弈 XI》新增角色 ----
-    t = BOTC_PutWord(t, "骑士", Color(0, 191, 255));     // 镇民
-    t = BOTC_PutWord(t, "事务官", Color(0, 191, 255));   // 镇民
-    t = BOTC_PutWord(t, "道士", Color(0, 191, 255));     // 镇民
-    t = BOTC_PutWord(t, "鸩", Color(0, 191, 255));       // 镇民
-    t = BOTC_PutWord(t, "女祭司", Color(0, 191, 255));   // 镇民
-    t = BOTC_PutWord(t, "守夜人", Color(0, 191, 255));   // 镇民
-    t = BOTC_PutWord(t, "杂技演员", Color(0, 191, 255)); // 镇民
-    t = BOTC_PutWord(t, "赶尸人", Color(255, 69, 0));    // 爪牙
-    t = BOTC_PutWord(t, "画皮", Color(255, 69, 0));      // 爪牙
-    t = BOTC_PutWord(t, "引路人", Color(0, 191, 255));   // 镇民
-    t = BOTC_PutWord(t, "使节", Color(0, 191, 255));     // 外来者
-    t = BOTC_PutWord(t, "半仙", Color(0, 191, 255));     // 镇民
-    t = BOTC_PutWord(t, "掮客", Color(0, 191, 255));     // 镇民
-    t = BOTC_PutWord(t, "酒保", Color(0, 191, 255));     // 外来者
-    t = BOTC_PutWord(t, "和尚", Color(0, 191, 255));     // 镇民
-    t = BOTC_PutWord(t, "饕餮", Color(255, 0, 0));       // 恶魔
-    t = BOTC_PutWord(t, "蛊雕", Color(255, 69, 0));      // 爪牙
-    t = BOTC_PutWord(t, "典狱长", Color(255, 0, 0));     // 恶魔
+    t = BOTC_PutWord(t, "骑士", BOTC_TeamColor(0));     // 镇民
+    t = BOTC_PutWord(t, "事务官", BOTC_TeamColor(0));   // 镇民
+    t = BOTC_PutWord(t, "道士", BOTC_TeamColor(0));     // 镇民
+    t = BOTC_PutWord(t, "鸩", BOTC_TeamColor(0));       // 镇民
+    t = BOTC_PutWord(t, "女祭司", BOTC_TeamColor(0));   // 镇民
+    t = BOTC_PutWord(t, "守夜人", BOTC_TeamColor(0));   // 镇民
+    t = BOTC_PutWord(t, "杂技演员", BOTC_TeamColor(0)); // 镇民
+    t = BOTC_PutWord(t, "赶尸人", BOTC_TeamColor(2));    // 爪牙
+    t = BOTC_PutWord(t, "画皮", BOTC_TeamColor(2));      // 爪牙
+    t = BOTC_PutWord(t, "引路人", BOTC_TeamColor(0));   // 镇民
+    t = BOTC_PutWord(t, "使节", BOTC_TeamColor(1));     // 外来者
+    t = BOTC_PutWord(t, "半仙", BOTC_TeamColor(0));     // 镇民
+    t = BOTC_PutWord(t, "掮客", BOTC_TeamColor(0));     // 镇民
+    t = BOTC_PutWord(t, "酒保", BOTC_TeamColor(1));     // 外来者
+    t = BOTC_PutWord(t, "和尚", BOTC_TeamColor(0));     // 镇民
+    t = BOTC_PutWord(t, "饕餮", BOTC_TeamColor(3));       // 恶魔
+    t = BOTC_PutWord(t, "蛊雕", BOTC_TeamColor(2));      // 爪牙
+    t = BOTC_PutWord(t, "典狱长", BOTC_TeamColor(3));     // 恶魔
     // 【新角色 / 新关键词必须补这一张表】（用户 2026-11-22）：否则聊天 / 日志里它们的名字不上色
-    t = BOTC_PutWord(t, "阴阳师", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "钦天监", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "入殓师", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "利维坦", Color(255, 0, 0));     // 恶魔
+    t = BOTC_PutWord(t, "阴阳师", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "钦天监", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "入殓师", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "利维坦", BOTC_TeamColor(3));     // 恶魔
     t = BOTC_PutWord(t, "活尸", Color(124, 252, 0));
-    t = BOTC_PutWord(t, "私货商人", Color(255, 215, 0)); // 奇遇角色
+    t = BOTC_PutWord(t, "私货商人", BOTC_TeamColor(5)); // 奇遇角色
     // 【信口雌黄（板子 12）】
-    t = BOTC_PutWord(t, "报丧女妖", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "科学怪人", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "牙噶巴卜", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "奥赫", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "卡扎力", Color(255, 0, 0));
+    t = BOTC_PutWord(t, "报丧女妖", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "科学怪人", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "牙噶巴卜", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "奥赫", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "卡扎力", BOTC_TeamColor(3));
     // 【自定义剧本·保存成功】（用户 2026-10-04）：要绿字。系统行（who == 0）整行刷的是 BDB76B，
     //   而关键词是「内层颜色」→ 把「保存成功」标成绿色，这一行就会显示成绿的。
     t = BOTC_PutWord(t, "保存成功", Color(120, 255, 120));
     // ---- 【新角色名自动补齐】（用户 2026-11-29）：未登记的角色名按阵营上色，长的在前 ----
-    t = BOTC_PutWord(t, "失忆的外来者", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "失忆的镇民", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "失忆的爪牙", Color(255, 69, 0));
-    t = BOTC_PutWord(t, "失忆的恶魔", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "戏子（改）", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "姑获鸟", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "梼杌", Color(255, 0, 0));
-    t = BOTC_PutWord(t, "狸猫", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "偃师", Color(0, 191, 255));
-    t = BOTC_PutWord(t, "【限】", Color(255, 69, 0));
+    t = BOTC_PutWord(t, "失忆的外来者", BOTC_TeamColor(1));
+    t = BOTC_PutWord(t, "失忆的镇民", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "失忆的爪牙", BOTC_TeamColor(2));
+    t = BOTC_PutWord(t, "失忆的恶魔", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "戏子（改）", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "姑获鸟", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "梼杌", BOTC_TeamColor(3));
+    t = BOTC_PutWord(t, "狸猫", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "偃师", BOTC_TeamColor(0));
+    t = BOTC_PutWord(t, "骗人精", BOTC_TeamColor(4));     // 182 传奇（金）
+    t = BOTC_PutWord(t, "小提琴手", BOTC_TeamColor(4));   // 183 传奇（金）
+    t = BOTC_PutWord(t, "【限】", BOTC_TeamColor(2));
     return t;
 }
 
@@ -6989,45 +7055,19 @@ string BOTC_NightIconName (int idx) {
 // 【角色名彩色渲染】（用户 2026-11-22）：私聊 / 频道里把角色名包装成 <c val="RRGGBB">名字</c>，
 //   颜色跟界面上的阵营色一致（善良天蓝 / 爪牙橙 / 恶魔红 / 传奇金）。
 string BOTC_RoleHtml (int r) {
-    string col;
+    // 颜色走统一调色板：<c val="RRGGBB"> 由 BOTC_TeamHex 按阵营生成
     // 【自定义角色放行】（用户 2026-12-16）：旧守卫 r>173 会把自定义角色截成空串，
     //   私聊 / 频道里的角色名直接消失。角色 ID 区间重构后自定义角色是 301..500，
     //   这里放行 0..173 + 自定义 301..500 + 原创 DLC 501..1000（174..300 的非角色槽位仍返回空串）。
     if (r < 0 || (r > 173 && r < c_roleCustomMin) || r > c_roleIdMax) {
         return "";
     }
-    if (g_roleTeam[r] == 2) {
-        col = "FF4500";
-    }
-    else if (g_roleTeam[r] == 3) {
-        col = "FF0000";
-    }
-    else if (g_roleTeam[r] == 4 || g_roleTeam[r] == 5) {
-        col = "FFD700";
-    }
-    else {
-        col = "00BFFF";
-    }
-    return "<c val=\"" + col + "\">" + g_roleName[r] + "</c>";
+    return "<c val=\"" + BOTC_TeamHex(g_roleTeam[r]) + "\">" + g_roleName[r] + "</c>";
 }
 
+// 阵营色统一走 BOTC_TeamColor（单一真源在 BOTC_KeyColor 之前）
 color BOTC_RoleTeamColor (int r) {
-    if (g_roleTeam[r] == 1) {
-        return Color(0, 191, 255);      // 外来者
-    }
-    if (g_roleTeam[r] == 2) {
-        return Color(255, 69, 0);       // 爪牙
-    }
-    if (g_roleTeam[r] == 3) {
-        return Color(255, 0, 0);        // 恶魔
-    }
-    if (g_roleTeam[r] == 4) {
-        return Color(255, 215, 0);      // 传奇角色
-    }
-    if (g_roleTeam[r] == 5) {
-        return Color(255, 215, 0);      // 奇遇角色
-    }
-    return Color(0, 191, 255);            // 镇民
+    return BOTC_TeamColor(g_roleTeam[r]);
 }
 
 int BOTC_NewLabel (int d, int w, int h, int x, int y, text t) {
@@ -21516,7 +21556,7 @@ void BOTC_AmneTableRender (int p) {
         BOTC_AbCatCtrlShow(p, 3, 0, false);
     }
     if (page <= 1) {
-        libNtve_gf_SetDialogItemText(g_abNewLbl[p], StringToText("失忆角色表  1 / 2 ---- ") + TextWithColor(StringToText("善良阵营·镇民"), BOTC_RoleTeamColor(0)), PlayerGroupSingle(p));
+        libNtve_gf_SetDialogItemText(g_abNewLbl[p], StringToText("失忆角色表  1 / 2 ---- ") + TextWithColor(StringToText("善良阵营·镇民"), BOTC_TeamColor(0)), PlayerGroupSingle(p));
         t = 0;
         cap = BOTC_AbCatCap(t);
         cpages = BOTC_AbAmneCatPages(t);
@@ -21547,11 +21587,11 @@ void BOTC_AmneTableRender (int p) {
             base = 0;
             if (t == 2) { base = 6; }
             if (t == 1) {
-                libNtve_gf_SetDialogItemText(g_abNewSec[sb + t - 1], TextWithColor(StringToText("善良阵营·外来者"), BOTC_RoleTeamColor(t)), PlayerGroupSingle(p));
+                libNtve_gf_SetDialogItemText(g_abNewSec[sb + t - 1], TextWithColor(StringToText("善良阵营·外来者"), BOTC_TeamColor(t)), PlayerGroupSingle(p));
                 DialogControlSetPosition(g_abNewSec[sb + t - 1], PlayerGroupSingle(p), c_anchorTopLeft, 20, 46);
             }
             if (t == 2) {
-                libNtve_gf_SetDialogItemText(g_abNewSec[sb + t - 1], TextWithColor(StringToText("邪恶阵营·爪牙"), BOTC_RoleTeamColor(t)), PlayerGroupSingle(p));
+                libNtve_gf_SetDialogItemText(g_abNewSec[sb + t - 1], TextWithColor(StringToText("邪恶阵营·爪牙"), BOTC_TeamColor(t)), PlayerGroupSingle(p));
                 DialogControlSetPosition(g_abNewSec[sb + t - 1], PlayerGroupSingle(p), c_anchorTopLeft, 20, 416);
             }
             DialogControlSetVisible(g_abNewSec[sb + t - 1], PlayerGroupSingle(p), (g_gridCatN[t] > 0));
@@ -21652,7 +21692,7 @@ void BOTC_AbNewRender (int p) {
     // 第 1、2 页（角色能力表）正下方那条注释
     DialogControlSetVisible(g_abNewStarNote[p], PlayerGroupSingle(p), true);
     if (g_abPage[p] <= 1) {
-        libNtve_gf_SetDialogItemText(g_abNewLbl[p], StringToText("剧本角色表  1 / 5 ---- ") + TextWithColor(StringToText("善良阵营·镇民"), BOTC_RoleTeamColor(0)), PlayerGroupSingle(p));
+        libNtve_gf_SetDialogItemText(g_abNewLbl[p], StringToText("剧本角色表  1 / 5 ---- ") + TextWithColor(StringToText("善良阵营·镇民"), BOTC_TeamColor(0)), PlayerGroupSingle(p));
         t = 0;
         cap = BOTC_AbCatCap(t);
         pages = BOTC_GridCatPages(t, cap);
@@ -21684,15 +21724,15 @@ void BOTC_AbNewRender (int p) {
             if (t == 2) { base = 6; }
             if (t == 3) { base = 12; }
             if (t == 1) {
-                libNtve_gf_SetDialogItemText(g_abNewSec[sb + t - 1], TextWithColor(StringToText("善良阵营·外来者"), BOTC_RoleTeamColor(t)), PlayerGroupSingle(p));
+                libNtve_gf_SetDialogItemText(g_abNewSec[sb + t - 1], TextWithColor(StringToText("善良阵营·外来者"), BOTC_TeamColor(t)), PlayerGroupSingle(p));
                 DialogControlSetPosition(g_abNewSec[sb + t - 1], PlayerGroupSingle(p), c_anchorTopLeft, 20, 46);
             }
             if (t == 2) {
-                libNtve_gf_SetDialogItemText(g_abNewSec[sb + t - 1], TextWithColor(StringToText("邪恶阵营·爪牙"), BOTC_RoleTeamColor(t)), PlayerGroupSingle(p));
+                libNtve_gf_SetDialogItemText(g_abNewSec[sb + t - 1], TextWithColor(StringToText("邪恶阵营·爪牙"), BOTC_TeamColor(t)), PlayerGroupSingle(p));
                 DialogControlSetPosition(g_abNewSec[sb + t - 1], PlayerGroupSingle(p), c_anchorTopLeft, 20, 416);
             }
             if (t == 3) {
-                libNtve_gf_SetDialogItemText(g_abNewSec[sb + t - 1], TextWithColor(StringToText("邪恶阵营·恶魔"), BOTC_RoleTeamColor(t)), PlayerGroupSingle(p));
+                libNtve_gf_SetDialogItemText(g_abNewSec[sb + t - 1], TextWithColor(StringToText("邪恶阵营·恶魔"), BOTC_TeamColor(t)), PlayerGroupSingle(p));
                 DialogControlSetPosition(g_abNewSec[sb + t - 1], PlayerGroupSingle(p), c_anchorTopLeft, 20, 696);
             }
             DialogControlSetVisible(g_abNewSec[sb + t - 1], PlayerGroupSingle(p), (g_gridCatN[t] > 0));
@@ -28488,49 +28528,49 @@ void BOTC_InitRoleTexts () {
     // 【角色能力表】专用：每个角色的「能力」整段（由 patch205 从上面的 g_tipLine 自动拼出来）
 
     //   能力多的角色（教父 3 行、多数 2 行）拼成一整段后交给标签自动折行，就不会只显示第一行了
-    g_tipAbility[0] = StringToText("在你的首个夜晚，你会得知两名玩家和一个") + TextWithColor(StringToText("镇民"), Color(0, 191, 255)) + StringToText("角色：这两名玩家之一是该角色。");
-    g_tipAbility[1] = StringToText("在你的首个夜晚，你会得知两名玩家和一个") + TextWithColor(StringToText("外来者"), Color(0, 191, 255)) + StringToText("角色：这两名玩家之一是该角色（或者你会得知没有") + TextWithColor(StringToText("外来者"), Color(0, 191, 255)) + StringToText("在场）。");
-    g_tipAbility[2] = StringToText("在你的首个夜晚，你会得知两名玩家和一个") + TextWithColor(StringToText("爪牙"), Color(255, 69, 0)) + StringToText("角色：这两名玩家之一是该角色（或者你会得知没有") + TextWithColor(StringToText("爪牙"), Color(255, 69, 0)) + StringToText("在场）。");
+    g_tipAbility[0] = StringToText("在你的首个夜晚，你会得知两名玩家和一个") + TextWithColor(StringToText("镇民"), BOTC_TeamColor(0)) + StringToText("角色：这两名玩家之一是该角色。");
+    g_tipAbility[1] = StringToText("在你的首个夜晚，你会得知两名玩家和一个") + TextWithColor(StringToText("外来者"), BOTC_TeamColor(1)) + StringToText("角色：这两名玩家之一是该角色（或者你会得知没有") + TextWithColor(StringToText("外来者"), BOTC_TeamColor(1)) + StringToText("在场）。");
+    g_tipAbility[2] = StringToText("在你的首个夜晚，你会得知两名玩家和一个") + TextWithColor(StringToText("爪牙"), BOTC_TeamColor(2)) + StringToText("角色：这两名玩家之一是该角色（或者你会得知没有") + TextWithColor(StringToText("爪牙"), BOTC_TeamColor(2)) + StringToText("在场）。");
     g_tipAbility[3] = StringToText("在你的首个夜晚，你会得知场上邻座的") + TextWithColor(StringToText("邪恶"), Color(139, 0, 0)) + StringToText("玩家有多少对。");
     g_tipAbility[4] = StringToText("每个夜晚，你会得知与你邻近的两名存活的玩家中") + TextWithColor(StringToText("邪恶"), Color(139, 0, 0)) + StringToText("玩家的数量。");
-    g_tipAbility[5] = StringToText("每个夜晚，你要选择两名玩家：你会得知他们之中是否有") + TextWithColor(StringToText("恶魔"), Color(255, 0, 0)) + StringToText("。 会有一名") + TextWithColor(StringToText("善良"), Color(30, 144, 255)) + StringToText("玩家始终被你的能力当作") + TextWithColor(StringToText("恶魔"), Color(255, 0, 0)) + StringToText("。");
+    g_tipAbility[5] = StringToText("每个夜晚，你要选择两名玩家：你会得知他们之中是否有") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("。 会有一名") + TextWithColor(StringToText("善良"), Color(30, 144, 255)) + StringToText("玩家始终被你的能力当作") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("。");
     g_tipAbility[6] = StringToText("每个夜晚*，你会得知今天白天死于处决的玩家的角色。");
-    g_tipAbility[7] = StringToText("每个夜晚*，你要选择除你以外的一名玩家：当晚") + TextWithColor(StringToText("恶魔"), Color(255, 0, 0)) + StringToText("的负面能力对他无效。");
+    g_tipAbility[7] = StringToText("每个夜晚*，你要选择除你以外的一名玩家：当晚") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("的负面能力对他无效。");
     g_tipAbility[8] = StringToText("如果你在夜晚死亡，你会被唤醒，然后你要选择一名玩家：你会得知他的角色。");
-    g_tipAbility[9] = StringToText("当你首次被提名时，如果提名你的玩家是") + TextWithColor(StringToText("镇民"), Color(0, 191, 255)) + StringToText("，他立刻被处决。");
-    g_tipAbility[10] = StringToText("每局游戏限一次，你可以在白天时公开选择一名玩家：如果他是") + TextWithColor(StringToText("恶魔"), Color(255, 0, 0)) + StringToText("，他死亡。");
-    g_tipAbility[11] = TextWithColor(StringToText("恶魔"), Color(255, 0, 0)) + StringToText("的负面能力对你无效。");
+    g_tipAbility[9] = StringToText("当你首次被提名时，如果提名你的玩家是") + TextWithColor(StringToText("镇民"), BOTC_TeamColor(0)) + StringToText("，他立刻被处决。");
+    g_tipAbility[10] = StringToText("每局游戏限一次，你可以在白天时公开选择一名玩家：如果他是") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("，他死亡。");
+    g_tipAbility[11] = TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("的负面能力对你无效。");
     g_tipAbility[12] = StringToText("如果只有三名玩家存活且白天没有人被处决，你的阵营获胜。 如果你在夜晚即将死亡，可能会有一名其他玩家代替你死亡。");
     g_tipAbility[13] = StringToText("每个夜晚，你要选择除你以外的一名玩家：明天白天，只有他投票时你才能投票。");
-    g_tipAbility[14] = StringToText("你不知道你是") + TextWithColor(StringToText("酒鬼"), Color(0, 191, 255)) + StringToText("。你以为你是一个") + TextWithColor(StringToText("镇民"), Color(0, 191, 255)) + StringToText("角色，但其实你不是。");
-    g_tipAbility[15] = StringToText("你可能会被当作") + TextWithColor(StringToText("邪恶"), Color(139, 0, 0)) + StringToText("阵营、") + TextWithColor(StringToText("爪牙"), Color(255, 69, 0)) + StringToText("角色或") + TextWithColor(StringToText("恶魔"), Color(255, 0, 0)) + StringToText("角色，即使你已死亡。");
+    g_tipAbility[14] = StringToText("你不知道你是") + TextWithColor(StringToText("酒鬼"), BOTC_TeamColor(1)) + StringToText("。你以为你是一个") + TextWithColor(StringToText("镇民"), BOTC_TeamColor(0)) + StringToText("角色，但其实你不是。");
+    g_tipAbility[15] = StringToText("你可能会被当作") + TextWithColor(StringToText("邪恶"), Color(139, 0, 0)) + StringToText("阵营、") + TextWithColor(StringToText("爪牙"), BOTC_TeamColor(2)) + StringToText("角色或") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("角色，即使你已死亡。");
     g_tipAbility[16] = StringToText("如果你死于处决，你的阵营落败。");
     g_tipAbility[17] = StringToText("每个夜晚，你要选择一名玩家：他在当晚和明天白天") + TextWithColor(StringToText("中毒"), Color(128, 0, 128)) + StringToText("。");
-    g_tipAbility[18] = StringToText("每个夜晚，你能查看魔典。 你可能会被当作") + TextWithColor(StringToText("善良"), Color(30, 144, 255)) + StringToText("阵营、") + TextWithColor(StringToText("镇民"), Color(0, 191, 255)) + StringToText("角色或") + TextWithColor(StringToText("外来者"), Color(0, 191, 255)) + StringToText("角色，即使你已死亡。");
-    g_tipAbility[19] = StringToText("如果大于等于五名玩家存活时（旅行者不计算在内）") + TextWithColor(StringToText("恶魔"), Color(255, 0, 0)) + StringToText("死亡，你变成那个") + TextWithColor(StringToText("恶魔"), Color(255, 0, 0)) + StringToText("。");
-    g_tipAbility[20] = StringToText("会有额外的") + TextWithColor(StringToText("外来者"), Color(0, 191, 255)) + StringToText("在场。[+2 ") + TextWithColor(StringToText("外来者"), Color(0, 191, 255)) + StringToText("]");
-    g_tipAbility[21] = StringToText("每个夜晚*，你要选择一名玩家：他死亡。如果你以这种方式自杀，一名") + TextWithColor(StringToText("爪牙"), Color(255, 69, 0)) + StringToText("会变成") + TextWithColor(StringToText("小恶魔"), Color(255, 0, 0)) + StringToText("。");
-    g_tipAbility[22] = StringToText("在你的首个夜晚，你会得知一名") + TextWithColor(StringToText("善良"), Color(30,144,255)) + StringToText("玩家和他的角色。") + StringToText("如果") + TextWithColor(StringToText("恶魔"), Color(255,0,0)) + StringToText("杀死了他，你也会死亡。");
+    g_tipAbility[18] = StringToText("每个夜晚，你能查看魔典。 你可能会被当作") + TextWithColor(StringToText("善良"), Color(30, 144, 255)) + StringToText("阵营、") + TextWithColor(StringToText("镇民"), BOTC_TeamColor(0)) + StringToText("角色或") + TextWithColor(StringToText("外来者"), BOTC_TeamColor(1)) + StringToText("角色，即使你已死亡。");
+    g_tipAbility[19] = StringToText("如果大于等于五名玩家存活时（旅行者不计算在内）") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("死亡，你变成那个") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("。");
+    g_tipAbility[20] = StringToText("会有额外的") + TextWithColor(StringToText("外来者"), BOTC_TeamColor(1)) + StringToText("在场。[+2 ") + TextWithColor(StringToText("外来者"), BOTC_TeamColor(1)) + StringToText("]");
+    g_tipAbility[21] = StringToText("每个夜晚*，你要选择一名玩家：他死亡。如果你以这种方式自杀，一名") + TextWithColor(StringToText("爪牙"), BOTC_TeamColor(2)) + StringToText("会变成") + TextWithColor(StringToText("小恶魔"), BOTC_TeamColor(3)) + StringToText("。");
+    g_tipAbility[22] = StringToText("在你的首个夜晚，你会得知一名") + TextWithColor(StringToText("善良"), Color(30,144,255)) + StringToText("玩家和他的角色。") + StringToText("如果") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("杀死了他，你也会死亡。");
     g_tipAbility[23] = StringToText("每个夜晚，你要选择一名存活的玩家：你或他之一会") + TextWithColor(StringToText("醉酒"), Color(128,0,128)) + StringToText("直到下个黄昏。") + StringToText("你不会死亡。");
     g_tipAbility[24] = StringToText("每个夜晚，你要选择除你以外的两名存活的玩家：你会得知他们中有几人在当晚因其自") + StringToText("身能力而被唤醒。");
-    g_tipAbility[25] = StringToText("每个夜晚*，你要选择一名玩家（与上个夜晚不同）：如果你选中了") + TextWithColor(StringToText("恶魔"), Color(255,0,0)) + StringToText("，他会得知你") + StringToText("是") + TextWithColor(StringToText("驱魔人"), Color(0, 191, 255)) + StringToText("，但他当晚不会因其自身能力而被唤醒。");
+    g_tipAbility[25] = StringToText("每个夜晚*，你要选择一名玩家（与上个夜晚不同）：如果你选中了") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("，他会得知你") + StringToText("是") + TextWithColor(StringToText("驱魔人"), BOTC_TeamColor(0)) + StringToText("，但他当晚不会因其自身能力而被唤醒。");
     g_tipAbility[26] = StringToText("每个夜晚*，你要选择两名玩家：他们当晚不会死亡，但其中一人会") + TextWithColor(StringToText("醉酒"), Color(128,0,128)) + StringToText("到下个黄昏。");
     g_tipAbility[27] = StringToText("每个夜晚*，你要选择一名玩家并猜测该玩家的角色：如果你猜错了，你会死亡。");
     g_tipAbility[28] = StringToText("每个白天，你可以公开发表一个声明。如果该声明正确，在当晚会有一名玩家死亡。");
     g_tipAbility[29] = StringToText("每局游戏限一次，在夜晚时，你可以选择一个角色：如果该角色在场，该角色之一从当") + StringToText("晚开始") + TextWithColor(StringToText("醉酒"), Color(128,0,128)) + StringToText("三天三夜。");
-    g_tipAbility[30] = StringToText("每局游戏限一次，在夜晚时*，你可以选择一名死亡的玩家：如果他是") + TextWithColor(StringToText("镇民"), Color(0, 191, 255)) + StringToText("，你会将他") + StringToText("起死回生。");
-    g_tipAbility[31] = StringToText("当一名") + TextWithColor(StringToText("爪牙"), Color(255,69,0)) + StringToText("死于处决时，除了你和旅行者以外的所有其他玩家") + TextWithColor(StringToText("醉酒"), Color(128,0,128)) + StringToText("直到明天黄昏。");
+    g_tipAbility[30] = StringToText("每局游戏限一次，在夜晚时*，你可以选择一名死亡的玩家：如果他是") + TextWithColor(StringToText("镇民"), BOTC_TeamColor(0)) + StringToText("，你会将他") + StringToText("起死回生。");
+    g_tipAbility[31] = StringToText("当一名") + TextWithColor(StringToText("爪牙"), BOTC_TeamColor(2)) + StringToText("死于处决时，除了你和旅行者以外的所有其他玩家") + TextWithColor(StringToText("醉酒"), Color(128,0,128)) + StringToText("直到明天黄昏。");
     g_tipAbility[32] = StringToText("如果与你邻近的两名存活的玩家是") + TextWithColor(StringToText("善良"), Color(30,144,255)) + StringToText("的，他们不会死亡。");
     g_tipAbility[33] = StringToText("被处决的") + TextWithColor(StringToText("善良"), Color(30,144,255)) + StringToText("玩家可能不会死亡。");
     g_tipAbility[34] = StringToText("当你首次将要死亡时，你不会死亡。");
     g_tipAbility[35] = StringToText("你随时可能死亡。");
     g_tipAbility[36] = StringToText("当你得知你死亡时，你要公开选择一名存活的玩家。如果他是") + TextWithColor(StringToText("善良"), Color(30,144,255)) + StringToText("的，在当晚他会死亡") + StringToText("。");
     g_tipAbility[37] = StringToText("每个夜晚，首个使用其自身能力选择了你的玩家会") + TextWithColor(StringToText("醉酒"), Color(128,0,128)) + StringToText("直到下个黄昏。你会转变为他的") + StringToText("阵营。");
-    g_tipAbility[38] = StringToText("你以为你是一个") + TextWithColor(StringToText("恶魔"), Color(255,0,0)) + StringToText("，但其实你不是。") + TextWithColor(StringToText("恶魔"), Color(255,0,0)) + StringToText("知道你是") + TextWithColor(StringToText("疯子"), Color(0, 191, 255)) + StringToText("以及你在每个夜晚选择了哪些玩家。");
-    g_tipAbility[39] = StringToText("在你的首个夜晚，你会得知有哪些") + TextWithColor(StringToText("外来者"), Color(0,191,255)) + StringToText("角色在场。") + StringToText("如果有") + TextWithColor(StringToText("外来者"), Color(0,191,255)) + StringToText("在白天死亡，你会在当晚被唤醒并且你要选择一名玩家：他死亡。[-1") + StringToText("或+1") + TextWithColor(StringToText("外来者"), Color(0,191,255)) + StringToText("]");
+    g_tipAbility[38] = StringToText("你以为你是一个") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("，但其实你不是。") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("知道你是") + TextWithColor(StringToText("疯子"), BOTC_TeamColor(1)) + StringToText("以及你在每个夜晚选择了哪些玩家。");
+    g_tipAbility[39] = StringToText("在你的首个夜晚，你会得知有哪些") + TextWithColor(StringToText("外来者"), BOTC_TeamColor(1)) + StringToText("角色在场。") + StringToText("如果有") + TextWithColor(StringToText("外来者"), BOTC_TeamColor(1)) + StringToText("在白天死亡，你会在当晚被唤醒并且你要选择一名玩家：他死亡。[-1") + StringToText("或+1") + TextWithColor(StringToText("外来者"), BOTC_TeamColor(1)) + StringToText("]");
     g_tipAbility[40] = StringToText("每个夜晚，你要选择一名存活的玩家（与上个夜晚不同）：如果明天白天他被处决，他") + StringToText("不会死亡。");
     g_tipAbility[41] = StringToText("每局游戏限一次，在夜晚时*，你可以选择一名玩家：他死亡，即使因为任何原因让他") + StringToText("不会死亡。");
-    g_tipAbility[42] = StringToText("如果") + TextWithColor(StringToText("恶魔"), Color(255,0,0)) + StringToText("因为死于处决而因此导致游戏结束时，再额外进行一个夜晚和一个白天。在那") + StringToText("个白天如果有玩家被处决，他的阵营落败。");
+    g_tipAbility[42] = StringToText("如果") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("因为死于处决而因此导致游戏结束时，再额外进行一个夜晚和一个白天。在那") + StringToText("个白天如果有玩家被处决，他的阵营落败。");
     g_tipAbility[43] = StringToText("每个夜晚*，如果今天白天没有人死亡，你会被唤醒并要选择一名玩家：他死亡。") + StringToText("当你首次死亡后，你仍存活，但会被当作死亡。");
     g_tipAbility[44] = StringToText("每个夜晚，你要选择一名玩家：他") + TextWithColor(StringToText("中毒"), Color(128,0,128)) + StringToText("。") + StringToText("上个因你的能力") + TextWithColor(StringToText("中毒"), Color(128,0,128)) + StringToText("的玩家会死亡并恢复健康。");
     g_tipAbility[45] = StringToText("每个夜晚*，你要选择两名玩家：他们死亡。") + StringToText("你上个夜晚选择过且当前死亡的玩家之一可能会被你反刍。");
@@ -28586,16 +28626,16 @@ void BOTC_InitRoleTexts () {
     g_tipAbility[100] = StringToText("每个夜晚*，你要选择一名玩家：他死亡。在你的首个夜晚，你要选择一名存活玩家：他中毒，只有他死亡时你才会一同死亡。");
     g_tipAbility[101] = StringToText("对调胜负结果，即使你已死亡。");
     g_tipAbility[102] = StringToText("每个夜晚，你要选择一名玩家：如果你提名他且他被处决，他的阵营落败。当你首次选择或更换目标时，所有玩家都会得知你选择了新的玩家。");
-    g_tipAbility[103] = StringToText("每个夜晚，你要选择一名玩家：如果你选中了") + TextWithColor(StringToText("爪牙"), Color(255, 69, 0)) + StringToText("，他会得知被传教士选中。所有被你选中的") + TextWithColor(StringToText("爪牙"), Color(255, 69, 0)) + StringToText("失去能力。");
-    g_tipAbility[104] = StringToText("每个夜晚，如果死亡的玩家数量大于或等于存活的玩家数量，你会得知一个存活的角色。") + TextWithColor(StringToText("恶魔"), Color(255, 0, 0)) + StringToText("知道你是国王。");
+    g_tipAbility[103] = StringToText("每个夜晚，你要选择一名玩家：如果你选中了") + TextWithColor(StringToText("爪牙"), BOTC_TeamColor(2)) + StringToText("，他会得知被传教士选中。所有被你选中的") + TextWithColor(StringToText("爪牙"), BOTC_TeamColor(2)) + StringToText("失去能力。");
+    g_tipAbility[104] = StringToText("每个夜晚，如果死亡的玩家数量大于或等于存活的玩家数量，你会得知一个存活的角色。") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("知道你是国王。");
     g_tipAbility[105] = StringToText("每个夜晚，你要选择一名玩家：你会得知他的阵营。[+0~2村夫，复数村夫中有一人") + TextWithColor(StringToText("醉酒"), Color(128, 0, 128)) + StringToText("]");
     g_tipAbility[106] = StringToText("每个夜晚，你会转变为与你邻近的一名存活的玩家的阵营。每个白天，你可以提议所有玩家加入你的教派，如果所有") + TextWithColor(StringToText("善良"), Color(30, 144, 255)) + StringToText("玩家同意加入，你的阵营获胜。");
-    g_tipAbility[107] = StringToText("每个夜晚*，你要选择一名存活玩家：如果他是") + TextWithColor(StringToText("善良"), Color(30, 144, 255)) + StringToText("的，他死亡，并且当晚") + TextWithColor(StringToText("恶魔"), Color(255, 0, 0)) + StringToText("不会造成死亡。会有一名") + TextWithColor(StringToText("善良"), Color(30, 144, 255)) + StringToText("玩家始终被当作") + TextWithColor(StringToText("邪恶"), Color(139, 0, 0)) + StringToText("阵营。");
-    g_tipAbility[108] = StringToText("如果") + TextWithColor(StringToText("恶魔"), Color(255, 0, 0)) + StringToText("杀死了国王，你会得知哪名玩家是") + TextWithColor(StringToText("恶魔"), Color(255, 0, 0)) + StringToText("。[+国王]");
-    g_tipAbility[109] = StringToText("一名玩家") + TextWithColor(StringToText("醉酒"), Color(128, 0, 128)) + StringToText("，即使你已死亡。每局游戏限一次，你可以猜测谁是那个") + TextWithColor(StringToText("醉酒"), Color(128, 0, 128)) + StringToText("的玩家，如果猜对了，你会得知谁是") + TextWithColor(StringToText("恶魔"), Color(255, 0, 0)) + StringToText("，但如果猜错了，你会得知错误的「谁是") + TextWithColor(StringToText("恶魔"), Color(255, 0, 0)) + StringToText("」信息。");
+    g_tipAbility[107] = StringToText("每个夜晚*，你要选择一名存活玩家：如果他是") + TextWithColor(StringToText("善良"), Color(30, 144, 255)) + StringToText("的，他死亡，并且当晚") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("不会造成死亡。会有一名") + TextWithColor(StringToText("善良"), Color(30, 144, 255)) + StringToText("玩家始终被当作") + TextWithColor(StringToText("邪恶"), Color(139, 0, 0)) + StringToText("阵营。");
+    g_tipAbility[108] = StringToText("如果") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("杀死了国王，你会得知哪名玩家是") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("。[+国王]");
+    g_tipAbility[109] = StringToText("一名玩家") + TextWithColor(StringToText("醉酒"), Color(128, 0, 128)) + StringToText("，即使你已死亡。每局游戏限一次，你可以猜测谁是那个") + TextWithColor(StringToText("醉酒"), Color(128, 0, 128)) + StringToText("的玩家，如果猜对了，你会得知谁是") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("，但如果猜错了，你会得知错误的「谁是") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("」信息。");
     g_tipAbility[110] = StringToText("如果有大于等于五名玩家存活，你必须在所有提名中投票。");
-    g_tipAbility[111] = StringToText("每个夜晚*，你要选择一名玩家：他死亡。[") + TextWithColor(StringToText("邪恶"), Color(139, 0, 0)) + StringToText("角色全部邻座，你靠近正中，+1") + TextWithColor(StringToText("爪牙"), Color(255, 69, 0)) + StringToText("，-或+任意数量") + TextWithColor(StringToText("外来者"), Color(0, 191, 255)) + StringToText("]");
-    g_tipAbility[112] = StringToText("每个夜晚，所有") + TextWithColor(StringToText("爪牙"), Color(255, 69, 0)) + StringToText("要秘密决定由哪名玩家来照看小怪宝并且「是") + TextWithColor(StringToText("恶魔"), Color(255, 0, 0)) + StringToText("」。每个夜晚*，可能会有一名玩家死亡。[+1") + TextWithColor(StringToText("爪牙"), Color(255, 69, 0)) + StringToText("]");
+    g_tipAbility[111] = StringToText("每个夜晚*，你要选择一名玩家：他死亡。[") + TextWithColor(StringToText("邪恶"), Color(139, 0, 0)) + StringToText("角色全部邻座，你靠近正中，+1") + TextWithColor(StringToText("爪牙"), BOTC_TeamColor(2)) + StringToText("，-或+任意数量") + TextWithColor(StringToText("外来者"), BOTC_TeamColor(1)) + StringToText("]");
+    g_tipAbility[112] = StringToText("每个夜晚，所有") + TextWithColor(StringToText("爪牙"), BOTC_TeamColor(2)) + StringToText("要秘密决定由哪名玩家来照看小怪宝并且「是") + TextWithColor(StringToText("恶魔"), BOTC_TeamColor(3)) + StringToText("」。每个夜晚*，可能会有一名玩家死亡。[+1") + TextWithColor(StringToText("爪牙"), BOTC_TeamColor(2)) + StringToText("]");
     g_tipAbility[113] = StringToText("游戏开始时，你要宣布一个") + TextWithColor(StringToText("善良"), Color(30, 144, 255)) + StringToText("角色。如果该角色在场，他只能死于处决，但所有") + TextWithColor(StringToText("邪恶"), Color(139, 0, 0)) + StringToText("玩家会在首个夜晚得知他是哪一名玩家。");
     g_tipAbility[85] = StringToText("在你的首个夜晚，你会得知一个关键词。首个说出该关键词的善良玩家会在当晚转变为邪恶阵营。");
     g_tipAbility[86] = StringToText("爪牙和恶魔互相不认识。如果你死亡，当晚他们会互相认识。");
@@ -110671,11 +110711,9 @@ void BOTC_CustomRender () {
     // 【传奇/奇遇合并成一组】（用户 2026-12-20）：team 4 与 team 5 的已选角色统一排在
     //   「传奇/奇遇」这一组（槽位 34..41），前 4 个占第 1 行，第 5 个起自动换到第 2 行。
     for (i = 0; i < 5; i += 1) {
-        r = BOTC_CUIRoleCatAt(i, 0);
-        if (r < 0) {
-            r = 88;
-        }
-        libNtve_gf_SetDialogItemText(g_cGrpLbl[i], TextWithColor(StringToText(BOTC_CUIRoleCatName(i)), BOTC_RoleTeamColor(r)), PlayerGroupAll());
+        // 【配色收口】（用户 2026-12-24）：分类标题直接按阵营取色；UI 分类 4 = 传奇+奇遇，
+        //   与 team 4 / 5 同色（金），不再借分类里第一个角色的颜色，空分类也不再回退成天蓝。
+        libNtve_gf_SetDialogItemText(g_cGrpLbl[i], TextWithColor(StringToText(BOTC_CUIRoleCatName(i)), BOTC_TeamColor(i)), PlayerGroupAll());
         used = BOTC_CUISlotBase(i);
         for (r = 0; r <= c_roleIdMax; r += 1) {
             if (!g_csel[r] || !BOTC_CustomRoleVisible(r)) {
@@ -113261,7 +113299,7 @@ void BOTC_CForcePickRender () {
             libNtve_gf_SetDialogItemText(g_cForceCatBtn[i], StringToText(BOTC_CRoleEditCatName(i)), PlayerGroupAll());
         }
     }
-    libNtve_gf_SetDialogItemText(g_cForceCatLbl, TextWithColor(StringToText(BOTC_CRoleEditCatName(t) + "（" + IntToString(visibleN) + " 个）"), BOTC_RoleTeamColor(t)), PlayerGroupAll());
+    libNtve_gf_SetDialogItemText(g_cForceCatLbl, TextWithColor(StringToText(BOTC_CRoleEditCatName(t) + "（" + IntToString(visibleN) + " 个）"), BOTC_TeamColor(t)), PlayerGroupAll());
     // 候选格：按「本类目下未被选入强制入场」的顺序重排显示（srcIdx 是 g_gridCatRole 中的真实下标）
     srcIdx = 0;
     for (i = 0; i < 32; i += 1) {
@@ -113424,7 +113462,7 @@ void BOTC_CIconPickRender () {
     for (i = 0; i < 6; i += 1) {
         DialogControlSetVisible(g_cIconCatSec[i], PlayerGroupAll(), (i == t));
     }
-    libNtve_gf_SetDialogItemText(g_cIconCatSec[t], TextWithColor(StringToText(BOTC_CRoleEditCatName(t) + "（" + IntToString(g_gridCatN[t]) + " 个）"), BOTC_RoleTeamColor(t)), PlayerGroupAll());
+    libNtve_gf_SetDialogItemText(g_cIconCatSec[t], TextWithColor(StringToText(BOTC_CRoleEditCatName(t) + "（" + IntToString(g_gridCatN[t]) + " 个）"), BOTC_TeamColor(t)), PlayerGroupAll());
     // 候选格（每页 32 个 = 4 行 × 8 列，行步距 100，与 Build 一致）
     for (i = 0; i < 32; i += 1) {
         cx = 120 + ((i % 8) * 150);
@@ -116428,8 +116466,9 @@ void BOTC_BoardInfoRender () {
     libNtve_gf_SetDialogItemImage(g_boardImg, BOTC_BoardPic(g_board), PlayerGroupAll());
     BOTC_BuildSeatList();
     n = g_seatN;
-    // 上色：镇民蓝、外来者天蓝、爪牙橙、恶魔红
-    libNtve_gf_SetDialogItemText(g_boardInfo, TextWithColor(StringToText("镇" + IntToString(g_tcTab[n])), Color(70, 120, 255)) + TextWithColor(StringToText("  外" + IntToString(g_ocTab[n])), Color(130, 205, 255)) + TextWithColor(StringToText("  爪" + IntToString(g_mcTab[n])), Color(255, 150, 40)) + TextWithColor(StringToText("  恶1"), Color(235, 60, 60)), PlayerGroupAll());
+    // 【配色收口】（用户 2026-12-24）：板面信息行并入统一调色板，不再单独一套色号；
+    //   镇 / 外 本来就靠前面的「镇」「外」字样区分，不需要再靠两档蓝。
+    libNtve_gf_SetDialogItemText(g_boardInfo, TextWithColor(StringToText("镇" + IntToString(g_tcTab[n])), BOTC_TeamColor(0)) + TextWithColor(StringToText("  外" + IntToString(g_ocTab[n])), BOTC_TeamColor(1)) + TextWithColor(StringToText("  爪" + IntToString(g_mcTab[n])), BOTC_TeamColor(2)) + TextWithColor(StringToText("  恶1"), BOTC_TeamColor(3)), PlayerGroupAll());
     DialogControlSetVisible(g_boardImg, PlayerGroupAll(), true);
     DialogControlSetVisible(g_boardInfo, PlayerGroupAll(), true);
 }

@@ -492,6 +492,13 @@
   `ConsoleUIContainer/ArmyButton` 在 `BotcChatHide.SC2Layout` 里必须用 `Alpha=0` + 锚点挪出屏幕，
   不得写 `Visible val="false"`（会连 F2 / A / P 一起关掉）；F2 按钮、底部指令卡、状态栏都不应在画面上出现。
 
+- 阵营配色（2026-12-24）：六类阵营色只在 `BOTC_TeamRgb()` 上方的 `c_teamRgb*` 常量区定义；
+  `BOTC_RoleTeamColor()` / `BOTC_RoleHtml()` / `BOTC_KeyColor()` / 板面信息行都从调色板取色。
+  分类标题传的是阵营下标，别再传分类里第一个角色的下标——否则「邪恶阵营·爪牙」「邪恶阵营·恶魔」
+  和传奇 / 奇遇标题会显示成天蓝。板面信息行与私聊 / 频道里的角色名必须与阵营色一致；
+  改这处跑 `tools/tests/test_team_palette.py`（含 173 / 175 / 182 / 183 四个新登记角色名与
+  `g_tipLine` 静态色号锁定）。
+
 ## 私聊与加入审批
 
 - 维齐尔无能力且无人声称时不得产生投票私聊播报。
