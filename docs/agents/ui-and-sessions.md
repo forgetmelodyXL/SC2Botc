@@ -406,6 +406,12 @@
   省略号、数字结尾、名单、多行文本和以颜色标签等结尾的行不机械改写。
 - 七个分类标签由 `BOTC_SysTagColor()` 统一着色；字幕经 `BOTC_SysSubText()` 完成归一化、
   名字替换和分类着色，需要保留技能关键词颜色的 `PmInfo` 仍走完整 `BOTC_KeyColor()`。
+- 六类阵营色只定义一次：`BOTC_TeamRgb()` 上方的 `c_teamRgb*` 常量（`0xRRGGBB`）。
+  界面主色 `BOTC_RoleTeamColor()`、私聊 / 频道 `<c val>`（`BOTC_RoleHtml()` 经 `BOTC_TeamHex()`）、
+  关键词表 `BOTC_KeyColor()`、板面信息行和阵营分类标题都经 `BOTC_TeamColor()` 取色，
+  不得再各写一份色号；阵营分类标题传的是阵营 / 分类下标（0–5），不能传分类里的角色下标。
+  外来者与镇民同色、奇遇与传奇同色是有意统一。静态 `g_tipLine` 的 `<c val="RRGGBB">`
+  无法参数化，由 `tools/tests/test_team_palette.py` 锁定为调色板色号且与所属阵营一致。
 - 长公告先确定整条消息的类别，再由 `BOTC_PubAnnounceWrap()` 用同一前缀计算首行宽度；
   后续片段走 `BOTC_PubLineRaw()`，只缩进、不重复加前缀。提名上限公告同样走该路径，不得用省略号截断。
   私聊仍在 `BOTC_WrapCut()` 前处理完整原文，续行和 `BOTC_PmStoreRaw()` 不得二次归一化。
