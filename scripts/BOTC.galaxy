@@ -34193,7 +34193,7 @@ void BOTC_GrimInitData () {
     g_tipAbility[170] = StringToText("每个夜晚*，你要选择一名玩家：如果他是善良角色且当晚被邪恶角色杀死，你和他交换角色。");
     g_tipAbility[171] = StringToText("如果你在夜晚死亡，你与一名存活爪牙玩家交换角色。");
     g_tipAbility[172] = StringToText("每个夜晚，你要选择一个镇民角色：当他下一次通过自身能力获取信息时，改为得知你给出的信息。");
-    g_tipAbility[173] = StringToText("首个夜晚在书生的恶魔信息步骤之后、戏子之前，除提线木偶外的所有爪牙和恶魔加入一个茶会私聊；说书人再次推进夜序时自动解散。若当前恶魔是小怪宝，或场上存在罂粟种植者能力者或魔术师能力者，则不建立。");
+    g_tipAbility[173] = StringToText("首个夜晚在书生的恶魔信息步骤之后、戏子之前，除提线木偶外的所有爪牙和恶魔加入一个茶会私聊；说书人再次推进夜序时自动解散。若当前为小怪宝规则、当前恶魔包含小怪宝，或场上存在罂粟种植者能力者、魔术师能力者或疯子，则不建立。");
     // 【隐士（174）】拥有所有外来者能力 [-0~1外来者]
     g_tipAbility[174] = StringToText("你拥有所有外来者能力。[-0~1外来者]");
     // 【灯神（176）】传奇角色：使用相克规则；所有玩家都会知道其内容
@@ -34211,10 +34211,10 @@ void BOTC_GrimInitData () {
     // 【小提琴手（183）】传奇角色：能力原文取钟楼百科；比赛流程由说书人工具单独实现
     g_tipAbility[183] = StringToText("每局游戏限一次，恶魔可以秘密选择一名对立阵营的玩家，所有玩家要表决：这两名玩家中谁的阵营获胜。（平局邪恶阵营获胜）");
     g_tipAbility[165] = StringToText("在你的首个夜晚，你会得知离你最近的邪恶玩家位于你的哪一侧（顺时针/逆时针/相同）。如果与你邻近的玩家中有邪恶阵营，你会得知错误信息作为替代。");
-    g_tipAbility[143] = StringToText("你只知道自己是镇民。真实角色只有说书人知道；你的实际角色能力仍由说书人正常主持。");
-    g_tipAbility[144] = StringToText("你只知道自己是外来者。真实角色只有说书人知道；你的实际角色能力仍由说书人正常主持。");
-    g_tipAbility[145] = StringToText("你只知道自己是爪牙。真实角色只有说书人知道；你的实际角色能力仍由说书人正常主持。");
-    g_tipAbility[146] = StringToText("你只知道自己是恶魔。真实角色只有说书人知道；你的实际角色能力仍由说书人正常主持。");
+    g_tipAbility[143] = StringToText("你只知道自己的角色类型是镇民。真实角色名只有说书人知道。");
+    g_tipAbility[144] = StringToText("你只知道自己的角色类型是外来者。真实角色名只有说书人知道。");
+    g_tipAbility[145] = StringToText("你只知道自己的角色类型是爪牙。真实角色名只有说书人知道。");
+    g_tipAbility[146] = StringToText("你只知道自己的角色类型是恶魔。真实角色名只有说书人知道。");
 
 
     // token 表：全名（日志 / 没有图的格子显示） / 小字（图上、圆桌小格下面） / 图标（用哪张 48×48 小图）
@@ -46164,6 +46164,12 @@ void BOTC_ExecAfterRps (int q) {
 
 // 【处决死亡结算】（用户 2026-11-12 从 BOTC_ExecAfterRps 拆出）：
 //   茶艺师判定弹窗点【是：死亡】后从这里继续，保证后续处决效果只走一次。
+// 【相克 · 梼杌】（百科「梼杌」）：红唇女郎 / 主谋 / 镜像双子虽然是自己身份，
+//   但在梼杌的能力判断中被视作「不具有能力」，不能作为献祭目标。
+bool BOTC_TaowuMinionNoAbility (int r) {
+    return r == 19 || r == 42 || r == 64;
+}
+
 bool BOTC_TaowuCanSacrifice (int q) {
     int i;
     int r;
@@ -46175,12 +46181,7 @@ bool BOTC_TaowuCanSacrifice (int q) {
             continue;
         }
         r = BOTC_SeatTrueRole(i);
-        // 【相克 · 梼杌 × 红唇女郎 / 镜像双子 / 主谋】（2026-12-24）：这三个爪牙在梼杌的
-        //   「具有能力」判断里一律当作「不具有能力」，不能用来替梼杌挡死。
-        if (r == 19 || r == 64 || r == 42) {
-            continue;
-        }
-        if (r >= 0 && r <= 172 && BOTC_HasAbility(i, r) && BOTC_AbilityWorks(i, r)) {
+        if (r >= 0 && r <= 172 && !BOTC_TaowuMinionNoAbility(r) && BOTC_HasAbility(i, r) && BOTC_AbilityWorks(i, r)) {
             return true;
         }
     }
@@ -46212,11 +46213,7 @@ void BOTC_TaowuExecPick (int q) {
         return;
     }
     r = BOTC_SeatTrueRole(q);
-    if (r == 19 || r == 64 || r == 42) {
-        BOTC_NoticeKeep(g_teller, "【梼杌】红唇女郎 / 镜像双子 / 主谋在梼杌的能力判断中不具有能力，请选择其他爪牙。");
-        return;
-    }
-    if ((r < 0 || r > 174) || !BOTC_HasAbility(q, r) || !BOTC_AbilityWorks(q, r)) {
+    if ((r < 0 || r > 174) || BOTC_TaowuMinionNoAbility(r) || !BOTC_HasAbility(q, r) || !BOTC_AbilityWorks(q, r)) {
         BOTC_NoticeKeep(g_teller, "【梼杌】这名玩家不是存活且具有能力的爪牙，请重新选择。");
         return;
     }
@@ -59426,7 +59423,9 @@ int BOTC_QinDist (int q, int dir) {
             continue;
         }
         d = d + 1;
-        if (BOTC_SeatTeam(c) >= 2) {
+        // 【当前阵营】（用户 2026-12-24）：按 BOTC_SeatAlign 判邪恶，含善良/邪恶 token、
+        //   提线木偶与逆臣转变等；与 BOTC_WudPickerEvil 同一口径。
+        if (BOTC_SeatAlign(c) >= 1) {
             return d;
         }
     }
@@ -59436,11 +59435,11 @@ int BOTC_QinDist (int q, int dir) {
 bool BOTC_QinAdjEvil (int q) {
     int c;
     c = BOTC_QinStep(q, -1);
-    if (g_seatOn[c] && g_who[c] >= 2 && BOTC_SeatTeam(c) >= 2) {
+    if (g_seatOn[c] && g_who[c] >= 2 && BOTC_SeatAlign(c) >= 1) {
         return true;
     }
     c = BOTC_QinStep(q, 1);
-    if (g_seatOn[c] && g_who[c] >= 2 && BOTC_SeatTeam(c) >= 2) {
+    if (g_seatOn[c] && g_who[c] >= 2 && BOTC_SeatAlign(c) >= 1) {
         return true;
     }
     return false;
@@ -65039,7 +65038,7 @@ void BOTC_MiDreamerSend () {
     g_miSeat = 0;
     g_miRole = -1;
 }
-// 【酿酒师预写信息】记录只保留当夜的一份结构化答案。
+// 【酿酒师预写信息】记录跨夜保留，直到目标角色下一次获取信息时消费。
 void BOTC_BrewerRecClear (int b) {
     if (b < 1 || b > 13) {
         return;
@@ -65079,7 +65078,7 @@ bool BOTC_BrewerRecUsable (int b, int q, int role) {
     if (b < 2 || b > 13 || q < 2 || q > 13) {
         return false;
     }
-    if (g_brewRecNight[b] != g_nightNum || g_nightNum <= 0) {
+    if (g_brewRecNight[b] <= 0) {
         return false;
     }
     if (g_brewRecRole[b] != role) {
@@ -65119,7 +65118,7 @@ void BOTC_BrewerOffer (int q, int panel) {
         return;
     }
     for (b = 2; b <= 13; b += 1) {
-        if (g_brewRecNight[b] != g_nightNum || g_brewRecRole[b] != role) {
+        if (g_brewRecNight[b] <= 0 || g_brewRecRole[b] != role) {
             continue;
         }
         if (!BOTC_BrewerRecUsable(b, q, role)) {
@@ -74157,6 +74156,10 @@ int BOTC_MagicianSeatNow () {
     if (m < 2 || m > 13) {
         return 0;
     }
+    // 【能力层】（用户 2026-12-24）：中毒 / 醉酒 / 失去能力时，魔术师不再影响恶魔与爪牙的互认信息。
+    if (!BOTC_AbilityWorks(m, 136)) {
+        return 0;
+    }
     if (BOTC_SeatDead(m)) {
         return 0;
     }
@@ -80575,6 +80578,11 @@ void BOTC_SkillOpen (int p) {
     blocked = false;
     if (p >= 2 && p <= 13) {
         blocked = BOTC_SeatAbilityLost(p);
+        // 【小提琴手（183）】（用户 2026-12-24）：比赛流程激活期间统一禁用其他角色的能力面板，
+        //   与 BOTC_PointStart 的提名 / 全体指认拦截保持一致。
+        if (!blocked && g_fidStage != 0) {
+            blocked = true;
+        }
         if (!blocked && BOTC_ExoBlockedNow(p) && !g_grantActing[p] && !g_boffinActing[p] && !g_bnestActing[p] && p != g_barberFrom) {
             blocked = true;
         }
@@ -80588,7 +80596,10 @@ void BOTC_SkillOpen (int p) {
         g_skillT3[p] = 0;
         DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), false);
         BOTC_SkillBtnRender();
-        if (BOTC_ExoBlockedNow(p)) {
+        if (g_fidStage != 0) {
+            BOTC_PmStore(g_teller, "【小提琴手】比赛流程进行中：所有角色的能力面板统一收起，这次不打开 " + BOTC_NameStr(p) + " 的技能面板。");
+        }
+        else if (BOTC_ExoBlockedNow(p)) {
             BOTC_PmStore(g_teller, "【驱魔人】" + BOTC_NameStr(p) + " 今晚被点名：不能因自身能力行动，这次不打开技能面板（只当夜有效，天亮恢复）。");
         }
         else {
@@ -82327,7 +82338,9 @@ void BOTC_BrokerSelect (int p, int a, int b) {
     }
     ra = BOTC_SeatTrueRole(a);
     rb = BOTC_SeatTrueRole(b);
-    if (ra < 0 || ra > 172 || rb < 0 || rb > 172) {
+    // 【角色 ID 范围】（用户 2026-12-24）：隐士（174）/ 公主（179）/ 自定义角色（301+）
+    //   也必须能形成熟客，与酿酒师同一口径按 BOTC_RoleIdValid 判定。
+    if (!BOTC_RoleIdValid(ra) || !BOTC_RoleIdValid(rb)) {
         BOTC_PmStore(g_teller, "【掮客】目标身份尚未确定，本次不生效。");
         return;
     }
@@ -85996,6 +86009,8 @@ void BOTC_NightSkillReset () {
     // 【公主（179）】「没有死亡」由天亮播报队列末尾统一撤掉
     g_lycanBy = 0;                     // 【半兽人×陌客/间谍】待判定目标每夜清空
     g_lycanTgt = 0;
+    // 【狸猫（170）】目标只算选择的那一夜：某夜没选人时不能沿用上一夜目标误触发交换。
+    for (i = 2; i <= 13; i += 1) { g_limaoTarget[i] = 0; }
     g_kingAnnounced = 0;               // 【国王（104）】「谁是国王」发过的标记：每夜重新放开
     g_nightImp = 0;
     g_nightImpFrom = 0;
@@ -109868,7 +109883,7 @@ void BOTC_ApplyRoleTipsAll () {
     g_tipRoleAt[169] = 21048; g_tipRoleN[169] = 22; g_tipP1At[169] = 21049; g_tipP1N[169] = 1; g_tipP2At[169] = 21051; g_tipP2N[169] = 2;
     g_tipRoleAt[166] = 21201; g_tipRoleN[166] = 27; g_tipP1At[166] = 21202; g_tipP1N[166] = 1; g_tipP2At[166] = 21204; g_tipP2N[166] = 6;
     g_tipLine[21158] = "【私货商人·邪恶茶会】";
-    g_tipLine[21159] = "首个夜晚在书生的恶魔信息步骤之后、戏子之前，除提线木偶外的所有爪牙和恶魔加入一个茶会私聊；说书人再次推进夜序时自动解散。若当前恶魔是小怪宝，或场上存在罂粟种植者能力者或魔术师能力者，则不建立。";
+    g_tipLine[21159] = "首个夜晚在书生的恶魔信息步骤之后、戏子之前，除提线木偶外的所有爪牙和恶魔加入一个茶会私聊；说书人再次推进夜序时自动解散。若当前为小怪宝规则、当前恶魔包含小怪宝，或场上存在罂粟种植者能力者、魔术师能力者或疯子，则不建立。";
     g_tipLine[21160] = "首夜进入时单独向全场公告；与普通私货商人同时启用时分两条公告。";
     g_tipLine[21161] = "房间沿用现有私聊清理规则，说书人可查看，但不应代为聊天。";
     g_tipRoleAt[173] = 21158; g_tipRoleN[173] = 4; g_tipP1At[173] = 21159; g_tipP1N[173] = 1; g_tipP2At[173] = 21160; g_tipP2N[173] = 2;

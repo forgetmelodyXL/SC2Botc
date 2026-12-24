@@ -194,6 +194,15 @@ class FiddlerAutomationTests(unittest.TestCase):
         self.assertIn("BOTC_IsDemonSeat(i)", body)
         self.assertIn("场上没有可参赛的存活恶魔", body)
 
+    def test_skill_panels_blocked_while_contest_runs(self) -> None:
+        body = self.body("void BOTC_SkillOpen (int p) {")
+        self.assertIn("if (!blocked && g_fidStage != 0) {", body)
+        self.assertIn("比赛流程进行中", body)
+
+    def test_point_start_already_blocks_on_contest(self) -> None:
+        body = self.body("void BOTC_PointStart () {")
+        self.assertIn("if (g_fidStage != 0) {", body)
+
     def test_cancel_revokes_join_without_state(self) -> None:
         body = self.body("void BOTC_FiddlerCancel () {")
         self.assertIn("g_fidStage = 0;", body)
