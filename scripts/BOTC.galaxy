@@ -3750,6 +3750,8 @@ int    BOTC_Lerp (int a, int b, int num, int den);
 int    BOTC_PickBoardLastResort (int t, int exclude);
 // 【隐士（174）· 认知偏差自动发放】（用户 2026-12-20）：固定板 / 自定义剧本 / 随机配板共用同一入口
 bool   BOTC_HermitCogSync (int seat);
+// 【隐士（174）· 认知偏差类型】（用户 2026-12-24）：随机配板 / 手动配板 / 魔典手改 / 麻脸巫婆共用
+int    BOTC_HermitCogKind ();
 // 【隐士（174）·「是隐士」自带酒鬼 / 疯子功能】（用户 2026-12-23）
 bool   BOTC_HermitCogImpaired (int q);
 bool   BOTC_WudaoCogHermitOk ();   // 【悟道者（118）】剧本含酒鬼 / 疯子时，隐士不能再当认知外来者
@@ -42668,10 +42670,8 @@ void BOTC_RsApply (int p) {
         }
     }
     if (hermitAsk >= 2 && (BOTC_BoardHasRole(14) || BOTC_BoardHasRole(38))) {
-        cogKind = 5;                   // 剧本没有酒鬼、只有疯子 → 隐士走疯子认知
-        if (BOTC_BoardHasRole(14)) {
-            cogKind = 4;               // 酒鬼优先 → 隐士走酒鬼认知
-        }
+        // 类型走共用判定：翻云覆雨（21 号板）酒鬼 / 疯子各 50%，其它剧本酒鬼优先。
+        cogKind = BOTC_HermitCogKind();
         g_cogManualSeat = hermitAsk;
         g_cogManualKind = cogKind;
         g_cogManualOldRole = 174;
@@ -44231,8 +44231,8 @@ void BOTC_PickChoose (int ob, int idx) {
     //   真身仍按认知偏差角色记录，魔典显示为选中的「以为的角色」+ 打对应认知 token。
     // 【隐士（174）· 手动改标记】（用户 2026-12-04）：说书人手动把座位改成隐士时，
     //   如果剧本中同时有酒鬼(14)或疯子(38)，则使用同样的认知偏差角色选择面板，而不是直接改为隐士。
-    //   认知偏差优先级与随机发牌一致：酒鬼优先 → 隐士走酒鬼认知（cogKind=4）；无酒鬼但有疯子 → 隐士走疯子认知（cogKind=5）。
-    //   剧本中两者都不存在时，直接改成普通隐士（无认知偏差）。
+    //   类型判定与随机发牌一致，统一走 BOTC_HermitCogKind()：翻云覆雨（21 号板）酒鬼 / 疯子各 50%，
+    //   其它剧本酒鬼优先（有酒鬼 → cogKind=4）；剧本中两者都不存在时返回 -1，直接改成普通隐士。
     if (ob == g_teller && g_pickWho[ob] >= 2 && g_pickWho[ob] <= 13 && idx >= 0) {
         cogKind = -1;
         if (idx == 14) { cogKind = 0; }
@@ -44240,14 +44240,10 @@ void BOTC_PickChoose (int ob, int idx) {
         else if (idx == 118) { cogKind = 2; }
         else if (idx == 93) { cogKind = 3; }
         else if (idx == 174) {
-            // 【隐士（174）· 手动改标记】（用户 2026-12-04）：根据剧本中存在的酒鬼/疯子决定认知偏差类型
-            if (BOTC_BoardHasRole(14)) {
-                cogKind = 4;          // 剧本有酒鬼 → 隐士走酒鬼认知
-            }
-            else if (BOTC_BoardHasRole(38)) {
-                cogKind = 5;          // 剧本无酒鬼但有疯子 → 隐士走疯子认知
-            }
-            // 两者都没有 → cogKind 保持 -1，走原路径直接改成普通隐士
+            // 【隐士（174）· 手动改标记】（用户 2026-12-04）：类型走共用判定，
+            //   翻云覆雨（21 号板）酒鬼 / 疯子各 50%，其它剧本酒鬼优先；
+            //   剧本里两者都没有时返回 -1，走原路径直接改成普通隐士。
+            cogKind = BOTC_HermitCogKind();
         }
         if (cogKind >= 0) {
             g_cogManualSeat = g_pickWho[ob];
@@ -86267,6 +86263,7 @@ void BOTC_HagApplyReal (int who, int role) {
     int oldA;
     int farmerN;
     int j;
+    int cogKind;
     if (who < 1 || who > 13 || (role < 0 || role > 174)) {    // 允许 1（用户 2026-09-21）
         return;
     }
@@ -86338,17 +86335,19 @@ void BOTC_HagApplyReal (int who, int role) {
     //   等 BOTC_HagBelieve() 选完再一次性提交，避免目标先看到酒鬼 / 疯子本身。
     // 【隐士（174）· 认知偏差】（用户 2026-12-04）：麻脸巫婆创造隐士时，若剧本包含酒鬼(14)或疯子(38)，
     //   同样转交认知偏差面板，让说书人选「他以为自己是」的角色；隐士只打「是隐士」token(179)。
-    //   认知偏差优先级与随机发牌一致：酒鬼优先 → kind=174（隐士·酒鬼认知）；无酒鬼但有疯子 → kind=175（隐士·疯子认知）。
+    //   认知偏差类型走 BOTC_HermitCogKind()，与随机发牌 / 手动配板 / 魔典手改同一口径：
+    //   翻云覆雨（21 号板）酒鬼 / 疯子各 50%，其它剧本酒鬼优先（kind=174 酒鬼认知 / kind=175 疯子认知）。
     if (role == 14 || role == 38 || role == 118) {
         BOTC_HagBelieveOpen(who, role);
         return;
     }
     if (role == 174) {
-        if (BOTC_BoardHasRole(14)) {
+        cogKind = BOTC_HermitCogKind();
+        if (cogKind == 4) {
             BOTC_HagBelieveOpen(who, 174);
             return;
         }
-        else if (BOTC_BoardHasRole(38)) {
+        else if (cogKind == 5) {
             BOTC_HagBelieveOpen(who, 175);
             return;
         }
@@ -118514,11 +118513,40 @@ void BOTC_BluffClearForDeal () {
     DialogSetVisible(g_bluffDlg, PlayerGroupSingle(g_teller), true);
 }
 
+// 【隐士（174）· 认知偏差类型】（用户 2026-12-24）：四条入口（随机配板 BOTC_HermitCogSync /
+//   手动配板 BOTC_RsApply / 魔典手改身份 BOTC_PickChoose / 麻脸巫婆创造 BOTC_HagApplyReal）
+//   共用这一份判定。
+//   翻云覆雨（21 号板）自带酒鬼（14）与疯子（38），剧本随附的灯神相克要求两种认知都能出现
+//   → 两者各 50%，不再酒鬼优先；其它剧本沿用原优先级（有酒鬼走酒鬼认知，只有疯子走疯子认知）。
+//   返回 4 = 酒鬼认知（以为自己是镇民）/ 5 = 疯子认知（以为自己是恶魔）
+//        / -1 = 剧本里既没有酒鬼也没有疯子（普通隐士，不带认知偏差）。
+int BOTC_HermitCogKind () {
+    bool hasDrunk;
+    bool hasLunatic;
+
+    hasDrunk = BOTC_BoardHasRole(14);
+    hasLunatic = BOTC_BoardHasRole(38);
+    if (hasDrunk && hasLunatic && g_board == 21) {
+        if (RandomInt(1, 2) == 1) {
+            return 5;
+        }
+        return 4;
+    }
+    if (hasDrunk) {
+        return 4;
+    }
+    if (hasLunatic) {
+        return 5;
+    }
+    return -1;
+}
+
 // 【隐士（174）· 认知偏差自动发放】（用户 2026-12-04 首版；2026-12-20 统一入口）：
 //   触发口径只看剧本：**剧本里存在酒鬼（14）或疯子（38）** 时，隐士自带对应的认知偏差 ----
 //   与隐士是固定板、自定义剧本还是随机配板发到无关，也不要求随机配板把酒鬼 / 疯子的假身份选成隐士。
 //     · 剧本有酒鬼      → 他以为自己是某名镇民（酒鬼认知）；
 //     · 没有酒鬼但有疯子 → 他以为自己是某只恶魔（疯子认知）。
+//   类型判定走 BOTC_HermitCogKind()：翻云覆雨（21 号板）两种认知各 50%，其它剧本酒鬼优先。
 //   真身始终是隐士：说书人魔典 g_mark 写「他以为自己是」的那张卡，另打「是隐士」179；
 //   玩家视角由 g_hermitBelieveRole[座位] 还原（BOTC_PlayerRoleView），BOTC_SeatTrueRole 读回 174。
 //   只打 179，不额外打「是酒鬼」8 /「是疯子」49（和说书人手动改认知偏差同一口径）。
@@ -118532,6 +118560,7 @@ bool BOTC_HermitCogSync (int seat) {
     int team;
     int other;
     int pass;
+    int cogKind;
     bool shown;
     string cogName;
 
@@ -118557,11 +118586,13 @@ bool BOTC_HermitCogSync (int seat) {
     }
     cogName = "";
     team = -1;
-    if (BOTC_BoardHasRole(14)) {
+    // 类型走共用判定：翻云覆雨（21 号板）酒鬼 / 疯子各 50%，其它剧本酒鬼优先。
+    cogKind = BOTC_HermitCogKind();
+    if (cogKind == 4) {
         team = 0;                          // 酒鬼认知：以为自己是镇民
         cogName = "酒鬼认知偏差";
     }
-    else if (BOTC_BoardHasRole(38)) {
+    else if (cogKind == 5) {
         team = 3;                          // 疯子认知：以为自己是恶魔
         cogName = "疯子认知偏差";
     }

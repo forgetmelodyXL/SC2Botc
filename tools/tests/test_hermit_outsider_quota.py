@@ -188,9 +188,8 @@ class ManualPlacementPromptTests(unittest.TestCase):
         self.assertIn("g_cogManualKind = cogKind;", block)
         self.assertIn("g_cogManualOldRole = 174;", block)
         self.assertIn("BOTC_CogPickOpen(hermitAsk, cogKind);", block)
-        # 酒鬼优先 → 4；只有疯子 → 5，与随机发牌 / 魔典手改同一优先级
-        self.assertIn("cogKind = 4;", block)
-        self.assertIn("cogKind = 5;", block)
+        # 类型判定收敛到 BOTC_HermitCogKind()：板 21 两种各 50%，其它剧本酒鬼优先
+        self.assertIn("cogKind = BOTC_HermitCogKind();", block)
 
     def test_panel_only_when_hermit_actually_seated(self) -> None:
         start = self.body.index("hermitAsk = 0;")

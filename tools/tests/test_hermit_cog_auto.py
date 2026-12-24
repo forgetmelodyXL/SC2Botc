@@ -65,6 +65,17 @@ def executable(body: str) -> str:
     return mask_galaxy_comments_and_strings(re.sub(r'"[^"]*"', "0", body))
 
 
+_KIND_BODY: str | None = None
+
+
+def kind_body() -> str:
+    """BOTC_HermitCogKind() 的可执行函数体（三条入口共用，只解析一次）。"""
+    global _KIND_BODY
+    if _KIND_BODY is None:
+        _KIND_BODY = executable(function_body(load_script(), "BOTC_HermitCogKind", clean=False))
+    return _KIND_BODY
+
+
 class _Recorder:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
@@ -84,8 +95,10 @@ class _Board:
         return r in self.roles
 
 
-def hermit_scope(board_roles: list[int], seat: int = 7, mark: int = 175) -> tuple[dict, dict, _Recorder]:
-    board = _Board(7, board_roles)
+def hermit_scope(
+    board_roles: list[int], seat: int = 7, mark: int = 175, board: int = 7, roll: int = 1
+) -> tuple[dict, dict, _Recorder]:
+    board_obj = _Board(board, board_roles)
     seat_on = Array(14, "g_seatOn")
     for i in range(2, 14):
         seat_on.set(i, True)
@@ -97,9 +110,9 @@ def hermit_scope(board_roles: list[int], seat: int = 7, mark: int = 175) -> tupl
         believe.set(i, -1)
     board_role = Array(151 * 256, "g_boardRole")
     board_role_n = Array(151, "g_boardRoleN")
-    for i, r in enumerate(board.roles):
-        board_role.set((board.board * 256) + i, r)
-    board_role_n.set(board.board, len(board.roles))
+    for i, r in enumerate(board_obj.roles):
+        board_role.set((board_obj.board * 256) + i, r)
+    board_role_n.set(board_obj.board, len(board_obj.roles))
     names = Array(1001, "g_roleName")
     for r in TEAM_OF:
         names.set(r, r)
@@ -114,17 +127,27 @@ def hermit_scope(board_roles: list[int], seat: int = 7, mark: int = 175) -> tupl
         "g_scrUsed": used,
         "g_boardRole": board_role,
         "g_boardRoleN": board_role_n,
-        "g_board": board.board,
+        "g_board": board_obj.board,
         "g_teller": 1,
         "g_roleName": names,
     }
     funcs = {
-        "BOTC_BoardHasRole": board.board_has_role,
+        "BOTC_BoardHasRole": board_obj.board_has_role,
         "BOTC_RoleIdValid": lambda r: 0 <= r <= 1000,
         "BOTC_RoleTeam": lambda r: TEAM_OF.get(r, -1),
         "BOTC_PmStore": pm,
         "BOTC_NameStr": lambda q: 0,
+        # 认知卡抽取照旧取 lo（末位候选胜出）；类型判定的 50/50 由它自己那份 RandomInt 控制。
         "RandomInt": lambda lo, hi: lo,
+        # 类型判定跑真实函数体：板 21 的 50/50 与其它剧本的酒鬼优先级都走同一份代码。
+        "BOTC_HermitCogKind": lambda: run_function_body(
+            kind_body(),
+            {"g_board": board_obj.board},
+            {
+                "BOTC_BoardHasRole": board_obj.board_has_role,
+                "RandomInt": lambda lo, hi: roll,
+            },
+        ),
     }
     return scope, funcs, pm
 
@@ -165,10 +188,11 @@ class HermitCogSyncTests(unittest.TestCase):
         self.assertFalse(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 49))
 
     def test_drunk_wins_when_board_has_both(self) -> None:
-        # 两者同时存在属违规配板（开局限定），这里只锁定「酒鬼优先」与随机发牌一致
+        # 非 21 号板的剧本同时含酒鬼 / 疯子时仍是「酒鬼优先」，与随机发牌一致
         result, scope, _ = self.run_sync([1, 14, 38, 174])
         self.assertTrue(result)
         self.assertEqual(scope["g_hermitBelieveRole"].get(7), 1)
+
 
     def test_board_without_drunk_or_lunatic_places_nothing(self) -> None:
         result, scope, pm = self.run_sync([0, 3, 174])
@@ -233,6 +257,113 @@ class HermitCogSyncTests(unittest.TestCase):
         self.assertEqual(scope["g_hermitBelieveRole"].get(7), believed)   # 不重掷
         self.assertTrue(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 179))
 
+
+class HermitCogKindTests(unittest.TestCase):
+    """BOTC_HermitCogKind()：翻云覆雨（21 号板）酒鬼 / 疯子各 50%，其它剧本酒鬼优先。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        cls.kind_body = executable(function_body(cls.text, "BOTC_HermitCogKind", clean=False))
+        cls.sync_body = executable(function_body(cls.text, "BOTC_HermitCogSync", clean=False))
+
+    def run_kind(self, board_roles: list[int], board: int = 21, roll: int = 1) -> int:
+        board_obj = _Board(board, board_roles)
+        funcs = {
+            "BOTC_BoardHasRole": board_obj.board_has_role,
+            "RandomInt": lambda lo, hi: roll,
+        }
+        return run_function_body(self.kind_body, {"g_board": board}, funcs)
+
+    # ── 板 21：两者各 50% ────────────────────────────────────
+    def test_board21_rolls_lunatic_cognition(self) -> None:
+        self.assertEqual(self.run_kind([0, 14, 38, 174], roll=1), 5)
+
+    def test_board21_rolls_drunk_cognition(self) -> None:
+        self.assertEqual(self.run_kind([0, 14, 38, 174], roll=2), 4)
+
+    def test_board21_roll_covers_both_kinds(self) -> None:
+        # RandomInt(1, 2) 的两端各对应一种认知，概率各一半，不存在第三种结果
+        kinds = {self.run_kind([0, 14, 38, 174], roll=r) for r in (1, 2)}
+        self.assertEqual(kinds, {4, 5})
+
+    def test_board21_single_cognitive_role_falls_back(self) -> None:
+        self.assertEqual(self.run_kind([0, 14, 174], roll=1), 4)
+        self.assertEqual(self.run_kind([0, 38, 174], roll=1), 5)
+
+    # ── 其它剧本：优先级不变 ─────────────────────────────────
+    def test_other_boards_keep_drunk_priority(self) -> None:
+        for board in (7, 13, 15, 17, 20, 101):
+            with self.subTest(board=board):
+                self.assertEqual(self.run_kind([0, 14, 38, 174], board=board, roll=1), 4)
+
+    def test_no_cognitive_role_returns_minus_one(self) -> None:
+        for board in (7, 21):
+            with self.subTest(board=board):
+                self.assertEqual(self.run_kind([0, 3, 174], board=board), -1)
+
+    # ── 随机配板路径真跑一遍：类型 50/50 一路传到认知卡与 179 ──
+    def run_sync(self, board_roles: list[int], roll: int):
+        scope, funcs, pm = hermit_scope(board_roles, board=21, roll=roll)
+        result = run_function_body(self.sync_body, scope, funcs, params=["seat"], args=[7])
+        return result, scope, pm
+
+    def test_board21_sync_places_drunk_cognition(self) -> None:
+        result, scope, pm = self.run_sync([0, 3, 14, 38, 174], roll=2)
+        self.assertTrue(result)
+        believed = scope["g_hermitBelieveRole"].get(7)
+        self.assertEqual(TEAM_OF[believed], 0)                          # 酒鬼认知：以为自己是镇民
+        self.assertTrue(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 179))
+        self.assertFalse(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 8))
+        self.assertTrue(pm.calls)
+
+    def test_board21_sync_places_lunatic_cognition(self) -> None:
+        result, scope, pm = self.run_sync([0, 3, 14, 38, 111, 174], roll=1)
+        self.assertTrue(result)
+        self.assertEqual(scope["g_hermitBelieveRole"].get(7), 111)      # 以为自己是堤丰之首（恶魔）
+        self.assertTrue(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 179))
+        self.assertFalse(scope["g_tokOn"].get(((1 * 14) + 7) * 256 + 49))
+        self.assertTrue(pm.calls)
+
+    # ── 四条入口共用同一判定 ────────────────────────────────
+    def test_single_definition_and_shared_by_four_entries(self) -> None:
+        self.assertEqual(self.text.count("int BOTC_HermitCogKind () {"), 1)
+        self.assertEqual(self.text.count("cogKind = BOTC_HermitCogKind();"), 4)
+        for name in (
+            "BOTC_HermitCogSync",     # 随机配板 / 开局补一次
+            "BOTC_RsApply",           # 手动配板
+            "BOTC_PickChoose",        # 魔典手改身份
+            "BOTC_HagApplyReal",      # 麻脸巫婆创造隐士
+        ):
+            with self.subTest(func=name):
+                self.assertIn(
+                    "cogKind = BOTC_HermitCogKind();",
+                    function_body(self.text, name, clean=False),
+                )
+
+    def test_no_inline_priority_left(self) -> None:
+        clean = mask_galaxy_comments_and_strings(self.text)
+        # 旧口径的内联判定必须全部收敛到这个 helper
+        self.assertNotIn("cogKind = 4;", clean)
+        self.assertNotIn("cogKind = 5;", clean)
+
+    def test_hag_creation_uses_the_shared_kind(self) -> None:
+        body = function_body(self.text, "BOTC_HagApplyReal", clean=False)
+        start = body.index("if (role == 174) {")
+        block = body[start : start + 500]
+        self.assertIn("cogKind = BOTC_HermitCogKind();", block)
+        self.assertIn("BOTC_HagBelieveOpen(who, 174);", block)          # 酒鬼认知
+        self.assertIn("BOTC_HagBelieveOpen(who, 175);", block)          # 疯子认知
+        self.assertNotIn("if (BOTC_BoardHasRole(14)) {", block)
+
+    def test_board21_has_both_cognitive_roles(self) -> None:
+        roles = {
+            int(m.group(1))
+            for m in re.finditer(r"g_boardRole\[\(21 \* 256\) \+ \d+\] = (\d+);", self.text)
+        }
+        self.assertIn(14, roles)                                        # 酒鬼
+        self.assertIn(38, roles)                                        # 疯子
+        self.assertIn(174, roles)                                       # 隐士
 
 class HermitCogWiringTests(unittest.TestCase):
     """两条发牌路径共用同一入口，且都排在玩家看到身份之前。"""
