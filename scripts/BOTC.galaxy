@@ -1144,6 +1144,10 @@ const int   c_roleDlcMax = 1000;
 const int   c_roleIdMax = 1000;       // 角色索引上界（数组长度 = 1001）
 const int   c_roleOldCustomMin = 1000;    // 旧自定义角色区间（只用于 Bank / 剧本迁移）
 const int   c_roleOldCustomMax = 1199;
+
+// 【称号切换 · 按钮上限】（用户 2026-12-25）：【玩家配置】里的称号按钮 = 1 个「不显示称号」
+//   + 最多 16 个称号槽（与 title/n 的上限一致）。新增称号只走数据表，按钮数量自动跟上。
+const int   c_titleMenuMax = 17;
 string[10000] g_pubLog;
 int         g_pubLogCount;
 int[10000]  g_pubWho;          // 公聊记录里每一行「是谁说的」（0 = 系统消息）；渲染时按他的颜色给名字上色
@@ -3211,6 +3215,14 @@ int         g_viewFlipChance;
 //   竞选选项 0 不竞选 / 1 善良阵营 / 2 邪恶阵营 / 3 镇民 / 4 外来者 / 5 爪牙 / 6 恶魔。
 //   默认不竞选；点【关闭（保存）】写入玩家本地 bank（opts 章节 jrs），
 //   下一次【随机配板】时重新同步存档，保存后立即生效。
+// 【称号切换】（用户 2026-12-25 · P1）：面板多一块「成就称号」，只列本人已获得的称号 +
+//   「不显示称号」；没有称号整块隐藏，局中（!g_boardOpen）整块隐藏；点一下立即写档并刷新前缀。
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[14]     g_jrTitleLbl;       // 「成就称号：当前 …」说明行
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[238]    g_jrTitleBtn;       // 称号按钮句柄：p * c_titleMenuMax + i
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[238]    g_jrTitleBtnId;     // 按钮对应的称号 id（0 = 不显示称号，-1 = 未使用）
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_jrBtnDlg;
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
@@ -5603,6 +5615,16 @@ void   BOTC_MatchAppend (bank bk, string mid, int side);  // 记一条最近场�
 // 【称号系统 · P0「完美毕业」】（2026-12-24）：数据段、显示前缀与判定入口。
 //   存储：BOTCSave2 的 `title` 段（n + t0..t15 + c{id}），按账号跨局保留，不进 acct 校验和。
 int    BOTC_TitleCountOf (bank bk, int id);               // 该账号拥有某称号的次数（0 = 未拥有）
+int    BOTC_TitleSelRaw (bank bk);                        // title/sel 原始值（0 = 不显示；缺 key 同 0）
+int    BOTC_TitleSelGet (bank bk);                        // 有 sel 键按 sel（0 = 不显示），缺键回退第一个拥有的
+bool   BOTC_TitleSetSel (bank bk, int id);                // 只允许 0（不显示）或已拥有的称号
+string BOTC_TitleName (int id);                           // 称号 id → 称号名（0 / 未知返回空串）
+string BOTC_TitlePrefix (int id);                         // 显示前缀（"完美毕业 " / ""）
+int    BOTC_TitleSlots (bank bk);                         // title/n 的已用槽位数（0..16）
+int    BOTC_TitleKeyInt (bank bk, string k);              // title 段读整数（缺 key = 0）
+void   BOTC_TitlePick (int p, int id);                    // 【玩家配置】点选称号：只改本人 + 立即写档刷新
+void   BOTC_JrTitleRender (int p);                        // 重建本人称号按钮（只列已获得 + 不显示）
+bool   BOTC_JrTitleClick (int p, int c);                  // 称号按钮点击分发（只认自己那 c_titleMenuMax 颗）
 bool   BOTC_TitleGrant (bank bk, int id);                 // 首次获得：追加槽位并记 1 次
 void   BOTC_TitleBump (bank bk, int id);                  // 重复获得：只累计次数
 string BOTC_TitlePrefixOf (int pid);                      // 公聊前缀（"完美毕业 " / ""），只给 boardOpen 用
@@ -13757,6 +13779,10 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         BOTC_JrToggle(p);
         return true;
     }
+    // 【称号切换】（用户 2026-12-25）：只认自己那份按钮；点一下立即写档并刷新公聊前缀。
+    if (BOTC_JrTitleClick(p, c)) {
+        return true;
+    }
     if (g_jrCloseBtn[p] != 0 && c == g_jrCloseBtn[p]) {
         BOTC_JrClose(p);
         return true;
@@ -19414,8 +19440,174 @@ int BOTC_JrWeight (int join, int role, int roleType) {
     return 100;
 }
 
+//==================================================================================================
+// 【玩家配置 · 成就称号切换】（用户 2026-12-25 · P1）
+//
+// 口径：
+//   · 只列**自己已获得**的称号（按 title 槽位顺序），第一项固定「不显示称号」；没有称号整块隐藏。
+//   · 只能改自己的：按钮按物理玩家各建一份、只对该玩家可见，点击者 p 就是写盘账号；
+//     说书人没有代改别人的入口，说书人自己的称号也在自己那份面板里管理。
+//   · 只有选剧本页（g_boardOpen）可用：局中整块收起；万一收到点击，BOTC_TitlePick 拒绝并提示。
+//   · 点一下立即写 title/sel + BankSave，并沿用 P0 的 g_chatVer 让聊天窗重绘（前缀当场生效）。
+//   · 新增称号只加 BOTC_TitleName 与槽位，不写死任何一个称号名，按钮数量跟着 title/n 自动扩展。
+//==================================================================================================
+
+// 设置一颗称号按钮：位置由序号决定（5 列网格），当前选择加 "> " 前缀。
+void BOTC_JrTitleSetBtn (int p, int idx, int id, string label, bool on) {
+    int btn;
+    string caption;
+    btn = g_jrTitleBtn[(p * c_titleMenuMax) + idx];
+    g_jrTitleBtnId[(p * c_titleMenuMax) + idx] = id;
+    if (btn == 0) {
+        return;
+    }
+    if (on) {
+        caption = "> " + label;
+    }
+    else {
+        caption = "   " + label;
+    }
+    libNtve_gf_SetDialogItemText(btn, StringToText(caption), PlayerGroupSingle(p));
+    DialogControlSetVisible(btn, PlayerGroupSingle(p), true);
+}
+
+// 整块收起：说明行 + 全部按钮，并把按钮对应的称号 id 全部复位成 -1。
+void BOTC_JrTitleHideAll (int p) {
+    int i;
+    for (i = 0; i < c_titleMenuMax; i += 1) {
+        g_jrTitleBtnId[(p * c_titleMenuMax) + i] = -1;
+        if (g_jrTitleBtn[(p * c_titleMenuMax) + i] != 0) {
+            DialogControlSetVisible(g_jrTitleBtn[(p * c_titleMenuMax) + i], PlayerGroupSingle(p), false);
+        }
+    }
+    if (g_jrTitleLbl[p] != 0) {
+        DialogControlSetVisible(g_jrTitleLbl[p], PlayerGroupSingle(p), false);
+    }
+}
+
+// 重建本人这一份称号按钮：只有选剧本页 + 至少拥有一个称号时才出现。
+void BOTC_JrTitleRender (int p) {
+    bank bk;
+    int i;
+    int n;
+    int k;
+    int id;
+    int sel;
+    int owned;
+    string line;
+    if (p < 1 || p > 13) {
+        return;
+    }
+    if (g_jrTitleLbl[p] == 0) {
+        return;
+    }
+    // 局中（取名 / 准备 / 对局 / 结算）与 P0 的显示口径一致：整块收起，不留能点但没反应的按钮。
+    if (!g_boardOpen) {
+        BOTC_JrTitleHideAll(p);
+        return;
+    }
+    BOTC_BankEnsure(p);
+    bk = g_bank[p];
+    n = BOTC_TitleSlots(bk);
+    owned = 0;
+    for (i = 0; i < n; i += 1) {
+        id = BOTC_TitleKeyInt(bk, "t" + IntToString(i));
+        if (id <= 0) {
+            continue;
+        }
+        if (BOTC_TitleCountOf(bk, id) > 0) {
+            owned += 1;
+        }
+    }
+    // 没有称号：整块不显示（比「空下拉框置灰」少一屏，也不会出现能点但没反馈的项）。
+    if (owned <= 0) {
+        BOTC_JrTitleHideAll(p);
+        return;
+    }
+    sel = BOTC_TitleSelGet(bk);
+    BOTC_JrTitleSetBtn(p, 0, 0, "不显示称号", sel == 0);
+    k = 1;
+    for (i = 0; i < n; i += 1) {
+        if (k >= c_titleMenuMax) {
+            break;
+        }
+        id = BOTC_TitleKeyInt(bk, "t" + IntToString(i));
+        if (id <= 0) {
+            continue;
+        }
+        if (BOTC_TitleCountOf(bk, id) <= 0) {
+            continue;
+        }
+        BOTC_JrTitleSetBtn(p, k, id, BOTC_TitleCutName(BOTC_TitleName(id)), id == sel);
+        k += 1;
+    }
+    for (i = k; i < c_titleMenuMax; i += 1) {
+        g_jrTitleBtnId[(p * c_titleMenuMax) + i] = -1;
+        if (g_jrTitleBtn[(p * c_titleMenuMax) + i] != 0) {
+            DialogControlSetVisible(g_jrTitleBtn[(p * c_titleMenuMax) + i], PlayerGroupSingle(p), false);
+        }
+    }
+    line = "成就称号（只能改自己的，仅选剧本页公聊显示；点击立即保存）：";
+    if (sel > 0) {
+        line = line + "当前「" + BOTC_TitleCutName(BOTC_TitleName(sel)) + "」";
+    }
+    else {
+        line = line + "当前不显示";
+    }
+    libNtve_gf_SetDialogItemText(g_jrTitleLbl[p], StringToText(line), PlayerGroupSingle(p));
+    DialogControlSetVisible(g_jrTitleLbl[p], PlayerGroupSingle(p), true);
+}
+
+// 【点选称号】：只改点击者本人的账号；局中直接拒绝（提示一句，不静默吞点击）。
+void BOTC_TitlePick (int p, int id) {
+    bank bk;
+    if (p < 1 || p > 13) {
+        return;
+    }
+    if (PlayerType(p) != 1) {
+        return;
+    }
+    if (!g_boardOpen) {
+        BOTC_Notice(p, "称号只能在选剧本页切换，进入剧本后不能修改。");
+        return;
+    }
+    BOTC_BankEnsure(p);
+    bk = g_bank[p];
+    if (!BOTC_TitleSetSel(bk, id)) {
+        BOTC_Notice(p, "这个称号不在你的已获得列表里，无法选择。");
+        return;
+    }
+    BOTC_AcctSeal(bk, p);              // 写盘前重算 acct 摘要（title 段不进校验和）
+    BankSave(bk);
+    g_chatVer = g_chatVer + 1;         // 沿用 P0：让聊天窗重绘，前缀立即生效
+    BOTC_ChatRender(p);                // 本人聊天窗当场重画；其他人按版本号在下一条消息时跟上
+    BOTC_JrTitleRender(p);
+}
+
+// 点击分发：只认这个玩家自己那份 c_titleMenuMax 颗按钮，别人那份的句柄不会命中。
+bool BOTC_JrTitleClick (int p, int c) {
+    int i;
+    int id;
+    if (p < 1 || p > 13 || c == 0) {
+        return false;
+    }
+    for (i = 0; i < c_titleMenuMax; i += 1) {
+        if (g_jrTitleBtn[(p * c_titleMenuMax) + i] == 0) {
+            continue;
+        }
+        if (g_jrTitleBtn[(p * c_titleMenuMax) + i] != c) {
+            continue;
+        }
+        id = g_jrTitleBtnId[(p * c_titleMenuMax) + i];
+        BOTC_TitlePick(p, id);
+        return true;
+    }
+    return false;
+}
+
 void BOTC_BuildJoinRole (int p) {
-    DialogCreate(560, 470, c_anchorCenter, 0, 0, false);
+    int i;
+    DialogCreate(560, 550, c_anchorCenter, 0, 0, false);
     g_jrDlg[p] = DialogLastCreated();
     DialogSetVisible(g_jrDlg[p], PlayerGroupAll(), false);
     DialogSetImageVisible(g_jrDlg[p], true);
@@ -19438,9 +19630,18 @@ void BOTC_BuildJoinRole (int p) {
     DialogControlAddItem(g_jrPull[p], PlayerGroupSingle(p), StringToText("竞选外来者角色"));
     DialogControlAddItem(g_jrPull[p], PlayerGroupSingle(p), StringToText("竞选爪牙角色"));
     DialogControlAddItem(g_jrPull[p], PlayerGroupSingle(p), StringToText("竞选恶魔角色"));
+    // 【成就称号】（用户 2026-12-25 · P1）：说明行 + 最多 c_titleMenuMax 颗按钮（5 列网格），
+    //   默认全部隐藏，由 BOTC_JrTitleRender 按本人已获得的称号填内容。
+    g_jrTitleLbl[p] = BOTC_NewLabel(g_jrDlg[p], 520, 22, 20, 330, StringToText(""));
+    libNtve_gf_SetDialogItemAcceptMouse(g_jrTitleLbl[p], false, PlayerGroupAll());
+    for (i = 0; i < c_titleMenuMax; i += 1) {
+        g_jrTitleBtn[(p * c_titleMenuMax) + i] = BOTC_NewButton(g_jrDlg[p], 100, 28, 20 + ((i % 5) * 104), 356 + ((i / 5) * 32), "");
+        g_jrTitleBtnId[(p * c_titleMenuMax) + i] = -1;
+        DialogControlSetVisible(g_jrTitleBtn[(p * c_titleMenuMax) + i], PlayerGroupSingle(p), false);
+    }
     // 【积分商店】入口按钮（用户 2026-12-11）：独立面板，见 BOTC_BuildShop。
-    g_jrShopBtn[p] = BOTC_NewButton(g_jrDlg[p], 240, 40, 20, 370, "积分商店");
-    g_jrCloseBtn[p] = BOTC_NewButton(g_jrDlg[p], 220, 40, 320, 370, "关闭（保存）");
+    g_jrShopBtn[p] = BOTC_NewButton(g_jrDlg[p], 240, 40, 20, 494, "积分商店");
+    g_jrCloseBtn[p] = BOTC_NewButton(g_jrDlg[p], 220, 40, 320, 494, "关闭（保存）");
     DialogSetVisible(g_jrDlg[p], PlayerGroupSingle(p), false);
 }
 
@@ -19488,6 +19689,7 @@ void BOTC_JrOpen (int p) {
     v = BOTC_JrLoad(p);
     g_jrOn[p] = 1;
     BOTC_JrInfoRender(p);
+    BOTC_JrTitleRender(p);             // 【称号切换】每次打开都按最新 title 段重建（含局中隐藏）
     DialogControlSelectItem(g_jrPull[p], PlayerGroupSingle(p), v + 1);
     DialogSetVisible(g_jrDlg[p], PlayerGroupSingle(p), true);
 }
@@ -115662,6 +115864,56 @@ bool BOTC_TitleOwned (bank bk, int id) {
     return BOTC_TitleCountOf(bk, id) > 0;
 }
 
+// 【当前显示哪一枚称号】（用户 2026-12-25 · P1）：title/sel 存的是称号 id，0 = 不显示称号。
+//   缺 key（P0 老档没有这个字段）按 0 读，再由 BOTC_TitleSelGet 回退到第一个已获得的称号，
+//   所以老档升级后行为与 P0 完全一致（显示槽位里第一个拥有的称号）。
+int BOTC_TitleSelRaw (bank bk) {
+    int id;
+    id = BOTC_TitleKeyInt(bk, "sel");
+    if (id < 0) {
+        id = 0;                        // 脏数据：负数按「不显示」处理
+    }
+    return id;
+}
+
+// 生效的称号：有 sel 键就按 sel 走（0 = 明确选了「不显示称号」，选中的称号已不在身上也按不显示）；
+//   没有 sel 键（P0 老档）回退到槽位顺序里第一个拥有的称号。一个都没有返回 0。
+int BOTC_TitleSelGet (bank bk) {
+    int i;
+    int n;
+    int id;
+    if (BankKeyExists(bk, "title", "sel")) {
+        id = BOTC_TitleSelRaw(bk);
+        if (id > 0 && BOTC_TitleCountOf(bk, id) > 0) {
+            return id;
+        }
+        return 0;
+    }
+    n = BOTC_TitleSlots(bk);
+    for (i = 0; i < n; i += 1) {
+        id = BOTC_TitleKeyInt(bk, "t" + IntToString(i));
+        if (id <= 0) {
+            continue;
+        }
+        if (BOTC_TitleCountOf(bk, id) > 0) {
+            return id;
+        }
+    }
+    return 0;
+}
+
+// 写入当前选择：只接受 0（不显示）与自己已获得的称号；未拥有的 id 一律拒绝，不改任何键。
+bool BOTC_TitleSetSel (bank bk, int id) {
+    if (id < 0) {
+        return false;
+    }
+    if (id > 0 && BOTC_TitleCountOf(bk, id) <= 0) {
+        return false;
+    }
+    BankValueSetFromInt(bk, "title", "sel", id);
+    return true;
+}
+
 // 首次获得：追加槽位并记 1 次；已经拥有 / 槽位满 / 未知称号返回 false。
 bool BOTC_TitleGrant (bank bk, int id) {
     int n;
@@ -115697,12 +115949,11 @@ void BOTC_TitleBump (bank bk, int id) {
     BankValueSetFromInt(bk, "title", "c" + IntToString(id), c);
 }
 
-// 公聊说话人前缀：只有选剧本页才返回；按槽位顺序取第一个拥有的称号。
+// 公聊说话人前缀：只有选剧本页才返回；取「当前选择的称号」（title/sel），
+//   老档缺 sel 时回退到槽位里第一个拥有的称号，明确选了「不显示称号」就返回空串。
 //   ⚠ 名册 / 魔典 / 结算等不走这里，所以不会带出去。
 string BOTC_TitlePrefixOf (int pid) {
     bank bk;
-    int i;
-    int n;
     int id;
     if (!g_boardOpen) {
         return "";
@@ -115715,17 +115966,11 @@ string BOTC_TitlePrefixOf (int pid) {
         return "";
     }
     bk = g_bank[pid];
-    n = BOTC_TitleSlots(bk);
-    for (i = 0; i < n; i += 1) {
-        id = BOTC_TitleKeyInt(bk, "t" + IntToString(i));
-        if (id <= 0) {
-            continue;
-        }
-        if (BOTC_TitleCountOf(bk, id) > 0) {
-            return BOTC_TitlePrefix(id);
-        }
+    id = BOTC_TitleSelGet(bk);
+    if (id <= 0) {
+        return "";
     }
-    return "";
+    return BOTC_TitlePrefix(id);
 }
 
 bool BOTC_TitleIsLegacyTeam (int r) {
