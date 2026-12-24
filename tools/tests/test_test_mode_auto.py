@@ -149,6 +149,64 @@ class TestModeEntryRemovedTests(unittest.TestCase):
         self.assertIn("g_proxySeat >=", body("BOTC_SkillPickerForPlayer"))
 
 
+class TestSeatNumberLabelTests(unittest.TestCase):
+    """测试模式的座位标签必须写实际座位号，不能拿魔典逻辑格当编号（2026-12-24）。
+
+    用户口径：【测试·座位N】显示的数字比实际座位号大 1，整体 +1。
+    根因是标签直接 IntToString(逻辑格 2..13)，没有走 BOTC_SeatNum()（g_lab + g_nameNumShift）。
+    """
+
+    def seat_scope(self) -> dict:
+        scope = {
+            "g_teller": 2,
+            "g_testSendN": 0,
+            "g_testSinkN": 0,
+            "g_lab": Array(14, "g_lab"),
+            "g_nameNumShift": 0,
+        }
+        for index in range(14):
+            scope["g_lab"].set(index, index - 1)
+        return scope
+
+    def run_sink(self, seat: int, shift: int = 0) -> list[str]:
+        scope = self.seat_scope()
+        scope["g_nameNumShift"] = shift
+        stored: list[str] = []
+        funcs = {
+            "BOTC_TestSoloOn": lambda: True,
+            "BOTC_SeatHasHuman": lambda q: False,
+            "BOTC_PmStore": lambda p, s: stored.append(s),
+            "BOTC_SeatNum": lambda q: str(scope["g_lab"].get(q) + scope["g_nameNumShift"]),
+            "IntToString": lambda n: str(n),
+            "StringLength": lambda s: len(s),
+        }
+        run_function_body(
+            executable_body("BOTC_TestSeatSink"),
+            scope,
+            funcs,
+            ["seat", "body"],
+            [seat, "你是共情者"],
+        )
+        return stored
+
+    def test_label_uses_the_displayed_seat_number(self) -> None:
+        self.assertEqual(self.run_sink(2), ["【测试·座位1】你是共情者"])
+        self.assertEqual(self.run_sink(13), ["【测试·座位12】你是共情者"])
+
+    def test_label_follows_the_name_number_shift(self) -> None:
+        self.assertEqual(self.run_sink(5, 1), ["【测试·座位5】你是共情者"])
+
+    def test_sink_no_longer_prints_the_grid_index(self) -> None:
+        body = executable_body("BOTC_TestSeatSink")
+        self.assertIn("BOTC_SeatNum(seat)", body)
+        self.assertNotIn('IntToString(seat)', body)
+
+    def test_proxy_button_uses_the_same_number(self) -> None:
+        render = executable_body("BOTC_TestSoloRender")
+        self.assertIn("BOTC_SeatNum(g_proxySeat)", render)
+        self.assertNotIn("IntToString(g_proxySeat)", render)
+
+
 class TestModeRecomputeTests(unittest.TestCase):
     """重算时机：开局 / tick / 重开一局都在人数变化后重判一次。"""
 

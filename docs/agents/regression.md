@@ -92,7 +92,8 @@
 - 召唤师选择恶魔时，若该恶魔的真身已由任一存活恶魔占着，本次召唤无事发生：不写身份、不弹后续面板、不消耗召唤，只给说书人一条「该恶魔已在场，本次召唤无效」私聊；同一角色但那只恶魔已死亡、或换成别的恶魔角色时，照常创造（`BOTC_SummonerRoleOnField()`）。
 - 召唤成功后只要场上存活恶魔 ≥ 2 就进入「生死无常」（先阻止恶魔死亡、再说书人造成额外死亡两轮面板），不要求麻脸巫婆在场，判定只看存活恶魔数（`BOTC_SummonerAliveDemonN()` / `BOTC_SummonerDeathJudge()`）。
 - 召唤师与麻脸巫婆同夜各自造出新恶魔时合并成一次判定、一轮面板：`g_hagJudgeNight` 记当前夜次，`BOTC_HagPhase1Open()` 开口即记账，同一夜再有人造恶魔只记私聊、不重复弹窗；跨夜由 `BOTC_NightSkillReset()` 清零。
-- 首夜「不在场身份」面板：场上只有召唤师、没有恶魔时，原【发送给所有恶魔】改发召唤师（`BOTC_BluffSummonerMode()` / `BOTC_BluffSendToDemons()`），按钮与目标弹窗文案由 `BOTC_BluffSendBtnText()` 按实际接收对象拼接（召唤师 / 恶魔 / 爪牙 / 疯子逐项列出）；无召唤师或场上已有恶魔时保持原行为，3 个身份的校验与回执不变。
+- 首夜「不在场身份」面板：场上只有召唤师、没有恶魔时，原【发送给所有恶魔】改发召唤师（`BOTC_BluffSummonerMode()` / `BOTC_BluffSendToDemons()`），面板右上按钮文案由 `BOTC_BluffSendBtnText()` 按实际接收对象给出：只有一个接收对象时写「发送给所有恶魔」/「发送给召唤师」，有爪牙 / 疯子 / 隐士任一项时固定写「打开发送不在场角色面板」（不再拼多角色长串、不出现省略号）；无召唤师或场上已有恶魔时保持原行为，3 个身份的校验与回执不变。
+- 「所有恶魔」接收集合只认真身（`BOTC_SeatTrueRole()`）：疯子认知的隐士（174）、悟道者 / 提线木偶的假恶魔不得混进这一批，隐士只走【发放给所有隐士】那一路，同一批 3 个身份不会重复收两份；真恶魔与小怪宝带宝者照旧。
 - 召唤师把已死亡玩家变成僵怖时，保留公开的假死外观，但 `g_zombFake` 必须为真、内部按存活处理，清除旧死亡 token / 日期 / 待公布状态，并且首次假死已经消耗；不得因为暂时没有“存活恶魔”而立即判善良胜。
 - 召唤失败即判善良胜（2026-12-24 定稿）：第三夜中毒 / 醉酒、或被圣洁之魂挡下而没能创造恶魔时，`BOTC_SummonerFail()` 先清掉待召唤状态，再经 `BOTC_ShowWin()` 判善良胜并播报「召唤师没能创造出恶魔」；召唤师在成功创造恶魔前死亡 / 离场时，`BOTC_SummonerWaiting()` 不再阻止「场上没有恶魔」判定，由 `BOTC_CheckWin()` 用召唤师口径播报，不得再落到「处决了所有恶魔」的文案。毕业考试（18）仍只由说书人手动宣布（`BOTC_ShowWin()` 静默拦下，入夜时 `BOTC_ManualWinHintOnce()` 整局提醒一次）。
 - 配板 / 发牌阶段不播报召唤师「无初始恶魔」说明（2026-12-24）：`BOTC_SummonerInitialSetup()` 只保留「恶魔位换镇民」与待召唤标记，随机配板 `BOTC_Deal()`、手动配板 `BOTC_RsApply()`、确认发放 `BOTC_ConfirmDeal()`（后两条经 `BOTC_SetupAdjustRun()` 共用）都不再写这条规则解释；「配置调整：移除初始恶魔 / 找不到可替换的镇民」两条动作回执保留。召唤师「无初始恶魔 / 第三夜前不因无恶魔判善良胜」的判断仍在 `BOTC_SummonerWaiting()`，召唤失败判胜与局内播报仍按上一条 `BOTC_SummonerFail()` / `BOTC_CheckWin()` 的口径，本次只删播报。回归脚本：`tools/tests/test_summoner_150.py`（含 `BOTC_SummonerWaiting()` 四种状态的行为用例）。
@@ -123,8 +124,9 @@
 
 - 场上同时有疯子（38）与「以为自己是恶魔」的隐士（174）时，两者都要被认知为恶魔：各自一套假疯子 / 假爪牙 / 假提线木偶，逐个弹窗、逐个发送；不得只发给其中一个、也不得把同一份内容群发（`BOTC_LunBiasScan()` / `BOTC_LunBiasFakeNext()` / `BOTC_LunBiasMarionetteNext()`）。
 - 记录全部按座位：`g_lunMin[(seat*4)+k]`、`g_lunFake[seat]`、`g_lunFakeKillNight[seat]`；换座位由 `BOTC_SwapPerSeatRuntime()` 跟着搬，新局由 `BOTC_ResetGameVars()` 清零。
-- 单人场景不变：只有疯子时照旧一套；只有隐士（没有真疯子）时首夜不发假爪牙 / 假提线（`BOTC_LunHasRealLunatic()` 守住入口）；哲学家 / 食人族借来的疯子沿用旧口径，不额外占一份。
+- 单人场景：只有疯子时照旧一套；只有隐士（没有真疯子牌）时，2026-12-24 起也照常走这一整套（`BOTC_LunBiasAnySeat()` / `BOTC_LunHermitCogOn()` 放行），与真疯子共用同一处夜序分发；哲学家 / 食人族借来的疯子仍沿用旧口径，不额外占一份。
 - 隐士判定只看座位状态（真身 174 + 魔典认知卡是恶魔），内置剧本与自定义剧本同一口径；悟道者 / 提线木偶的假隐士（真身 118 / 93）不算。
+- 三种假身份座位互斥（2026-12-24）：假疯子 / 假爪牙 / 假提线木偶统一走 `BOTC_LunFakeSeatClean()`，排除疯子本人座位与已发过的另一种假身份；假爪牙多格逐格清洗、少发的格子按空位处理。
 - 【唤醒下一个】提前收起假疯子弹窗时由 `BOTC_LunBiasSkipRest()` 一并跳过剩余座位，不补弹新框盖住下一位的唤醒面板。
 - 覆盖见 `tools/tests/test_lunatic_hermit_bias.py`。
 

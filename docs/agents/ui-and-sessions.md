@@ -19,6 +19,9 @@
   `BOTC_SwapAnswer`、说书人主动选人列表与正式开局后的 `BOTC_TellerHandover` 都会硬拒绝；
   开场时队列与正在应答的申请由 `BOTC_SwapRejectAll()` 统一清空并公聊提示。锁定期点击
   【上一页】/【下一页】由 `BOTC_BoardStartNavBlocked()` 给出「已经开始说书，不能再翻页」提示。
+  这条锁定只覆盖换说书人与翻页：`BOTC_ClickDo` 里 `BOTC_BoardStartLocked()` 的判断落在
+  说书人主动选人列表的选人行内部，不能挡在说书人点击的总入口上，否则倒计时期间点
+  【取消说书】会被回成「已经开始说书，不能换说书人」，回不到未开说书状态（2026-12-24 修正）。
 - 技能面板换位后必须重新绑定逻辑格，否则点击和确认会失效。
 - 剧本角色表与夜间行动顺序必须按玩家分别创建对话框；只保存每人偏移量但仍移动同一个
   共享窗口，会导致多人同时打开时拖动位置互相覆盖。
@@ -68,7 +71,7 @@
 - 入口不再手动开关（用户 2026-12-23）：说书人工具里删除【测试模式】按钮与 `g_testSolo` 开关，改为 `BOTC_TestSoloOn()` 按**当前在场人数（含说书人）**现算——不足 6 人常驻开启，6 人及以上自动关闭；`BOTC_TestModeSync()` 在 0.5 秒 tick、正式开局 `BOTC_GameStartGo()` 和重开一局 `BOTC_ResetGameVars()` 各重算一次，人数补齐后代理面板收起、`g_proxySeat` 清零，不残留。
 - 说书人工具里的【代理座位】按钮已删除（用户 2026-12-24）：不再有 `g_specProxyBtn`、`g_proxyPick`、`BOTC_TestProxyArm`、`BOTC_TestSoloRender`；代理能力保留且改为自动记录——`BOTC_WakeApply()` / `BOTC_SkillOpen()` 遇到测试模式下的假座位自动写 `g_proxySeat`，`BOTC_SkillPickerForPlayer()` 与 `BOTC_SeatGroup()` / `BOTC_SeatPid()` 照旧按代理格结算与转发，正常多人局（≥ 6 人）完全不受影响。
 - 说书人工具里的【小提琴手】按钮已删除（用户 2026-12-24）：183 的中途加入 / 取消 / 状态入口统一在【添加传奇/奇遇角色】面板的中途添加列表（`BOTC_LegMidRole()` 返回 177、183，`BOTC_LegacyRowToggle()` 的 `r == 183` 分支调用 `BOTC_FiddlerStart()`），工具面板不再单独出按钮。
-- P0 只读镜像：假座位本该收到的玩家情报统一经 `BOTC_InfoSend()` / `BOTC_InfoSeat()` 进入 `BOTC_TestSeatSink()`，以【测试·座位N】前缀写进说书人私聊（N 为魔典逻辑格 2..13）。写入的是说书人自己的 `g_pmLog`，赛后复盘 / 日志里同样可见；镜像不改任何游戏数据。
+- P0 只读镜像：假座位本该收到的玩家情报统一经 `BOTC_InfoSend()` / `BOTC_InfoSeat()` 进入 `BOTC_TestSeatSink()`，以【测试·座位N】前缀写进说书人私聊（N 取 `BOTC_SeatNum()`，即 `g_lab[格] + g_nameNumShift`，与实际座位号一致：格子 2 写座位 1、格子 13 写座位 12；2026-12-24 修正，原来直接写逻辑格导致整体 +1）。写入的是说书人自己的 `g_pmLog`，赛后复盘 / 日志里同样可见；镜像不改任何游戏数据。
 - P1 代理面板：`g_proxySeat` 记录说书人当前代理的假座位；`BOTC_SeatGroup()` 把该格的面板 / 按钮发给说书人，`BOTC_SeatPid()` 把该格的提示转给说书人，`BOTC_SkillPickerForPlayer()` 在点魔典目标时识别代理格，确认后仍按该座位结算。
 - 代理格在收回唤醒、天亮 `BOTC_SkillRetractAll()`、人数补到 6 人（`BOTC_TestModeSync()`）和新一局 `BOTC_ResetGameVars()` 时清空。
 - 限制：间谍（18）/ 寡妇（75）的「看真魔典 / 伪造魔典」展示面板（`BOTC_SpyPeekShow()` 里的 `g_grimDlg`）仍按 `PlayerGroupSingle(g_who[格])` 显示，未纳入代理。代理假座位时，说书人能看到【选真 / 假魔典】与随之而来的【是否抄录】弹窗（后者走 `BOTC_SeatGroup()`），但看不到随后摊开的魔典画面；代理面板目前只覆盖技能面板、目标点击与提示收件人。

@@ -261,6 +261,9 @@ class EvilInfoHarness:
         self.funcs["BOTC_DamselSeat"] = lambda: self.damsel
         self.funcs["BOTC_DamselDealInfo"] = lambda: self.teller_notes.append("damsel")
         self.funcs["BOTC_RealLunaticSeat"] = lambda: self.lunatic
+        # 【隐士获得疯子能力】（2026-12-24）：入口判定合并真疯子与认知偏差隐士，
+        #   本文件布景没有隐士，只按真疯子座位回答。
+        self.funcs["BOTC_LunBiasAnySeat"] = lambda: self.lunatic >= 2
         self.funcs["BOTC_LegionLunatic"] = lambda: False
         self.funcs["BOTC_LunaticInfo"] = lambda: self.teller_notes.append("lunatic")
         self.funcs["BOTC_SendFirstNightMarionetteInfo"] = lambda: self.teller_notes.append("marionette")
