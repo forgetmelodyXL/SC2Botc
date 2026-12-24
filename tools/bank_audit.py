@@ -96,6 +96,13 @@ KNOWN_KEYS: dict[str, frozenset[str]] = {
     "match": frozenset(
         {"mid", "n", "seq", "rx"} | {f"r{slot}" for slot in range(8)}
     ),
+    # 【称号系统 · P0「完美毕业」】title 段：n = 已用槽位，t0..t15 = 称号 id，c{id} = 累计次数。
+    #   按账号跨局保留，**不并入** acct 的 14 键校验和；这里只登记，避免审计把正常档刷成未登记键。
+    "title": frozenset(
+        {"n"}
+        | {f"t{slot}" for slot in range(16)}
+        | {f"c{title_id}" for title_id in range(1, 17)}
+    ),
 }
 
 CUSTOM_SECTION_PREFIX = "custom"
