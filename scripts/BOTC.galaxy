@@ -2911,8 +2911,9 @@ bool        g_dealNoHag;       // 【随机配板 · 麻脸巫婆（67）】（�
 // 游戏正式开始时的初始邪恶名单快照（2026-12-14 起小怪宝恶人频道改按真实角色判定，不再读这份名单；
 //   2026-12-17 起也不再作为圣洁之魂的计数依据，只保留给需要「开局那一刻谁邪恶」的场合）。
 bool[14]    g_startEvil;
-// 【圣洁之魂（89）】（用户 2026-11-08；2026-12-17 改为固定基线）：初始邪恶数量基线，
-//   不再按座位真实阵营统计，而是 BOTC_HolySoulBaseEvil() 的公式结果（3 + 赏金猎人 +1 + 堤丰之首 +1）。
+// 【圣洁之魂（89）】（用户 2026-11-08；2026-12-17 改为固定基线；2026-12-24 按人数）：
+//   初始邪恶数量基线，不再按座位真实阵营统计，而是 BOTC_HolySoulBaseEvil() 的公式结果
+//   （标准初始邪恶数 = g_mcTab[人数] + 1，再 + 赏金猎人 +1、堤丰之首 +1）。
 //   只在首夜 BOTC_GameStartGo 采样一次；复活 / 改身份 / 换座不重算，新局重置后重新采样。
 int         g_startEvilN;
 // 每个「观察者 × 座位」的判定只做一次，之后一直沿用：
@@ -4527,7 +4528,7 @@ bool   BOTC_RoleInPlayOther (int idx, int exceptSeat);
 int    BOTC_SeatTeam (int q);
 int    BOTC_SeatAlign (int q);
 int    BOTC_EvilTotalAll ();                // 【圣洁之魂（89）】全场邪恶玩家总数（含死亡）
-int    BOTC_HolySoulBaseEvil ();            // 【圣洁之魂（89）】初始邪恶数量基线（3 + 赏金猎人 + 堤丰之首）
+int    BOTC_HolySoulBaseEvil ();            // 【圣洁之魂（89）】初始邪恶数量基线（标准人数表 + 赏金猎人 + 堤丰之首）
 int    BOTC_CompEvilCap (int n);            // 【配板检测 ⑯】邪恶化身上限：圣洁之魂在板按基线 + 1，否则旧表
 int    BOTC_CompEvilNow (int demonMinionN); // 【配板检测 ⑯】当前邪恶人数：圣洁之魂在板按实时阵营统计
 bool   BOTC_HolySoulOn ();                  // 【圣洁之魂（89）】本局是否生效
@@ -23779,9 +23780,10 @@ void BOTC_GameStartGo () {
     first = false;
     if (g_nightNum <= 0 && g_dayNum <= 0) {
         first = true;
-        // 【开局邪恶总数 · 固定基线】（用户 2026-12-17）：g_startEvilN 不再按座位真实阵营统计，
-        //   改由 BOTC_HolySoulBaseEvil() 计算：默认 3，场上有真实身份为赏金猎人（90）的座位 +1，
-        //   有堤丰之首（111）+1。名单快照 g_startEvil 仍照旧记录，只作参考，不参与计数。
+        // 【开局邪恶总数 · 固定基线】（用户 2026-12-17；2026-12-24 按人数）：g_startEvilN 不再按座位
+        //   真实阵营统计，改由 BOTC_HolySoulBaseEvil() 计算：标准初始邪恶数（g_mcTab[人数] + 1），
+        //   场上有真实身份为赏金猎人（90）的座位 +1，有堤丰之首（111）+1。
+        //   名单快照 g_startEvil 仍照旧记录，只作参考，不参与计数。
         for (i = 2; i <= 13; i += 1) {
             g_startEvil[i] = g_seatOn[i] && BOTC_SeatAlign(i) == 1;
         }
@@ -51013,8 +51015,8 @@ int BOTC_RawSeatAlign (int q) {
 // 【圣洁之魂（89）】（用户 2026-11-08）：传奇角色。本局带它时，游戏过程中全场邪恶玩家
 //   总数（无论生死）最多只能比开局设置多一名；名额用完后，任何玩家都不能再加入邪恶阵营，
 //   说书人手动打「邪恶(15)」token 也一并拦下。
-//   「开局设置」= 首夜 BOTC_GameStartGo 采样一次的 g_startEvilN；2026-12-17 起按固定基线
-//   BOTC_HolySoulBaseEvil() 计算（3 + 赏金猎人 + 堤丰之首），不再按座位真实阵营统计。
+//   「开局设置」= 首夜 BOTC_GameStartGo 采样一次的 g_startEvilN；2026-12-17 起按固定公式
+//   BOTC_HolySoulBaseEvil() 计算（标准初始邪恶数 + 赏金猎人 + 堤丰之首），不再按座位真实阵营统计。
 //   准备阶段的说书人手动调整不计入限制，正式开始后才开始约束。
 int BOTC_EvilTotalAll () {
     int q;
@@ -51033,9 +51035,12 @@ int BOTC_EvilTotalAll () {
     return n;
 }
 
-// 【圣洁之魂（89）· 初始邪恶基线】（用户 2026-12-17）：不再按座位真实阵营统计，改为固定公式：
-//   默认 3；场上存在真实身份为赏金猎人（角色 90，含认知偏差还原后的真身）的座位时 +1；
-//   场上的恶魔真实身份为堤丰之首（角色 111）时 +1；两者同时存在则 3+1+1=5。
+// 【圣洁之魂（89）· 初始邪恶基线】（用户 2026-12-17 起改用公式；2026-12-24 修正人数口径）：
+//   基线 = 本局标准初始邪恶数（g_mcTab[人数] + 1，即标准爪牙数 + 1 名恶魔），
+//   不再写死 3 ---- 7～9 人局标准只有 1 名爪牙 + 1 名恶魔 = 2 名邪恶，写死 3 会让圣洁之魂
+//   多放行一名转邪（角色页【角色简介】：「标准的邪恶玩家数量印在了旅行者列表和初始设置表上」）。
+//   场上存在真实身份为赏金猎人（角色 90，含认知偏差还原后的真身）的座位时 +1；
+//   场上的恶魔真实身份为堤丰之首（角色 111）时 +1。
 //   真身口径走 BOTC_SeatRealRole()：酒鬼 / 疯子 / 提线木偶 / 悟道者 / 隐士等认知偏差会还原，
 //   变脸师临时借来的角色不算。只在首夜 BOTC_GameStartGo 采样一次，复活 / 改身份 / 换座不重算。
 int BOTC_HolySoulBaseEvil () {
@@ -51044,7 +51049,7 @@ int BOTC_HolySoulBaseEvil () {
     int n;
     bool bounty;
     bool typhon;
-    n = 3;
+    n = g_mcTab[g_seatN] + 1;
     bounty = false;
     typhon = false;
     for (q = 2; q <= 13; q += 1) {
@@ -51069,7 +51074,7 @@ int BOTC_HolySoulBaseEvil () {
 }
 
 // 【配板检测 ⑯ · 邪恶化身上限】（用户 2026-12-17 完全统一口径）：圣洁之魂在板时
-//   上限 = BOTC_HolySoulBaseEvil() + 1（基线 3 + 赏金猎人 + 堤丰之首，再加圣洁之魂那一格）；
+//   上限 = BOTC_HolySoulBaseEvil() + 1（标准初始邪恶数 + 赏金猎人 + 堤丰之首，再加圣洁之魂那一格）；
 //   圣洁之魂不在板时保持旧逻辑：g_mcTab[n] + 1（标准爪牙 + 恶魔）。
 int BOTC_CompEvilCap (int n) {
     if (g_legacyOn[89]) {
