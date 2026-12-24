@@ -3633,6 +3633,14 @@ void   BOTC_PeriodRecord (string s);
 string BOTC_PeriodStr ();
 bool   BOTC_IsPeriodMark (string s);    // 这一行是不是「天数/时段分隔标记」（用户 2026-10-04：日志增量追加要在定义前调用它）
 void   BOTC_AppendPm (int p, string s);
+// 【系统信息统型】（用户 2026-12-24）：前缀、标点、数字单位、事件名统一走这几个函数
+color  BOTC_SysCatColor (int cat);
+int    BOTC_SysCatOfTag (string tag);
+int    BOTC_SysOldTagCat (string tag, int route, string body);
+string BOTC_SysTagCanon (string tag);
+string BOTC_SysUnitFix (string s);
+bool   BOTC_SysIsDigit (string c);
+bool   BOTC_SysIsUnit (string c);
 void   BOTC_Notice (int p, string s);
 void   BOTC_NoticeKeep (int p, string s);      // 跟 Notice 一样，但"点界面期间"也照样写进私聊日志
 void   BOTC_NoticeBox (int p, string s);       // 只进私聊框、不进日志页（同时弹字幕；点按钮那类即时反馈用它）
@@ -6285,7 +6293,23 @@ text BOTC_PutWord (text t, string word, color c) {
 //   以后新加的系统提示只要走 BOTC_LineText，就会自动带上这套颜色，不用单独处理。
 //   ⚠ 顺序有讲究：先长后短（「小恶魔」要在「恶魔」前面替），否则长词会被短词切坏。
 //   ⚠【用户 2026-09-30】镇民身份与「镇民」关键词统一改成和外来者同款的天蓝 #00BFFF（原来是 #0000FF）。
+// 【类目颜色】（用户 2026-12-24）：前缀保形后，颜色不再靠「【信息】」这七个词本身判断，
+//   统一按类目取色，角色名 / 事件名做前缀时也照类目上色。
+color BOTC_SysCatColor (int cat) {
+    if (cat == c_sysFlow) { return Color(100, 149, 237); }
+    if (cat == c_sysInfo) { return Color(0, 255, 0); }
+    if (cat == c_sysRemind) { return Color(255, 215, 0); }
+    if (cat == c_sysInteract) { return Color(0, 206, 209); }
+    if (cat == c_sysWarn) { return Color(255, 69, 0); }
+    if (cat == c_sysResult) { return Color(255, 99, 71); }
+    return Color(169, 169, 169);
+}
+
 text BOTC_SysTagColor (text t) {
+    int close;
+    int cat;
+    string tag;
+    string line;
     t = BOTC_PutWord(t, "【流程】", Color(100, 149, 237));
     t = BOTC_PutWord(t, "【信息】", Color(0, 255, 0));
     t = BOTC_PutWord(t, "【提醒】", Color(255, 215, 0));
@@ -6293,6 +6317,18 @@ text BOTC_SysTagColor (text t) {
     t = BOTC_PutWord(t, "【警告】", Color(255, 69, 0));
     t = BOTC_PutWord(t, "【结果】", Color(255, 99, 71));
     t = BOTC_PutWord(t, "【审计】", Color(169, 169, 169));
+    // 【角色 / 事件前缀上色】前缀不是七个类目词时，按它所属的类目刷同一套颜色
+    line = TextToString(t);
+    if (StringSub(line, 1, 3) == "【") {
+        close = StringFind(line, "】", false);
+        if (close >= 5) {
+            tag = StringSub(line, 4, close - 1);
+            if (BOTC_SysCatOfTag(tag) < 0) {
+                cat = BOTC_SysOldTagCat(tag, 0, "");
+                t = BOTC_PutWord(t, "【" + tag + "】", BOTC_SysCatColor(cat));
+            }
+        }
+    }
     return t;
 }
 
@@ -7783,22 +7819,6 @@ int BOTC_SysPhraseCat (string s) {
     return -1;
 }
 
-bool BOTC_SysConsumeOldTag (string tag) {
-    if (BOTC_SysCatOfTag(tag) >= 0) { return true; }
-    if (tag == "信息" || tag == "消息" || tag == "身份" || tag == "阵营" ||
-        tag == "死亡" || tag == "处决" || tag == "复活" || tag == "胜利" || tag == "胜负" ||
-        tag == "结果" || tag == "出局" || tag == "投票结果" || tag == "提名结果" ||
-        tag == "身份转变" || tag == "阵营转变" ||
-        tag == "流程" || tag == "时段" || tag == "阶段" || tag == "白天" || tag == "黑夜" ||
-        tag == "天亮" || tag == "天黑" || tag == "黎明" || tag == "黄昏" || tag == "夜晚" ||
-        tag == "夜间" || tag == "游戏" || tag == "游戏开始" || tag == "提名" || tag == "投票" ||
-        tag == "计时" || tag == "倒计时" || tag == "最后一推" || tag == "提醒" || tag == "警告" ||
-        tag == "交互" || tag == "审计" || tag == "结算") {
-        return true;
-    }
-    return false;
-}
-
 int BOTC_SysOldTagCat (string tag, int route, string body) {
     int phrase;
     if (BOTC_SysHas(tag, "测试") || BOTC_SysHas(tag, "调试") || BOTC_SysHas(tag, "诊断") ||
@@ -7852,22 +7872,106 @@ int BOTC_SysOldTagCat (string tag, int route, string body) {
     return c_sysInfo;
 }
 
+// 【系统信息统型】（用户 2026-12-24）：新增播报只写平文本，前缀、标点、数字单位统一在这里收口。
+//   · 前缀一律「【角色或事件】正文」，类目词只用于上色与日志分组，不再拼成「【信息】角色：正文」双层。
+//   · 事件名同义写法在这里折成一种（踢人投票 / 踢出玩家 → 踢出，配比 / 随机配板 / 配板修正 → 配板 …）。
+//   · 数字与单位之间固定一个半角空格（3 票、15 秒、2 分钟），全角斜杠折成「 / 」。
+string BOTC_SysTagCanon (string tag) {
+    string base;
+    tag = StringReplaceWord(tag, " × ", "×", c_stringReplaceAll, false);
+    tag = StringReplaceWord(tag, " · ", "·", c_stringReplaceAll, false);
+    // 【相克统一】「A×B相克」「梼杌相克」折成「相克·A×B」「相克·梼杌」；
+    //   「A×相克」这种把相克写在第二方的，去掉尾巴后以「×」结尾，保持原样不再拼。
+    if (StringLength(tag) > 6 && StringSub(tag, StringLength(tag) - 5, StringLength(tag)) == "相克") {
+        base = StringSub(tag, 1, StringLength(tag) - 6);
+        if (StringLength(base) > 0 && StringSub(base, StringLength(base), StringLength(base)) != "×" &&
+            StringSub(base, 1, 3) != "相克") {
+            tag = "相克·" + base;
+        }
+    }
+    if (tag == "踢人投票" || tag == "踢出玩家") { return "踢出"; }
+    if (tag == "死亡类型") { return "死亡"; }
+    if (tag == "夜间") { return "夜晚"; }
+    if (tag == "配比" || tag == "随机配板" || tag == "配板修正" || tag == "配板检测") { return "配板"; }
+    if (tag == "处决标记") { return "处决"; }
+    return tag;
+}
+
+bool BOTC_SysIsDigit (string c) {
+    if (StringLength(c) != 1) { return false; }
+    return StringFind("0123456789", c, false) > 0;
+}
+
+bool BOTC_SysIsUnit (string c) {
+    if (StringLength(c) != 1) { return false; }
+    return StringFind("秒钟分票名人号个天夜次岁", c, false) > 0;
+}
+
+string BOTC_SysUnitFix (string s) {
+    int n;
+    int i;
+    string out;
+    string ch;
+    n = StringLength(s);
+    if (n <= 1) { return s; }
+    out = StringSub(s, 1, 1);
+    i = 2;
+    while (i <= n) {
+        ch = StringSub(s, i, i);
+        if (BOTC_SysIsUnit(ch) && BOTC_SysIsDigit(StringSub(s, i - 1, i - 1))) {
+            out = out + " ";
+        }
+        out = out + ch;
+        i += 1;
+    }
+    return out;
+}
+
 string BOTC_SysPunct (string s) {
     int n;
+    int i;
+    string out;
+    string ch;
     string last;
-    string prev;
+    s = BOTC_SysUnitFix(s);
     n = StringLength(s);
     if (!g_started || n <= 1 || StringFind(s, "\n", false) > 0 || StringFind(s, "----", false) > 0) { return s; }
-    last = StringSub(s, n, n);
-    if (last != "." && last != "?" && last != "!") { return s; }
-    if (last == ".") {
-        prev = StringSub(s, n - 1, n - 1);
-        if (prev == ".") { return s; }
-        if (StringFind("0123456789", prev, false) > 0) { return s; }
+    out = "";
+    i = 1;
+    while (i <= n) {
+        ch = StringSub(s, i, i);
+        if (ch == ",") { ch = "，"; }
+        else if (ch == ";") { ch = "；"; }
+        else if (ch == "!") { ch = "！"; }
+        else if (ch == "?") { ch = "？"; }
+        else if (ch == "／") { ch = "/"; }
+        else if (ch == "." && i == n) { ch = "。"; }
+        // 【去重复标点】半角折成全角后可能连成「，，」「。。」，同一标点只留一个
+        if (StringLength(out) > 0) {
+            last = StringSub(out, StringLength(out), StringLength(out));
+            if (last == ch && (ch == "。" || ch == "，" || ch == "；" || ch == "！" || ch == "？")) {
+                i += 1;
+                continue;
+            }
+        }
+        out = out + ch;
+        i += 1;
     }
-    if (last == ".") { return StringSub(s, 1, n - 1) + "。"; }
-    if (last == "?") { return StringSub(s, 1, n - 1) + "？"; }
-    return StringSub(s, 1, n - 1) + "！";
+    while (StringLength(out) > 0 && StringSub(out, 1, 1) == " ") {
+        if (StringLength(out) <= 1) { out = ""; }
+        else { out = StringSub(out, 2, StringLength(out)); }
+    }
+    while (StringLength(out) > 0 && StringSub(out, StringLength(out), StringLength(out)) == " ") {
+        if (StringLength(out) <= 1) { out = ""; }
+        else { out = StringSub(out, 1, StringLength(out) - 1); }
+    }
+    if (StringLength(out) <= 0) { return out; }
+    last = StringSub(out, StringLength(out), StringLength(out));
+    // 【句末统一】：一句话讲完就补句号；已经以句号 / 叹号 / 问号结尾的不再补
+    if (last != "。" && last != "！" && last != "？") {
+        out = out + "。";
+    }
+    return out;
 }
 
 string BOTC_SysNormalizeCat (int route, string s, int forceCat) {
@@ -7877,12 +7981,10 @@ string BOTC_SysNormalizeCat (int route, string s, int forceCat) {
     string tag;
     string body;
     bool hadTag;
-    bool consumed;
     if (!g_started || StringLength(s) <= 0 || StringFind(s, "----", false) > 0) { return s; }
     body = s;
     tag = "";
     hadTag = false;
-    consumed = false;
     n = StringLength(s);
     if (StringSub(s, 1, 3) == "【") {
         close = StringFind(s, "】", false);
@@ -7921,14 +8023,12 @@ string BOTC_SysNormalizeCat (int route, string s, int forceCat) {
     }
     if (hadTag) {
         cat = BOTC_SysCatOfTag(tag);
-        consumed = BOTC_SysConsumeOldTag(tag);
         if (cat < 0) {
             cat = BOTC_SysOldTagCat(tag, route, body);
         }
     }
     else {
         cat = BOTC_SysPhraseCat(body);
-        consumed = true;
     }
     if (forceCat >= 0) { cat = forceCat; }
     if (cat < 0) {
@@ -7945,12 +8045,14 @@ string BOTC_SysNormalizeCat (int route, string s, int forceCat) {
             cat = c_sysFlow;
         }
     }
-    if (hadTag && !consumed && StringLength(tag) > 0) {
-        body = tag + "：" + body;
+    // 【前缀统一】（用户 2026-12-24）：一律「【角色或事件】正文」。
+    //   原先把没登记的 tag 降级成「【信息】角色：正文」的双层前缀，同一句话出现两个方括号；
+    //   现在保留原 tag（同义写法先折成一种），类目只用于上色和日志分组。
+    if (hadTag && StringLength(tag) > 0) {
+        s = "【" + BOTC_SysTagCanon(tag) + "】" + body;
     }
-    s = "【" + BOTC_SysTagName(cat) + "】";
-    if (StringLength(body) > 0) {
-        s = s + body;
+    else {
+        s = "【" + BOTC_SysTagName(cat) + "】" + body;
     }
     return BOTC_SysPunct(s);
 }
@@ -7968,6 +8070,23 @@ int BOTC_SysCatOfText (string s) {
     if (BOTC_SysStarts(s, "【结果】")) { return c_sysResult; }
     if (BOTC_SysStarts(s, "【审计】")) { return c_sysAudit; }
     return -1;
+}
+
+// 【按行取类目】（用户 2026-12-24）：前缀保形后行首可能是角色名 / 事件名，
+//   这里先认七类词，再按前缀 tag 归到同一套类目，供日志筛选与汇总读点使用。
+int BOTC_SysCatOfLine (string s) {
+    int cat;
+    int close;
+    string tag;
+    cat = BOTC_SysCatOfText(s);
+    if (cat >= 0) { return cat; }
+    if (StringSub(s, 1, 3) != "【") { return -1; }
+    close = StringFind(s, "】", false);
+    if (close < 5) { return -1; }
+    tag = StringSub(s, 4, close - 1);
+    cat = BOTC_SysCatOfTag(tag);
+    if (cat >= 0) { return cat; }
+    return BOTC_SysOldTagCat(tag, 0, "");
 }
 
 text BOTC_SysSubText (string s) {
@@ -8146,7 +8265,7 @@ void BOTC_PubLinePlain (string s) {
 //   公聊显示按完整可见宽度换行，日志仍保留完整原文，避免长票型被界面截断成省略号。
 void BOTC_PubVoteLine (string s, int voteKind) {
     int bak;
-    int cat;
+    int close;
     int prefW;
     int n;
     int pos;
@@ -8157,10 +8276,12 @@ void BOTC_PubVoteLine (string s, int voteKind) {
     s = BOTC_SysNormalize(0, s);
     bak = g_chatWhoNow;
     g_chatWhoNow = 0;
-    cat = BOTC_SysCatOfText(s);
+    // 【续行缩进按真实前缀宽度】（用户 2026-12-24）：前缀可能是角色名 / 事件名，长度不一，
+    //   不再用类目词宽度估算，直接量这一行开头的【…】。
     prefW = 0;
-    if (cat >= 0) {
-        prefW = BOTC_TextWidth("【" + BOTC_SysTagName(cat) + "】");
+    close = StringFind(s, "】", false);
+    if (StringSub(s, 1, 3) == "【" && close >= 5) {
+        prefW = BOTC_TextWidth(StringSub(s, 1, close));
     }
     if (prefW > 40) { prefW = 40; }
     n = StringLength(s);
@@ -9585,7 +9706,7 @@ bool BOTC_PmRequestTimeout_Func (bool testCond, bool runActions) {
         if (dropIn != 0 && p >= 1 && p <= 13 && g_mySess[p] != 0) {
             return true;
         }
-        BOTC_NoticeBox(p, "对方没有在 15 秒内回应，私聊请求已自动取消。");
+        BOTC_NoticeBox(p, "【私聊】15 秒内未回应，请求已取消。");
         if (p >= 1 && p <= 13 && coolTo >= 1 && coolTo <= 13) {
             g_pmCool[(p * 14) + coolTo] = 10;   // 【失败冷却 5 秒】从收到提示这一刻开始计时
         }
@@ -10966,7 +11087,7 @@ void BOTC_SayPmText (int p, string msg) {
     }
     s = g_mySess[p];
     if (s == 0) {
-        BOTC_Notice(p, "你当前没有私聊对象：这条内容没有发出去（不会进公聊）。想公聊请按 Tab 或点【聊天：公聊】切换，想私聊请先发起或加入。");
+        BOTC_Notice(p, "当前没有私聊对象，这条内容没有发出去；想公聊请按 Tab 或点【聊天：公聊】。");
         return;
     }
     if (g_chatMode == 2 && !g_cultOn && p != g_teller && !g_member[(s * 14) + g_teller]
@@ -11162,7 +11283,7 @@ void BOTC_ShareGrim (int p) {
     }
     if (g_grimShareCd[p] > 0) {
         sec = (g_grimShareCd[p] + 1) / 2;
-        BOTC_Notice(p, "【一键发送魔典】冷却中：还需" + IntToString(sec) + " 秒。");
+        BOTC_Notice(p, "【一键发送魔典】冷却中，还需 " + IntToString(sec) + " 秒。");
         return;
     }
     if (g_chatSay[p] != 1) {
@@ -11712,7 +11833,7 @@ void BOTC_InviteAt (int q) {
         g_reqFrom[who] = 0;
         BOTC_InviteClear(who);
         BOTC_JoinSess(who, s);
-        BOTC_NoticeSub(p, "已把 " + BOTC_NameStr(BOTC_PosOf(who)) + " 加入私聊。");
+        BOTC_NoticeSub(p, "【私聊】已把 " + BOTC_NameStr(BOTC_PosOf(who)) + " 加入私聊。");
         BOTC_NoticeSub(who, "说书人把你加入了私聊。");
         return;
     }
@@ -12680,7 +12801,7 @@ void BOTC_FinishJoin (int s, int sec) {
     // 【房间人数上限】（用户 2026-11-14）：等待审批期间房间可能已经满员 → 自动取消。
     if (who != g_teller && BOTC_SessFull(s)) {
         if (g_sessOwner[s] >= 1 && g_sessOwner[s] <= 13) {
-            BOTC_Notice(g_sessOwner[s], "私聊房间人数已满，加入请求已自动取消。");
+            BOTC_Notice(g_sessOwner[s], "【私聊】房间人数已满，加入请求已取消。");
         }
         BOTC_PmWaitFailNotice(who, sec, 0);
         return;
@@ -12764,7 +12885,7 @@ void BOTC_JoinVoid (int s, int p, int sec) {
         BOTC_PmWaitFailNotice(who, sec, 0);
     }
     if (p >= 1 && p <= 13 && p != who) {
-        BOTC_Notice(p, "私聊房间的状态已改变，加入请求已自动取消。");
+        BOTC_Notice(p, "【私聊】房间状态已改变，加入请求已取消。");
     }
 }
 
@@ -12880,7 +13001,7 @@ void BOTC_BlockToggle (int a, int b) {
     // 【防刷屏 · 屏蔽冷却】（用户 2026-11-06）：同一名玩家 5 秒内只能屏蔽 / 解除一次，
     //   换目标也算；先屏蔽再解除同样要等 5 秒。
     if (g_blockCd[a] > 0) {
-        BOTC_NoticeSub(a, "【屏蔽】冷却中：还需 " + IntToString((g_blockCd[a] + 1) / 2) + " 秒。");
+        BOTC_NoticeSub(a, "【屏蔽】冷却中，还需 " + IntToString((g_blockCd[a] + 1) / 2) + " 秒。");
         return;
     }
     g_blockCd[a] = 10;
@@ -12928,7 +13049,7 @@ void BOTC_BlockToggle (int a, int b) {
         sec = g_reqSec[b];
         BOTC_InviteClear(b);
         BOTC_PmRequestTimeoutNotice(a, sec);
-        BOTC_NoticeSub(b, "该私聊邀请已自动取消。");
+        BOTC_NoticeSub(b, "【私聊】邀请已取消。");
     }
     if (g_reqJoinSess[a] != 0 && g_joinWho[g_reqJoinSess[a]] == b) {
         s = g_reqJoinSess[a];
@@ -17540,7 +17661,7 @@ bool BOTC_ChatDo (bool testConds, bool runActions) {
             n = g_laughPCd[p];
         }
         if (n > 0) {
-            BOTC_NoticeSub(p, "【-laugh】还在冷却中，请等待 " + IntToString((n + 1) / 2) + " 秒后再试。");
+            BOTC_NoticeSub(p, "【-laugh】冷却中，还需 " + IntToString((n + 1) / 2) + " 秒。");
             return true;
         }
         g_laughPStreak[p] = g_laughPStreak[p] + 1;                 // 连续使用次数：1、2、3…
@@ -18303,7 +18424,7 @@ void BOTC_SkipClick (int p) {
     }
     // 【防刷屏 · 快进冷却】（用户 2026-11-06）：投票和取消共用 5 秒冷却。
     if (g_skipCd[p] > 0) {
-        BOTC_Notice(BOTC_SeatPid(p), "【快进】按钮冷却中：还需 " + IntToString((g_skipCd[p] + 1) / 2) + " 秒。");
+        BOTC_Notice(BOTC_SeatPid(p), "【快进】冷却中，还需 " + IntToString((g_skipCd[p] + 1) / 2) + " 秒。");
         return;
     }
     g_skipCd[p] = 10;
@@ -21194,11 +21315,11 @@ void BOTC_LegacyRowToggle (int i) {
     wasOn = g_legacyOn[r];
     g_legacyOn[r] = !g_legacyOn[r];
     if (r == 173 && !wasOn) {
-        BOTC_Notice(g_teller, "【私货商人·邪恶茶会】首个夜晚在书生的恶魔信息步骤之后、戏子之前，将建立除提线木偶外所有爪牙和恶魔的茶会私聊；点击【唤醒下一个】或【已行动完毕】时自动解散。若当前为小怪宝规则、当前恶魔包含小怪宝，或场上存在罂粟种植者能力者、魔术师能力者或疯子，则不建立，且以上情况开局不发送全场公告，仅私聊提醒说书人原因。");
+        BOTC_Notice(g_teller, "【私货商人·邪恶茶会】首个夜晚在书生恶魔信息后、戏子前建立（不含提线木偶），点【唤醒下一个】或【已行动完毕】解散；小怪宝规则 / 恶魔含小怪宝 / 有罂粟种植者、魔术师、疯子时不建立。");
     }
     // 【私货商人·疯子助手（175）】（用户 2026-12-04）：首次开启时弹一次说明，关闭后不再重复提示。
     if (r == 175 && !wasOn) {
-        BOTC_Notice(g_teller, "【私货商人·疯子助手】疯子获得的爪牙 / 提线木偶信息（包括假提线木偶），会同步私聊给全场所有真恶魔和真爪牙；无论疯子是否真的在场，开局都会单独播报这条规则。提线木偶本人、疯子本人不会收到重复副本。");
+        BOTC_Notice(g_teller, "【私货商人·疯子助手】疯子获得的爪牙 / 提线木偶信息（含假提线木偶）会同步给全场真恶魔和真爪牙，提线木偶本人和疯子本人不重复收。");
     }
     BOTC_LegacyPanelRender();
     // 【暴风捕手（113）】（用户 2026-10-11）：在「添加传奇角色」里点开/关掉他时，立刻同步一次 ----
@@ -22402,7 +22523,7 @@ bool BOTC_StartCompCheck () {
             if (BOTC_SeatRealRole(g_seatList[i]) == 93) { mqN = mqN + 1; }
         }
         if (mqN > 0) {
-            BOTC_PmStore(g_teller, "【小怪宝×提线木偶】配板检测：小怪宝局首夜还没有带宝者，提线木偶邻座不在这里校验；带宝者确定（「是恶魔（小怪宝）」）后会按「与带宝者邻座」自动对齐一次。");
+            BOTC_PmStore(g_teller, "【小怪宝×提线木偶】配板检测：首个夜晚还没有带宝者，木偶邻座暂不校验；带宝者确定后自动按「与带宝者邻座」对齐。");
         }
     }
     // ⑧ 堤丰之首：+1 爪牙、邪恶连续相邻、恶魔居于正中
@@ -22620,7 +22741,7 @@ void BOTC_GameStart () {
     //   【2026-12-14 修订】：自定义剧本也正常校验，不再跳过。
     //   【毕业考试（18）· 取消全部配板检测】（用户 2026-12-24）：本板连克星互斥也不拦。
     if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(100) && BOTC_RoleInPlay(101)) {
-        BOTC_NoticeKeep(g_teller, "【克星互斥】本局同时有「异端分子」和「痢蛭」：这两个角色互为克星，同一时间只能有其中一个在场。请把其中一个换掉，再点【游戏正式开始】。");
+        BOTC_NoticeKeep(g_teller, "【克星互斥】异端分子和痢蛭互为克星，同时只能在场一个，请换掉一个再点【游戏正式开始】。");
         return;
     }
     // 异端分子（101）× 男爵20 / 麻脸巫婆67 / 教父39 / 间谍18 / 寡妇75：互为克星不能同时在场。
@@ -22632,7 +22753,7 @@ void BOTC_GameStart () {
     // 戏子（改）的互斥适用于所有板子（含自定义剧本），不能沿用上面的 board == 7 跳过。
     //   【毕业考试（18）】：本板不做克星互斥校验。
     if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(169) && BOTC_ActorJinxConflict(169, 0)) {
-        BOTC_NoticeKeep(g_teller, "【克星互斥】戏子（改）不能与间谍 / 镜像双子 / 寡妇 / 召唤师 / 蛊雕 / 亡魂同时在场。请换掉其中一个，再开始游戏。");
+        BOTC_NoticeKeep(g_teller, "【克星互斥】戏子（改）不能与间谍 / 镜像双子 / 寡妇 / 召唤师 / 蛊雕 / 亡魂同时在场，请换掉一个再开始游戏。");
         return;
     }
     // 步骤三：必须由说书人点过【确认发放】---- 不然玩家自己那份魔典里不会有身份，
@@ -23469,7 +23590,7 @@ bool BOTC_EvilPartyCreate () {
     }
     for (q = 1; q <= 13; q += 1) {
         if (!g_member[(s * 14) + q]) { continue; }
-        BOTC_PmStore(q, "【私货商人·邪恶茶会】首夜邪恶茶会已建立。这里供本局除提线木偶外的所有爪牙和恶魔私聊；说书人再次推进夜序时自动解散。");
+        BOTC_PmStore(q, "【邪恶茶会】已建立，本局除提线木偶外的爪牙和恶魔都在这里私聊。");
     }
     return true;
 }
@@ -23581,7 +23702,7 @@ void BOTC_HatGroupChat () {
         }
     }
     BOTC_RefreshSessListAll();
-    BOTC_PmStore(g_teller, "【帽匠】已把恶魔和爪牙拉进同一条私聊（提线木偶不进）。");
+    BOTC_PmStore(g_teller, "【帽匠】已把爪牙和恶魔拉入同一条私聊（不含提线木偶）。");
 }
 
 void BOTC_HatDeath (int q) {
@@ -39004,7 +39125,7 @@ void BOTC_CannDrunkPickOpen (int q) {
     DialogControlSetVisible(g_pickClear, PlayerGroupSingle(cp), true);
     libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("【食人族 × 酒鬼】死者真身是酒鬼：选择食人族以为自己获得的镇民能力（实际醉酒，不会正确生效）"), PlayerGroupSingle(cp));
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(cp), true);
-    BOTC_PmStore(cp, "【食人族 × 酒鬼】" + BOTC_NameStr(q) + " 吃到了真实身份为酒鬼的玩家：从全部镇民中选一个欺骗他，选完后这份能力自动标记为醉酒（不会正确生效，可编造信息）；取消 = 不获得。");
+    BOTC_PmStore(cp, "【食人族×酒鬼】" + BOTC_NameStr(q) + " 吃到了真实身份为酒鬼的玩家：从全部镇民中选一个欺骗他，选完这份能力自动按醉酒处理（不会正确生效，可编造信息）；取消 = 不获得。");
 }
 
 // 【变脸师（117）】（用户 2026-11-10）：第二夜起每晚由说书人决定是否给予一项镇民能力；
@@ -39646,7 +39767,7 @@ void BOTC_RecogSend () {
     BOTC_RecogClose();
     if (g_poppyManualOn) {
         BOTC_SendRecognize();
-        BOTC_Notice(g_teller, "【罂粟种植者】已发送给 " + BOTC_NameStr(q) + "；继续点下一名收件人，或点【唤醒下一个】结束。");
+        BOTC_Notice(g_teller, "【罂粟种植者】已告诉 " + BOTC_NameStr(q) + "，可继续选下一名或点【唤醒下一个】。");
     }
 }
 
@@ -45074,7 +45195,7 @@ void BOTC_ForceNomOpen () {
     if (g_fnAN <= 0 || g_fnBN <= 0) {
         BOTC_Notice(g_teller, "【强制发起提名】现在没有可选的目标：请确认自由提名阶段已开始，或今天的名额已经用完。");
     } else {
-        BOTC_Notice(g_teller, "【强制发起提名】用法：先在目标1里选今天还没发起提名的活人（或能力生效且还有次数、仍在场的报丧女妖），再在目标2里选今天还没被提名过的玩家（可以是死人），点【发起提名】后他就会像正常提名一样对目标2发起提名。");
+        BOTC_Notice(g_teller, "【强制发起提名】目标1 选今天还没发起提名的活人（报丧女妖须能力生效且仍有次数），目标2 选今天还没被提名过的玩家（可以是死人），点【发起提名】。");
     }
     DialogSetVisible(g_fnDlg, PlayerGroupSingle(g_teller), true);
 }
@@ -45355,7 +45476,7 @@ void BOTC_ExecToggleAt (int q, int rpsOpp) {
         for (ob = 1; ob <= 13; ob += 1) {
             BOTC_GrimRender(ob);
         }
-        BOTC_PubAnnounce("【处决】说书人 被处决");
+        BOTC_PubAnnounce("【结果】说书人 被处决。");
         other = BOTC_AtheistTrueSeat();
         if (BOTC_TellerExecWinSide() == 0) {
             BOTC_Notice(g_teller, "说书人被处决：真无神论者（" + BOTC_NameStr(other) + "）此刻能力有效（死亡也算） → 善良阵营获胜，在场的邪恶一并落败。");
@@ -45413,7 +45534,7 @@ void BOTC_ExecToggleAt (int q, int rpsOpp) {
     if (g_fearTarget >= 2 && q == g_fearTarget && g_nomFromOf[q] >= 2 && g_nomFromOf[q] <= 13) {
         if (BOTC_HasAbility(g_nomFromOf[q], 102)) {
             if (BOTC_AbilityWorks(g_nomFromOf[q], 102) && !BOTC_SeatDead(g_nomFromOf[q])) {
-                BOTC_PubAnnounce("【处决】" + BOTC_NameStr(q) + " 被处决");
+                BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 被处决。");
                 BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 被处决（恐惧之灵）----");
                 BOTC_PmStore(g_teller, "【恐惧之灵】" + BOTC_NameStr(g_nomFromOf[q]) + " 提名的 " + BOTC_NameStr(q) + " 被处决（他当前选中的目标）→ 他的阵营落败，游戏结束。");
                 g_actorNoSwap = true;      // 【戏子（改）】恐惧之灵产生的胜负不反转
@@ -45446,7 +45567,7 @@ void BOTC_ExecToggleAt (int q, int rpsOpp) {
             return;
         }
         UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("【结果】" + BOTC_NameStr(q) + " 被处决（他本来就是尸体）"));
-    BOTC_PubAnnounce("【处决】" + BOTC_NameStr(q) + " 被处决");
+    BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 被处决。");
         BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 被处决（尸体）----");
         // 【镜像双子（64）】（用户 2026-09-21）：处决的是「两个双子里的善良一方」→ 邪恶获胜 ----
         //   ⚠ 哪怕他已经是尸体也算：亡骨魔把善良双子杀了，他（作为爪牙）保留着能力，
@@ -45506,7 +45627,7 @@ void BOTC_ExecToggleAt (int q, int rpsOpp) {
         if (!g_gameOver && BOTC_RiotGrandchildJinx(q)) {
             return;
         }
-        BOTC_PubAnnounce("【处决】" + BOTC_NameStr(q) + " 被处决");
+        BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 被处决。");
         BOTC_PmStore(g_teller, "【主谋加时】" + BOTC_NameStr(q) + " 被处决 → " + BOTC_AlignName(BOTC_WinAlignOf(q)) + "阵营落败。");
         if (BOTC_WinAlignOf(q) == 0) {
                 BOTC_ShowWin(1, "主谋" + BOTC_NameStr(q) + "的阴谋得逞，", "恶魔又从地狱里回来了。");
@@ -45563,7 +45684,7 @@ void BOTC_ExecAfterRps (int q) {
     //   原因（谁保的）只写进说书人私聊（用户 2026-09-20）
     // 维齐尔本人被处决：白天不会死亡，但这次处决仍然结束今天的提名。
     if (BOTC_VizierDayImmune(q)) {
-        BOTC_PubAnnounce("【处决】" + BOTC_NameStr(q) + " 被处决了，但不知道为什么，他并没有死亡。");
+        BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 被处决但未死亡。");
         BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 被处决（没有死亡）----");
         // 【炸弹人被处决但没死也触发】（用户 2026-11-18）
         if (BOTC_BoomdandyTrigger(q)) {
@@ -45599,7 +45720,7 @@ void BOTC_ExecAfterRps (int q) {
                 }
             }
         }
-        BOTC_PubAnnounce("【处决】" + BOTC_NameStr(q) + " 被处决了，但不知道为什么，他并没有死亡。");
+        BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 被处决但未死亡。");
         BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 被处决（没有死亡）----");
         // 【炸弹人被处决但没死也触发】（用户 2026-11-18）
         if (BOTC_BoomdandyTrigger(q)) {
@@ -45613,7 +45734,7 @@ void BOTC_ExecAfterRps (int q) {
     }
     // 弄臣（34）：「你第一次死亡时，你不会死」---- 自动生效
     if (BOTC_FoolSave(q)) {
-        BOTC_PubAnnounce("【处决】" + BOTC_NameStr(q) + " 被处决了，但不知道为什么，他并没有死亡。");
+        BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 被处决但未死亡。");
         BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 被处决（没有死亡）----");
         BOTC_PmStore(g_teller, "---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 被处决（弄臣免死）----");
         // 【炸弹人被处决但没死也触发】（用户 2026-11-18）
@@ -45638,7 +45759,7 @@ void BOTC_ExecAfterRps (int q) {
     hook = BOTC_SkinDeathHook(q);
     if (hook == 1) {
         if (!BOTC_PublicDead(q) && !BOTC_SeatDead(q)) {
-            BOTC_PubAnnounce("【处决】" + BOTC_NameStr(q) + " 被处决了，但不知道为什么，他并没有死亡。");
+            BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 被处决但未死亡。");
             BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 被处决（没有死亡）----");
             BOTC_PmStore(g_teller, "【画皮】已阻止 " + BOTC_NameStr(q) + " 的处决死亡，画皮重获能力。");
         }
@@ -45697,7 +45818,7 @@ void BOTC_TaowuExecAsk (int q) {
     // 【相克 · 梼杌 × 街头风琴手】（INDEX 187）：街头风琴手有能力时，说书人宣布"无人被处决"。
     for (i = 2; i <= 13; i += 1) {
         if (g_seatOn[i] && !BOTC_SeatDead(i) && BOTC_AbilityWorks(i, 140)) {
-            BOTC_PubAnnounce("【处决】今天似乎没有人被处决。");
+            BOTC_PubAnnounce("【结果】今天没有人被处决。");
             BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：街头风琴手有能力 → 无人被处决 ----");
             BOTC_PmStore(g_teller, "【梼杌×街头风琴手】街头风琴手有能力 → 宣布无人被处决。");
             if (g_phase != 0) {
@@ -45728,7 +45849,7 @@ void BOTC_TaowuExecPick (int q) {
         BOTC_PmStore(g_teller, "【梼杌×提线木偶】梼杌使提线木偶（" + BOTC_NameStr(q) + "）失去能力；梼杌得知对应的提线木偶是谁，但提线木偶仍以为自己是善良角色。");
     }
     BOTC_GrimRender(g_teller);
-    BOTC_PubAnnounce("【处决】" + BOTC_NameStr(g_taowuExecTarget) + " 被处决了，但不知道为什么，他并没有死亡。");
+    BOTC_PubAnnounce("【结果】" + BOTC_NameStr(g_taowuExecTarget) + " 被处决但未死亡。");
     BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(g_taowuExecTarget) + " 被处决（没有死亡）----");
     BOTC_PmStore(g_teller, "【梼杌】" + BOTC_NameStr(g_taowuExecTarget) + " 未死亡；" + BOTC_NameStr(q) + " 失去能力。");
     if (g_phase != 0) {
@@ -47117,7 +47238,7 @@ void BOTC_ExecApplyKillCore (int q) {
     // 【赶尸人活尸 · 第一次被处决】（用户 2026-11-22）：真实死亡已经在 MarkDeath 里记成活尸，
     //   广场仍显示存活 → 与魔鬼代言人 / 和平主义者等共用同一句公屏文案，不暴露免死来源。
     if (g_liveCorpse[q] && !g_deadShown[q]) {
-        BOTC_PubAnnounce("【处决】" + BOTC_NameStr(q) + " 被处决了，但不知道为什么，他并没有死亡。");
+        BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 被处决但未死亡。");
         BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 被处决（没有死亡）----");
         if (BOTC_BoomdandyTrigger(q)) {
             return;
@@ -47147,7 +47268,7 @@ void BOTC_ExecApplyKillCore (int q) {
     for (ob = 1; ob <= 13; ob += 1) {
         BOTC_GrimRender(ob);
     }
-    BOTC_PubAnnounce("【处决】" + BOTC_NameStr(q) + " 被处决");
+    BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 被处决。");
     BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 被处决 ----");
     BOTC_PmStore(g_teller, "【死亡类型】" + BOTC_NameStr(q) + "：" + BOTC_DeadKindStr(q) + "。");
     // 圣徒：被处决 → 他的阵营落败（中毒 / 酒鬼时失效）
@@ -47469,7 +47590,7 @@ void BOTC_PsyRpsAdvance () {
         return;
     }
     // 赢或平局：处决无事发生。
-    BOTC_PubAnnounce("【处决】" + BOTC_NameStr(q) + " 被处决了，但并没有死亡（猜拳未输）。");
+    BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 被处决但未死亡（猜拳未输）。");
     BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 被处决（猜拳未输，未死亡）----");
     BOTC_PmStore(g_teller, "【精神病患者猜拳】" + BOTC_NameStr(q) + " 没有输（" + resStr + "），处决无事发生。");
     BOTC_GrimRender(g_teller);
@@ -47547,7 +47668,7 @@ void BOTC_DeadMode () {
     libNtve_gf_SetDialogItemText(g_execBtn, StringToText("处决标记"), PlayerGroupSingle(g_teller));
     g_deadPick = true;
     libNtve_gf_SetDialogItemText(g_deadBtn, StringToText("死亡中"), PlayerGroupSingle(g_teller));
-    BOTC_Notice(g_teller, "【死亡标记】已进入死亡模式：点击玩家座位公布他的死亡；对已经死亡的玩家再次点击可以复活；对已经退出的玩家使用无效。再次点击按钮可取消死亡模式。");
+    BOTC_Notice(g_teller, "【死亡标记】点座位公布死亡，再点已死亡的座位复活；对已退出玩家无效，再点按钮取消。");
     // 用户 2026-09-19：跟【唤醒】一样挂一条长驻提示，说清楚怎么点、怎么取消
     BOTC_BigHintShow(1, "选择一个玩家公布他的死亡，再次点击死亡玩家复活他。");
 }
@@ -47999,7 +48120,7 @@ void BOTC_PublishDeathNow (int q) {
     for (ob = 1; ob <= 13; ob += 1) {
         BOTC_GrimRender(ob);
     }
-    BOTC_PubAnnounce("【死亡】" + BOTC_NameStr(q) + " 死亡");
+    BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 已死亡。");
     BOTC_BansheeAnnounce(q);
     BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 死亡 ----");
     BOTC_PmStore(g_teller, "【死亡类型】" + BOTC_NameStr(q) + "：" + BOTC_DeadKindStr(q) + "。");
@@ -48077,7 +48198,7 @@ void BOTC_SyncDeathFromTokCore (int q, int t) {
         BOTC_GrimRender(g_teller);
         // 白天手动记死亡时仍要当场公开；夜里留给天亮队列统一公开。
         if (!g_isNight) {
-            BOTC_PubAnnounce("【死亡】" + BOTC_NameStr(q) + " 死亡");
+            BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 已死亡。");
             BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 死亡 ----");
             BOTC_PmStore(g_teller, "【死亡类型】" + BOTC_NameStr(q) + "：" + BOTC_DeadKindStr(q) + "。");
         }
@@ -50396,7 +50517,7 @@ void BOTC_DeathToggleCore (int q, int kind, int byDemon, int srcRole) {
             BOTC_GrimRender(ob);
         }
         // 复活也要上公屏（聊天窗 + 公聊记录 + 字幕都由 BOTC_PubAnnounce 一次搞定）
-        BOTC_PubAnnounce("【复活】" + BOTC_NameStr(q) + " 复活");
+        BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 已复活。");
         BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 复活 ----");
         BOTC_PmStore(g_teller, "【死亡类型】" + BOTC_NameStr(q) + " 复活，类型清空。");
         return;
@@ -50431,7 +50552,7 @@ void BOTC_DeathToggleCore (int q, int kind, int byDemon, int srcRole) {
     }
     // 僵怖夜间死亡统一等天亮公开；其它手动死亡仍当场播报。
     if (!deferNightZombuul) {
-        BOTC_PubAnnounce("【死亡】" + BOTC_NameStr(q) + " 死亡");
+        BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 已死亡。");
         BOTC_BansheeAnnounce(q);
         BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 死亡 ----");
     }
@@ -51170,7 +51291,7 @@ void BOTC_HolySoulMarkSync () {
                 g_tokOn[(((g_teller * 14) + q) * 256) + 107] = true;
             }
         }
-        BOTC_PmStore(g_teller, "【圣洁之魂】场上邪恶玩家已比开局多一名或更多，已给所有善良玩家打上「禁止邪恶」。");
+        BOTC_PmStore(g_teller, "【圣洁之魂】邪恶人数超过开局，已给全体善良打上「禁止邪恶」。");
     }
 }
 
@@ -52990,7 +53111,7 @@ void BOTC_PlagueDoctorPick (int role) {
     g_pdRole = role + 1;
     if (role == 84) {
         // 【精神病患者】只能白天公开声称：白天点【声称/猜测】选「精神病患者」，再点一名玩家头像。
-        BOTC_PmStore(g_teller, "【瘟疫医生】说书人获得「精神病患者」能力：白天点【声称/猜测】选择精神病患者，再点一名玩家头像即可（不需要夜间入口）。");
+        BOTC_PmStore(g_teller, "【瘟疫医生】说书人获得「精神病患者」能力：白天点【声称/猜测】选择精神病患者，再点一名玩家头像即可。");
     }
     else {
         BOTC_PmStore(g_teller, "【瘟疫医生】说书人获得「" + g_roleName[role] + "」能力。夜间魔典上点【说书人：" + g_roleName[role] + "】使用。");
@@ -53380,7 +53501,7 @@ void BOTC_PointEnd () {
         BOTC_Notice(g_teller, "【全体指认】10 秒结束：本轮全员 0 票，没有可公布的结果。");
         return;
     }
-    BOTC_PubVoteLine("【全体指认】得票： " + s, 0);
+    BOTC_PubVoteLine("【全体指认】得票 " + s, 0);
     // 明细只进日志（每个玩家投给了谁），不在公聊公布。
     BOTC_VoteLogAdd(BOTC_PeriodStr() + " · 【全体指认】明细：" + detail);
     BOTC_PmStore(g_teller, "【全体指认】10 秒结束，得票： " + s + "；明细：" + detail);
@@ -53443,7 +53564,7 @@ void BOTC_FiddlerStart () {
     DialogSetVisible(g_grimDlg, PlayerGroupSingle(g_teller), true);
     g_grimOn[g_teller] = true;
     BOTC_BigNotice("小提琴比赛：请说书人指定存活恶魔");
-    BOTC_Notice(g_teller, "【小提琴手】已加入游戏：请点一名存活的恶魔玩家作为参赛者（假死状态的僵怖不可选）；再点【小提琴手】或列表里的【已添加】= 取消加入。");
+    BOTC_Notice(g_teller, "【小提琴手】已加入游戏：请点一名存活恶魔作为参赛者（假死僵怖不可选），再点【小提琴手】或列表【已添加】取消。");
     BOTC_PmStore(g_teller, "【小提琴手】中途加入流程已开始，等待说书人指定参赛恶魔。");
 }
 
@@ -53847,7 +53968,7 @@ void BOTC_BoomBlastKillOne (int q) {
     BOTC_MoonChildCheck(q, -1);
     BOTC_KlutzCheck(q, -1);
     BOTC_DeclareRender();
-    BOTC_PubAnnounce("【死亡】" + BOTC_NameStr(q) + " 死亡");
+    BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 已死亡。");
     BOTC_PmStore(g_teller, "【死亡类型】" + BOTC_NameStr(q) + "：" + BOTC_DeadKindStr(q) + "。");
     BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 死亡（炸弹人）----");
     for (i = 1; i <= 13; i += 1) {
@@ -54261,7 +54382,7 @@ void BOTC_VizierFearChat (int fearSeat) {
     if (g_member[(s * 14) + g_who[viz]]) {
         BOTC_AppendPm(g_who[fearSeat], "【相克】维齐尔也在本私聊中：他得知了恐惧之灵本轮选择的目标。");
         BOTC_AppendPm(g_who[viz], "【相克】恐惧之灵被唤醒，你被拉入本私聊。");
-        BOTC_PmStore(g_teller, "【维齐尔×恐惧之灵相克】已把维齐尔 " + BOTC_NameStr(viz) + " 拉入与恐惧之灵 " + BOTC_NameStr(fearSeat) + " 的私聊。");
+        BOTC_PmStore(g_teller, "【维齐尔×恐惧之灵相克】已把维齐尔 " + BOTC_NameStr(viz) + " 与恐惧之灵 " + BOTC_NameStr(fearSeat) + " 拉入同一条私聊。");
         BOTC_RefreshSessListAll();
     }
     else {
@@ -54718,9 +54839,12 @@ void BOTC_PmMirrorInfo (int p, string s) {
     g_chatWhoNow = 0;
     g_pmBoxOnlyNow = false;
     if (g_started) {
-        if (BOTC_SysCatOfText(s) >= 0) {
+        // 【前缀任意化】前缀可能是角色名 / 事件名，统一去掉这一层再加审计前缀，避免叠两个【】
+        if (StringSub(s, 1, 3) == "【") {
             close = StringFind(s, "】", false);
-            s = StringSub(s, close + 3, StringLength(s));
+            if (close >= 5) {
+                s = StringSub(s, close + 3, StringLength(s));
+            }
         }
         s = "【审计】私聊镜像·" + BOTC_NameStr(BOTC_PosOf(p)) + "：" + s;
     }
@@ -55294,7 +55418,7 @@ void BOTC_WraithNoteAnswer (int p, string s) {
     if (BOTC_HasAbility(seat, 180)) {
         return;
     }
-    cat = BOTC_SysCatOfText(s);
+    cat = BOTC_SysCatOfLine(s);
     if (cat != c_sysInfo && cat != c_sysResult) {
         return;
     }
@@ -58558,7 +58682,7 @@ void BOTC_GfPickOpen (int q) {
     BOTC_GfPickTitle(p);
     libNtve_gf_SetDialogItemText(g_pickClear, StringToText("确定（发送）"), PlayerGroupSingle(p));
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(p), true);
-    BOTC_PmStore(g_teller, "【教父】请点角色网格选 0~4 个本剧本的外来者（再点一次取消选中），选好点【确定（发送）】；一个都不选 = 告诉他「没有外来者」，点【取消】则什么都不发。");
+    BOTC_PmStore(g_teller, "【教父】点角色网格选 0~4 名外来者，选好点【确定】发送；不选 = 告诉他「没有外来者」，【取消】= 什么都不发。");
 }
 
 void BOTC_GfPickStateClear (int p) {
@@ -60425,7 +60549,7 @@ void BOTC_GolemKill (int q) {
         BOTC_PlaySfx("Marine_Death");
     }
     // 公屏和字幕只播「X 死亡」（不提魔像，用户 2026-09-26）
-    BOTC_PubAnnounce("【死亡】" + BOTC_NameStr(q) + " 死亡");
+    BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 已死亡。");
     BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 死亡 ----");
     BOTC_PmStore(g_teller, "【魔像】" + BOTC_NameStr(q) + " 因魔像的能力死亡。");
     for (ob = 1; ob <= 13; ob += 1) {
@@ -60518,7 +60642,7 @@ void BOTC_PsyAsk (int p, int q) {
         BOTC_TellerFocus();
         DialogSetVisible(g_slayDlg, PlayerGroupSingle(g_teller), true);
         // 【让发起人知道球在说书人手里】（用户 2026-11-11）：否则看起来像点了没反应
-        BOTC_Notice(BOTC_SeatPid(p), "已把精神病患者请求发给说书人：" + BOTC_NameStr(q) + "。等他说书人决定。");
+        BOTC_Notice(BOTC_SeatPid(p), "【信息】已把精神病患者请求发给说书人：" + BOTC_NameStr(q) + "。");
         // 走到这里的都是本次按「假声称 / 无神论者局」处理的情况：只给说书人一条私聊，不给发起人泄露真假。
         BOTC_PmStore(g_teller, "【精神病患者】" + BOTC_NameStr(p) + " 声称要杀 " + BOTC_NameStr(q) + "，由你决定是否触发。");
         return;
@@ -61479,7 +61603,7 @@ void BOTC_SlayAsk (int p, int q) {
         BOTC_TellerFocus();
         DialogSetVisible(g_slayDlg, PlayerGroupSingle(g_teller), true);
         // 发起人那边给个提示：让他知道球在说书人手里
-        BOTC_Notice(BOTC_SeatPid(p), "已把猎杀请求发给说书人：" + BOTC_NameStr(q) + "。等他说书人决定。");
+        BOTC_Notice(BOTC_SeatPid(p), "【信息】已把猎杀请求发给说书人：" + BOTC_NameStr(q) + "。");
         // 【只有有能力的人才提醒】（用户 2026-11-04）：假声称不写私聊；中毒 / 醉酒 / 已失去能力额外提醒
         if (BOTC_HasAbility(p, 10)) {
             if (BOTC_SlayCanKill(p)) {
@@ -64035,7 +64159,7 @@ void BOTC_MiFnSend () {
             BOTC_PmStore(g_teller, "（" + BOTC_NameStr(seat) + " 处于醉酒/中毒状态：按规则该报一个假孙子，脚本不自动改，你自己决定报谁。）");
         }
         BOTC_InfoSend(seat, BOTC_InfoSeatRoleLine(a, g_miFnRole), "");
-        BOTC_PmStore(g_teller, "【祖母】已把孙子发给 " + BOTC_NameStr(seat) + "：" + BOTC_NameStr(a) + "（" + g_roleName[g_miFnRole] + "），token 也打好了。");
+        BOTC_PmStore(g_teller, "【祖母】已告诉 " + BOTC_NameStr(seat) + "：" + BOTC_NameStr(a) + "（" + g_roleName[g_miFnRole] + "），token 已打。");
         g_miSeat = 0;
         g_miRole = -1;
         BOTC_GrimRender(g_teller);
@@ -66867,7 +66991,7 @@ void BOTC_ManInfoOk () {
         g_tokOn[(((g_teller * 14) + g_evilA) * 256) + 135] = true;
         BOTC_GrimRender(g_teller);
         BOTC_InfoSend(seat, BOTC_InfoSeatNumPairLine(g_evilB, g_evilA), "");
-        BOTC_PmStore(g_teller, "【店小二】已把醉酒 " + BOTC_NameStr(g_evilB) + " 和熟客 " + BOTC_NameStr(g_evilA) + " 的座位号告诉 " + BOTC_NameStr(seat) + "。");
+        BOTC_PmStore(g_teller, "【店小二】已告诉 " + BOTC_NameStr(seat) + "：醉酒 " + BOTC_NameStr(g_evilB) + "、熟客 " + BOTC_NameStr(g_evilA) + "。");
         return;
     }
     // 【店小二（115）· 假扮 / 标记缺失】（用户 2026-11-21）：两个框 = 他要得知的两名玩家。
@@ -67017,7 +67141,7 @@ void BOTC_ManInfoOk () {
         }
         BOTC_InfoSeat(seat, "【信息】你得知" + s2);
         if (tru >= 2 && BOTC_SeatTeam(tru) == 3) {
-            BOTC_PmStore(g_teller, "【解谜大师】已告诉 " + BOTC_NameStr(seat) + "（猜中 · 恶魔座位号）：" + s2 + "。");
+            BOTC_PmStore(g_teller, "【解谜大师】已告诉 " + BOTC_NameStr(seat) + "（猜中，恶魔座位号）：" + s2 + "。");
         }
         else {
             BOTC_PmStore(g_teller, "【解谜大师】已告诉 " + BOTC_NameStr(seat) + "（错误信息）：" + s2 + "。");
@@ -67187,7 +67311,7 @@ void BOTC_ManInfoOk () {
             BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             s2 = "【信息】你得知" + BOTC_NameStr(g_evilA) + " 是提线木偶。";
             BOTC_LunInfoAdd(seat, BOTC_NameStr(g_evilA) + "是提线木偶");
-            BOTC_PmStore(g_teller, "【疯子·假提线】已发给 " + BOTC_NameStr(seat) + "：「" + s2 + "」");
+            BOTC_PmStore(g_teller, "【疯子·假提线】已告诉 " + BOTC_NameStr(seat) + "：「" + s2 + "」。");
             g_miSeat = 0;
             g_miRole = -1;
             g_miKind = 0;
@@ -67288,7 +67412,7 @@ void BOTC_ManInfoOk () {
             s2 = "【信息】你得知" + BOTC_NameStr(g_evilA) + " 是疯子。";
             // 分散发送（用户 2026-12-14）：假疯子确认后立即单独私聊发给疯子。
             BOTC_LunInfoAdd(seat, BOTC_NameStr(g_evilA) + "是疯子");
-            BOTC_PmStore(g_teller, "【疯子·假疯子】已发给 " + BOTC_NameStr(seat) + "：「" + s2 + "」");
+            BOTC_PmStore(g_teller, "【疯子·假疯子】已告诉 " + BOTC_NameStr(seat) + "：「" + s2 + "」。");
             g_lunFake[seat] = g_evilA;
             g_miSeat = 0;
             g_miRole = -1;
@@ -67638,7 +67762,7 @@ void BOTC_ManInfoOk () {
         BOTC_InfoSend(seat, BOTC_InfoNumLine(n), "");
         g_juggUsed[seat] = true;       // 得过信息了：这一局不再唤醒他
     }
-    BOTC_PmStore(g_teller, "已把「" + IntToString(n) + "」发给 " + BOTC_NameStr(seat) + "（" + BOTC_SeatRoleStr(seat) + "）。");
+    BOTC_PmStore(g_teller, "【信息】已告诉 " + BOTC_NameStr(seat) + "：「" + IntToString(n) + "」（" + BOTC_SeatRoleStr(seat) + "）。");
     g_miSeat = 0;
     g_miRole = -1;
 }
@@ -67781,7 +67905,7 @@ void BOTC_ManInfoYesNo (int yes) {
         }
         BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
         BOTC_InfoSeat(seat, ans);
-        BOTC_PmStore(g_teller, "【村夫】已把「" + ans + "」发给 " + BOTC_NameStr(seat) + "。");
+        BOTC_PmStore(g_teller, "【村夫】已告诉 " + BOTC_NameStr(seat) + "：「" + ans + "」。");
         // 【村夫 × 数学家】（用户 2026-12-17）：答案和目标的登记阵营不符 → 记一格「未正常生效」
         //   （目标在弹窗那一刻就存下来了：g_miTarget / g_miTargetAlign）
         if (g_miTargetAlign >= 0) {
@@ -67865,7 +67989,7 @@ void BOTC_ManInfoYesNo (int yes) {
         if (tru >= 0 && tru != yes) {
             BOTC_MalfNote(seat, "答的和真身不符");
         }
-        BOTC_PmStore(g_teller, "已把「" + ans + "」发给 " + BOTC_NameStr(seat) + "。");
+        BOTC_PmStore(g_teller, "【信息】已告诉 " + BOTC_NameStr(seat) + "：「" + ans + "」。");
         g_miSeat = 0;
         g_miRole = -1;
         return;
@@ -67888,7 +68012,7 @@ void BOTC_ManInfoYesNo (int yes) {
     BOTC_InfoSeat(seat, "【信息】你得知" + ans);
     // 【说书人回执带目标】（用户 2026-12-23）：只写「发给谁」看不出这次验的是哪两个座位，
     //   g_miExtra 在 BOTC_ManInfoOpen(seat, 5, ...) 时存的就是「A / B」两名目标。
-    BOTC_PmStore(g_teller, "【占卜师】" + BOTC_NameStr(seat) + " 验了 " + who + "，已把「" + ans + "」发给他。");
+    BOTC_PmStore(g_teller, "【占卜师】已告诉 " + BOTC_NameStr(seat) + "：" + who + " 的验人结果「" + ans + "」。");
     g_miSeat = 0;
     g_miRole = -1;
 }
@@ -68335,7 +68459,7 @@ void BOTC_JudgeAnswer (int yes) {
         }
         else {
             if (b == 1) {
-                BOTC_PubAnnounce("【处决】" + BOTC_NameStr(a) + " 被处决了，但不知道为什么，他并没有死亡。");
+                BOTC_PubAnnounce("【结果】" + BOTC_NameStr(a) + " 被处决但未死亡。");
                 BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(a) + " 被处决（没有死亡）----");
                 // 【炸弹人被处决但没死也触发】（用户 2026-11-18）
                 if (BOTC_BoomdandyTrigger(a)) {
@@ -73550,7 +73674,7 @@ void BOTC_SummonerDeathJudge () {
         return;
     }
     g_hagNoDemonKill = true;
-    BOTC_PmStore(g_teller, "【召唤师】场上已有 2 名存活恶魔 → 今晚恶魔自己的刀不立即结算；所有恶魔行动结束后会插入「生死无常」步骤：先多选阻止哪些恶魔目标不死，再多选任意玩家造成额外死亡。");
+    BOTC_PmStore(g_teller, "【召唤师】已有 2 名存活恶魔，今晚恶魔的刀不立即结算；恶魔行动后进入「生死无常」：先选不死的目标，再选额外死亡。");
 }
 
 bool BOTC_SummonerCanUseRole (int role) {
@@ -73622,7 +73746,7 @@ void BOTC_SummonerFail () {
     if (g_gameOver || !g_started) {
         return;
     }
-    BOTC_NoticeKeep(g_teller, "【召唤师】本次没有成功创造恶魔。按当前项目口径，不自动判定善良胜利；是否因失去能力、死亡或其他规则获胜，由说书人手动裁定。");
+    BOTC_NoticeKeep(g_teller, "【召唤师】本次没有成功创造恶魔，是否因失去能力、死亡或其他规则获胜由说书人裁定。");
 }
 
 bool BOTC_SummonerLmCheck (int target, int role) {
@@ -76134,7 +76258,7 @@ void BOTC_RevPairEstablish () {
     g_revFirstNightPending = false;
     BOTC_PubAnnounce("【革命者】" + BOTC_NameStr(a) + " 与 " + BOTC_NameStr(b)
         + " 已公开结为同伴，本局始终保持同一阵营。");
-    BOTC_PubAnnounce("【革命者】两名同伴的二人专属私聊在公聊、提名和夜晚不受普通阶段限制；仍需正常申请并经对方同意，第三名非说书人加入后失效。");
+    BOTC_PubAnnounce("【革命者】两名同伴的二人私聊不受公聊、提名、夜晚的阶段限制，仍需对方同意，第三名非说书人加入后失效。");
     BOTC_RevTokSync();
     BOTC_RevCacheBump();
     BOTC_GrimRender(g_teller);
@@ -77023,7 +77147,7 @@ void BOTC_RevMidToggle () {
         }
         return;
     }
-    BOTC_Notice(g_teller, "【革命者】已启用；进入首夜后不会自动弹窗，请点击【自动唤醒下一个】开始选择两名无需相邻的同阵营玩家。任一方拒绝将直接移除革命者，15 秒未选择默认同意。");
+    BOTC_Notice(g_teller, "【革命者】已启用，请点【自动唤醒下一个】选两名同阵营玩家；任一方拒绝即移除革命者，15 秒未选择默认同意。");
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -77424,7 +77548,7 @@ bool BOTC_NonWakeOrderStep (int beforeOrd) {
             BOTC_PmStore(g_teller, "【小怪宝】爪牙已在恶人频道集合：确认由谁照看小怪宝，并给他打上「是恶魔（小怪宝）」；首夜不结算死亡。");
         }
         else {
-            BOTC_PmStore(g_teller, "【小怪宝】爪牙已在恶人频道集合：确认由谁照看小怪宝（换人请改「是恶魔（小怪宝）」标记），随后点【唤醒下一个】选择今晚因小怪宝死亡的玩家。");
+            BOTC_PmStore(g_teller, "【小怪宝】爪牙已在恶人频道集合，请确认照看者（换人请改「是恶魔（小怪宝）」标记），再点【唤醒下一个】选今晚死亡的玩家。");
             g_lmPendNight = g_nightNum;
         }
         return true;
@@ -77681,7 +77805,7 @@ void BOTC_AutoWakeNext () {
     // 【唤醒下一个 · 1 秒冷却】：连点第二下会立刻收回上一位、直接跳到下一位，
     //   等于把上一位的行动整段跳过；这里用 2 拍（0.5 秒一拍 = 1 秒）内置冷却挡住手抖连点。
     if (g_wakeCd > 0) {
-        BOTC_Notice(g_teller, "点太快了：唤醒有 1 秒冷却，请 " + IntToString((g_wakeCd + 1) / 2) + " 秒后再点。");
+        BOTC_Notice(g_teller, "【唤醒】冷却中，还需 " + IntToString((g_wakeCd + 1) / 2) + " 秒。");
         return;
     }
     g_wakeCd = 2;
@@ -79838,7 +79962,7 @@ void BOTC_SkillOpen (int p) {
     DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), true);
     BOTC_SkillRender(p);      // 先显示面板再刷槽位：免得显示动作把子控件的显隐覆盖掉
     if (BOTC_ComboRole(r)) {
-        BOTC_Notice(BOTC_SeatPid(p), "请选择目标1和角色");
+        BOTC_Notice(BOTC_SeatPid(p), "请选择目标和角色。");
     }
     else {
         BOTC_Notice(BOTC_SeatPid(p), BOTC_SkillPickTextFor(p));
@@ -80808,7 +80932,7 @@ void BOTC_LivingCorpseRevealNow (int q) {
     for (ob = 1; ob <= 13; ob += 1) {
         BOTC_GrimRender(ob);
     }
-    BOTC_PubAnnounce("【死亡】" + BOTC_NameStr(q) + " 死亡");
+    BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 已死亡。");
     BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 死亡 ----");
     BOTC_PmStore(g_teller, "【活尸】" + BOTC_NameStr(q) + " 的真实死亡已经公开。这次的死因沿用首次死亡，不重复触发死亡时能力。");
     BOTC_DeclareRender();
@@ -80943,7 +81067,7 @@ int BOTC_SkinDeathHook (int q) {
         g_skinNoRefresh = false;
         BOTC_SkinLinkClear(p, false);
         if (wasVisibleDead) {
-            BOTC_PubAnnounce("【复活】" + BOTC_NameStr(q) + " 复活");
+            BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 已复活。");
             BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 复活 ----");
         }
         BOTC_InfoSeat(p, "【画皮】你阻止了 " + BOTC_NameStr(q) + " 的死亡，重获能力。");
@@ -82472,7 +82596,7 @@ void BOTC_LeviathanDayCheck () {
         }
         g_levDayAnnounced = true;
     }
-    BOTC_PubAnnounce("利维坦在场，现在是第 " + IntToString(g_dayNum) + " 个白天。");
+    BOTC_PubAnnounce("【利维坦】现在是第 " + IntToString(g_dayNum) + " 个白天。");
     // 第五天白天只更新 token，不结算；第五天之后进入任何白天时都立刻检查胜利。
     if (g_dayNum > 5) {
         BOTC_LeviathanTokenWin();
@@ -82983,7 +83107,7 @@ void BOTC_PacifistAnswer (int ans) {
         BOTC_GrimRender(g_teller);
         BOTC_PmStore(g_teller, "【和平主义者】已为 " + BOTC_NameStr(q) + " 打上「处决不死（和平主义者）」标记。");
         // 走免死流程：公屏播报 + 结束提名
-        BOTC_PubAnnounce("【处决】" + BOTC_NameStr(q) + " 被处决了，但不知道为什么，他并没有死亡。");
+        BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 被处决但未死亡。");
         BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 被处决（没有死亡）----");
         // 【炸弹人被处决但没死也触发】（用户 2026-11-18）
         if (BOTC_BoomdandyTrigger(q)) {
@@ -85925,7 +86049,7 @@ void BOTC_WitchNomCheck (int by) {
         BOTC_GrimRender(ob);
     }
     // 公屏和字幕只播「X 死亡」（不提女巫，谁都不知道是他干的，用户 2026-09-21）
-    BOTC_PubAnnounce("【死亡】" + BOTC_NameStr(by) + " 死亡");
+    BOTC_PubAnnounce("【结果】" + BOTC_NameStr(by) + " 已死亡。");
     BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(by) + " 死亡 ----");
     BOTC_PmStore(g_teller, "【女巫】" + BOTC_NameStr(by) + " 因诅咒死亡（他的提名照常继续）。");
     BOTC_DiagStore(g_teller, "【诊断】" + BOTC_NameStr(by) + " 被女巫诅咒致死（公屏只播了「死亡」）。");
@@ -86218,7 +86342,7 @@ void BOTC_HagApply (int who, int role) {
     //   按「麻脸巫婆 × 异端分子」的相克，麻脸巫婆不能创造隐士。
     if (role == 174 && BOTC_BoardHasRole(101)) {
         g_hagActor = 0;
-        BOTC_PmStore(g_teller, "【麻脸巫婆】角色列表里有「异端分子」→ 隐士因此拥有异端分子能力；按「麻脸巫婆 × 异端分子」相克，不能创造隐士，这次改造失败。");
+        BOTC_PmStore(g_teller, "【麻脸巫婆】角色列表里有「异端分子」，隐士因此拥有该能力；按「麻脸巫婆×异端分子」相克，不能创造隐士，改造失败。");
         return;
     }
     hagSeat = g_hagActor;
@@ -86287,7 +86411,7 @@ void BOTC_HagApplyReal (int who, int role) {
     // 【相克 · 麻脸巫婆 × 异端分子 → 隐士】兜底再判一次（跨阵营二次确认 / 认知身份重选会直接走到这里）。
     if (role == 174 && BOTC_BoardHasRole(101)) {
         g_hagActor = 0;
-        BOTC_PmStore(g_teller, "【麻脸巫婆】角色列表里有「异端分子」→ 隐士因此拥有异端分子能力；按「麻脸巫婆 × 异端分子」相克，不能创造隐士，这次改造失败。");
+        BOTC_PmStore(g_teller, "【麻脸巫婆】角色列表里有「异端分子」，隐士因此拥有该能力；按「麻脸巫婆×异端分子」相克，不能创造隐士，改造失败。");
         return;
     }
     oldR = BOTC_SeatTrueRole(who);
@@ -87624,11 +87748,11 @@ void BOTC_BluffGiveTo (int q, int r1, int r2, int r3) {
     g_bluffGot[who] = true;
     if (replaced) {
         BOTC_Notice(who, "说书人重新给了你不在场身份，以这次为准，看右下角面板。");
-        BOTC_PmStore(g_teller, "【不在场身份】已发给 " + BOTC_NameStr(q) + "：" + BOTC_BluffRoleNames(r1, r2, r3) + "（覆盖了上一次发给他的身份）。");
+        BOTC_PmStore(g_teller, "【不在场身份】已告诉 " + BOTC_NameStr(q) + "：" + BOTC_BluffRoleNames(r1, r2, r3) + "（覆盖上一次）。");
     }
     else {
         BOTC_Notice(who, "说书人给了你不在场身份，看右下角面板。");
-        BOTC_PmStore(g_teller, "【不在场身份】已发给 " + BOTC_NameStr(q) + "：" + BOTC_BluffRoleNames(r1, r2, r3) + "。");
+        BOTC_PmStore(g_teller, "【不在场身份】已告诉 " + BOTC_NameStr(q) + "：" + BOTC_BluffRoleNames(r1, r2, r3) + "。");
     }
     if (n < 3) {
         BOTC_PmStore(g_teller, "【不在场身份】本剧本不在场的善良角色只有 " + IntToString(n) + " 个，已按空位发送（剩余位置留空）。");
@@ -89276,7 +89400,7 @@ void BOTC_DawnRevealCore (int q, int kind) {
         for (ob = 1; ob <= 13; ob += 1) {
             BOTC_GrimRender(ob);
         }
-        BOTC_PubAnnounce("【复活】" + BOTC_NameStr(q) + " 复活");
+        BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 已复活。");
         BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 复活 ----");
         BOTC_PmStore(g_teller, "【天亮】" + BOTC_NameStr(q) + " 带着「复活」标记 → 自动复活。");
         BOTC_SailorSync();
@@ -89302,7 +89426,7 @@ void BOTC_DawnRevealCore (int q, int kind) {
     for (ob = 1; ob <= 13; ob += 1) {
         BOTC_GrimRender(ob);
     }
-    BOTC_PubAnnounce("【死亡】昨晚，" + BOTC_NameStr(q) + " 死亡");
+    BOTC_PubAnnounce("【结果】昨晚 " + BOTC_NameStr(q) + " 已死亡。");
     if (!g_liveCorpse[q]) {
         BOTC_BansheeAnnounce(q);
     }
@@ -91449,7 +91573,7 @@ bool BOTC_ImpPromote () {
         }
     }
     if (n <= 0) {
-        BOTC_NoticeKeep(g_teller, "小恶魔自刀死了，场上没有活着的爪牙，邪恶方没人可传。");
+        BOTC_NoticeKeep(g_teller, "【传位】小恶魔自杀，场上没有存活爪牙，无法传位。");
         return false;         // 没人接位：交给调用方按胜负条件判（没有恶魔 → 善良胜）
     }
     // 手动说书：弹传位面板，说书人点一名爪牙接位（身份面板也顺手解锁，兜底用）
@@ -94017,7 +94141,7 @@ void BOTC_SwapApply (int p) {
         return;
     }
     if (g_swapCd[p] > 0) {
-        BOTC_Notice(p, "换说书人申请冷却中：还需 " + IntToString((g_swapCd[p] + 1) / 2) + " 秒。");
+        BOTC_Notice(p, "【换说书人】冷却中，还需 " + IntToString((g_swapCd[p] + 1) / 2) + " 秒。");
         return;
     }
     for (i = g_swapHead; i != g_swapTail; i = (i + 1) % 14) {
@@ -94243,7 +94367,7 @@ bool BOTC_DeclareCdBlocked (int p) {
         return false;
     }
     sec = (g_declareCd[p] + 1) / 2;
-    BOTC_Notice(p, "【声称】冷却中：还需 " + IntToString(sec) + " 秒才能再声称。");
+    BOTC_Notice(p, "【声称】冷却中，还需 " + IntToString(sec) + " 秒。");
     return true;
 }
 
@@ -94464,22 +94588,22 @@ void BOTC_SeatPickTimeout (int p) {
     // 屏蔽（内部会连带退出 g_pmPick 那套魔典选人模式）
     if (g_blockPick[p]) {
         BOTC_BlockEnd(p);
-        BOTC_NoticeSub(p, "屏蔽：15 秒内没有选择座位，已自动取消。");
+        BOTC_NoticeSub(p, "【屏蔽】15 秒内未选择，已自动取消。");
         return;
     }
     if (g_pmPick[p]) {
         BOTC_PmPickEnd(p);
-        BOTC_NoticeSub(p, "发起私聊：15 秒内没有选择座位，已自动取消。");
+        BOTC_NoticeSub(p, "【私聊】15 秒内未选择，已自动取消。");
         return;
     }
     if (g_kickMode == p) {
         g_kickMode = 0;
         BOTC_DeclareRender();
-        BOTC_NoticeSub(p, "踢出玩家：15 秒内没有选择座位，已自动取消。");
+        BOTC_NoticeSub(p, "【踢出】15 秒内未选择，已自动取消。");
     }
     if (g_askPick[p]) {
         g_askPick[p] = false;
-        BOTC_NoticeSub(p, "换座位：15 秒内没有选择座位，已自动取消。");
+        BOTC_NoticeSub(p, "【换座】15 秒内未选择，已自动取消。");
     }
     if (g_invitePick && g_inviteBy == p) {
         g_invitePick = false;
@@ -110536,7 +110660,7 @@ void BOTC_AlcBorrowOpen (int p) {
     //   按相克规则，本应获得间谍/寡妇能力时改为该角色一定在场，炼金术士不获得该能力。
     //   这里直接把两个按钮藏掉；若本局确实没有该角色，提醒说书人按「一定在场」处理。
     if (!BOTC_RoleInPlay(18) || !BOTC_RoleInPlay(75)) {
-        BOTC_PmStore(g_teller, "【炼金术士×间谍/寡妇】按相克规则，炼金术士不能借用间谍或寡妇的能力；若本应获得该能力，改为该角色一定在场（可手工调整魔典）。");
+        BOTC_PmStore(g_teller, "【炼金术士×间谍/寡妇】相克：炼金术士不能借用间谍或寡妇的能力，改为该角色一定在场（可手工调整魔典）。");
     }
     // 【炼金术士 × 街头风琴手】（INDEX 120）：若炼金获得街头风琴手能力，街头风琴手一定在场；
     //   若两者都清醒，改为都醉酒。街头风琴手是镇民不在爪牙面板中，此处仅提示说书人注意。
@@ -110549,13 +110673,13 @@ void BOTC_AlcBorrowOpen (int p) {
     }
     // 【炼金术士 × 蛊雕】（INDEX 170）：本应获得蛊雕能力时，改为蛊雕一定在场。
     if (BOTC_RoleInPlay(162)) {
-        BOTC_PmStore(g_teller, "【炼金术士×蛊雕】若炼金本应获得蛊雕能力，改为蛊雕一定在场；每次处决后炼金可公开猜测蛊雕，猜对则恶魔当晚必须选择蛊雕。");
+        BOTC_PmStore(g_teller, "【炼金术士×蛊雕】相克：改为蛊雕一定在场；每次处决后炼金可公开猜测蛊雕，猜对则恶魔当晚必须选择蛊雕。");
     }
     // 【炼金术士 × 亡魂】（INDEX 180）：本应获得亡魂能力时不会拥有该能力，改为亡魂一定在场；
     //   每次处决后存活的炼金术士可以公开猜测一名存活玩家是亡魂，猜对则恶魔当晚必须选择亡魂。
     //   项目里没有自动结算这条猜测的流程（与蛊雕同口径），这里只提醒说书人手工处理。
     if (BOTC_RoleInPlay(180)) {
-        BOTC_PmStore(g_teller, "【炼金术士×亡魂】若炼金本应获得亡魂能力，他不获得该能力，改为亡魂一定在场；每次处决后存活的炼金术士可以公开猜测一名存活玩家是亡魂，猜对则恶魔当晚必须选择亡魂（请按这条手工结算）。");
+        BOTC_PmStore(g_teller, "【炼金术士×亡魂】相克：炼金不获得亡魂能力，改为亡魂一定在场；每次处决后存活的炼金可公开猜测谁是亡魂，猜对则恶魔当晚必须选择亡魂。");
     }
     // 【炼金术士 × 主谋】（INDEX 047）：本应获得主谋能力时，改为主谋一定不在场。
     if (BOTC_RoleInPlay(42)) {
@@ -113755,11 +113879,11 @@ void BOTC_CustomToggle (int i) {
     if (r == 130) { BOTC_BootleggerEditRefresh(); }
     // 【邪恶茶会（173）】（用户 2026-12-04）：自定义剧本页面点选时使用 BOTC_PubAnnounceWrap 公屏播报 + 自动换行
     if (r == 173) {
-        BOTC_PubAnnounceWrap("【邪恶茶会】", "首个夜晚在书生的恶魔信息步骤之后、戏子之前，将建立除提线木偶外所有爪牙和恶魔的茶会私聊；点击【唤醒下一个】或【已行动完毕】时自动解散。若当前为小怪宝规则、当前恶魔包含小怪宝，或场上存在罂粟种植者能力者、魔术师能力者或疯子，则不建立，且以上情况开局不发送全场公告，仅私聊提醒说书人原因。");
+        BOTC_PubAnnounceWrap("【邪恶茶会】", "首个夜晚在书生恶魔信息后、戏子前建立（不含提线木偶），点【唤醒下一个】或【已行动完毕】解散；小怪宝规则 / 恶魔含小怪宝 / 有罂粟种植者、魔术师、疯子时不建立。");
     }
     // 【疯子助手（175）】（用户 2026-12-04）：自定义剧本页面点选时公屏播报 + 自动换行
     if (r == 175) {
-        BOTC_PubAnnounceWrap("【疯子助手】", "疯子获得的爪牙 / 提线木偶信息（包括假提线木偶），会同步私聊给全场所有真恶魔和真爪牙；无论疯子是否真的在场，开局都会单独播报这条规则。提线木偶本人、疯子本人不会收到重复副本。");
+        BOTC_PubAnnounceWrap("【疯子助手】", "疯子获得的爪牙 / 提线木偶信息（含假提线木偶）会同步给全场真恶魔和真爪牙，提线木偶本人和疯子本人不重复收。");
     }
     BOTC_CustomRender();
     // 【暴风捕手（113）】（用户 2026-10-10）：加他的时候直接进「点一个角色」模式 —— 那一个角色就是他保护的对象
@@ -117371,10 +117495,10 @@ bool BOTC_MarionetteHoldNow () {
     g_marionettePendingSeat = mq;
     g_marionettePendingRole = g_mark[(g_teller * 14) + mq];
     if (g_lmOn) {
-        BOTC_NoticeKeep(g_teller, "【提线木偶】小怪宝局没有恶魔座位：木偶暂不落位，「是提线木偶」先不放到任何人身上；带宝者（恶魔）首次确定时会自动落到他的邻座善良玩家身上。");
+        BOTC_NoticeKeep(g_teller, "【提线木偶】小怪宝局没有恶魔座位，木偶暂不落位；带宝者确定后自动落到他的邻座善良玩家身上。");
     }
     else {
-        BOTC_NoticeKeep(g_teller, "【提线木偶】召唤师局没有恶魔座位：木偶暂不落位，「是提线木偶」先不放到任何人身上；恶魔首次出现时会自动落到他的邻座善良玩家身上。");
+        BOTC_NoticeKeep(g_teller, "【提线木偶】召唤师局没有恶魔座位，木偶暂不落位；恶魔出现后自动落到他的邻座善良玩家身上。");
     }
     return true;
 }
@@ -117450,7 +117574,7 @@ void BOTC_MarionetteSeatAlign () {
             }
         }
         if (cand < 2) {
-            BOTC_PmStore(g_teller, "【提线木偶】恶魔两侧没有可落位的善良玩家（已排除已死 / 已带认知 token 的座位），请手动把「是提线木偶」标记放到恶魔邻座的善良玩家身上。");
+            BOTC_PmStore(g_teller, "【提线木偶】恶魔两侧没有可落位的善良玩家（已排除死亡 / 已有认知 token 的座位），请手动把「是提线木偶」放到恶魔邻座的善良玩家身上。");
         }
         else {
             BOTC_MarionetteMove(mq, cand);   // 原格本来就没有 118：等于直接放到接手者身上
@@ -122984,7 +123108,7 @@ void BOTC_BluffSendToDemons () {
             BOTC_NoticeBox(g_teller, "场上没有可接收的召唤师。");
         }
         else {
-            BOTC_PmStore(g_teller, "【不在场身份】已发给 " + IntToString(n) + " 名召唤师（逐条记录见上）。");
+            BOTC_PmStore(g_teller, "【不在场身份】已告诉 " + IntToString(n) + " 名召唤师（明细见上）。");
         }
         return;
     }
@@ -123013,7 +123137,7 @@ void BOTC_BluffSendToDemons () {
         BOTC_NoticeBox(g_teller, "没有符合条件的恶魔（带「是疯子」或「是哲学家」的会跳过）。");
     }
     else {
-        BOTC_PmStore(g_teller, "【不在场身份】已发给 " + IntToString(n) + " 名恶魔（逐条记录见上）。");
+        BOTC_PmStore(g_teller, "【不在场身份】已告诉 " + IntToString(n) + " 名恶魔（明细见上）。");
     }
 }
 
@@ -123063,7 +123187,7 @@ void BOTC_BluffSendToAllMinions () {
         BOTC_NoticeBox(g_teller, "场上没有爪牙（提线木偶不算）。");
         return;
     }
-    BOTC_PmStore(g_teller, "【不在场身份】已发给 " + IntToString(n) + " 名爪牙（逐条记录见上）。");
+    BOTC_PmStore(g_teller, "【不在场身份】已告诉 " + IntToString(n) + " 名爪牙（明细见上）。");
 }
 
 // 【发送给所有疯子】（用户 2026-11-06）：真疯子 + 带「是疯子」的哲学家都算，统一发当前已选身份。
@@ -123089,7 +123213,7 @@ void BOTC_BluffSendToAllLunatics () {
         BOTC_NoticeBox(g_teller, "场上没有疯子。");
         return;
     }
-    BOTC_PmStore(g_teller, "【不在场身份】已发给 " + IntToString(n) + " 名疯子（逐条记录见上）。");
+    BOTC_PmStore(g_teller, "【不在场身份】已告诉 " + IntToString(n) + " 名疯子（明细见上）。");
 }
 
 // 【发放给所有隐士】（用户 2026-12-23）：疯子与隐士在同一剧本、且隐士在场时，
@@ -123117,7 +123241,7 @@ void BOTC_BluffSendToAllHermits () {
         BOTC_NoticeBox(g_teller, "场上没有隐士。");
         return;
     }
-    BOTC_PmStore(g_teller, "【不在场身份】已发给 " + IntToString(n) + " 名隐士（逐条记录见上）。");
+    BOTC_PmStore(g_teller, "【不在场身份】已告诉 " + IntToString(n) + " 名隐士（明细见上）。");
 }
 
 // 【打开发送目标选择】（用户 2026-11-06，2026-11-08 改为按场上判断）：只给说书人；
@@ -123617,9 +123741,9 @@ void BOTC_NomTally () {
         q = g_seatList[t];
         if (g_vote[q] == 1 && BOTC_ButlerVoteCounts(q)) {
             if (k > 0) {
-                s = s + ",";
+                s = s + " ";
             }
-            s = s + IntToString(q - 1);
+            s = s + "[" + IntToString(q - 1) + "]";
             if (BOTC_BansheeVoteWeight(q) > 1) {
                 s = s + "（2票）";
             }
@@ -123629,17 +123753,17 @@ void BOTC_NomTally () {
     if (k == 0) {
         s = s + "无";
     }
-    s = s + " 号）／弃权 " + IntToString(no) + "／未投 " + IntToString(none) + "｜需 " + IntToString(need) + " 票，";
+    s = s + "） / 弃权 " + IntToString(no) + " / 未投 " + IntToString(none) + " / 需 " + IntToString(need) + " 票，";
     if (yes >= need) {
         if (g_todoNew) {
-            verdict = "达标并标记为待处决";
+            verdict = "已标记待处决";
         }
         else {
             if (g_todoSeat == 0) {
-                verdict = "达标但与其他玩家并列最高票，未标记待处决";
+                verdict = "并列最高票，未标记";
             }
             else {
-                verdict = "达标但未超过当前待处决票数";
+                verdict = "未超过当前待处决票数";
             }
         }
     }
@@ -123657,7 +123781,7 @@ void BOTC_NomTally () {
         BOTC_PmStore(g_teller, "【街头风琴手·秘密票数】" + s);
         BOTC_GrimRender(g_teller);
         // 官网口径：不公开票数、门槛和投票人名单；完整记录只给说书人。
-        s = BOTC_PeriodStr() + " · " + BOTC_NomFromStr() + " 提名 " + BOTC_NameStr(g_nomTo) + "：投票已秘密统计（票数与投票人保密）";
+        s = BOTC_PeriodStr() + " · " + BOTC_NomFromStr() + " 提名 " + BOTC_NameStr(g_nomTo) + "：票数保密。";
         BOTC_PubVoteLine(s, 2);
         return;
     }
@@ -123665,7 +123789,7 @@ void BOTC_NomTally () {
         g_tokOn[((((g_teller * 14) + q) * 256) + 165)] = false;
     }
     summary = BOTC_PeriodStr() + " · " + BOTC_NomFromStr() + " 提名 " + BOTC_NameStr(g_nomTo)
-        + "：投票结束，赞成 " + IntToString(yes) + "／需 " + IntToString(need) + " 票，" + verdict;
+        + "：赞成 " + IntToString(yes) + " / 需 " + IntToString(need) + " 票，" + verdict;
     BOTC_PubVoteLine(summary, 0);
     BOTC_VoteLogAdd(s);
 }
@@ -124218,7 +124342,7 @@ void BOTC_NomOpen () {
         g_nomFreeSec = 0;
         libNtve_gf_StopTimer(g_tNomFree);
         BOTC_NomFullNotice();          // 【今日提名次数用完】公聊提醒（同一天重复进环节也只发一次）
-        BOTC_NoticeKeep(g_teller, "【玩家自行提名已达上限】玩家不能再自行发起提名；说书人仍可使用【强制玩家发起提名】。若不再强制提名，请立即处决待处决玩家；若没有待处决玩家，请进入黑夜。");
+        BOTC_NoticeKeep(g_teller, "【玩家自行提名已达上限】玩家不能再自行发起提名，说书人仍可强制发起；本次提名结束后请处决待处决玩家，没有则进入黑夜。");
     }
     else {
         BOTC_NomFreeSet(30);
@@ -124226,7 +124350,7 @@ void BOTC_NomOpen () {
     // 【暴乱（181）】链生效当天：开环节时提醒玩家与说书人，第一次提名也要走死亡链。
     if (g_riotDay && !g_riotOn) {
         BOTC_PubAnnounce("【暴乱】第 " + IntToString(g_dayNum) + " 个白天：任何提名都会让被提名者立即死亡，并须在 3 秒内再次提名一名存活玩家。");
-        BOTC_NoticeKeep(g_teller, "【暴乱】第 " + IntToString(g_dayNum) + " 天：若无人发起提名，请用【强制玩家发起提名】发起第一次提名；提名链不能提前结束。");
+        BOTC_NoticeKeep(g_teller, "【暴乱】第 " + IntToString(g_dayNum) + " 个白天：若无人发起提名，请用【强制玩家发起提名】发起第一次提名；提名链不能提前结束。");
     }
 }
 
@@ -124319,8 +124443,8 @@ bool BOTC_NomFreeFunc (bool testConds, bool runActions) {
         //   没有待处决直接提示进入夜晚。
         // 【暴乱（181）】第三天无人提名：不提示入夜，改为提示说书人强制发起第一次提名。
         if (g_riotDay && !g_gameOver) {
-            BOTC_PmStore(g_teller, "【暴乱】第 " + IntToString(g_dayNum) + " 天无人提名 → 请点【强制玩家发起提名】发起第一次提名。");
-            BOTC_PubAnnounce("【暴乱】第 " + IntToString(g_dayNum) + " 天无人提名，等待说书人发起第一次提名。");
+            BOTC_PmStore(g_teller, "【暴乱】第 " + IntToString(g_dayNum) + " 个白天无人提名 → 请点【强制玩家发起提名】发起第一次提名。");
+            BOTC_PubAnnounce("【暴乱】第 " + IntToString(g_dayNum) + " 个白天无人提名，等待说书人发起第一次提名。");
             return true;
         }
         if (BOTC_LegionOn()) {
@@ -124542,7 +124666,7 @@ void BOTC_NomPick (int p, int q, bool force) {
         g_nomFreeSec = 0;
         libNtve_gf_StopTimer(g_tNomFree);
         BOTC_NomFullNotice();          // 【今日提名次数用完】次数用尽的这一刻向全员公聊提醒一次
-        BOTC_NoticeKeep(g_teller, "【玩家自行提名已达上限】公聊倒计时已停止，玩家不能再自行发起提名；说书人仍可强制发起。本次提名结束后，若不再强制提名，请立即处决待处决玩家；若没有待处决玩家，请进入黑夜。");
+        BOTC_NoticeKeep(g_teller, "【玩家自行提名已达上限】玩家不能再自行发起提名，说书人仍可强制发起；本次提名结束后请处决待处决玩家，没有则进入黑夜。");
     }
     // 【梦殒春宵】城镇公告员（52）：爪牙发起提名 → 在他身上打「爪牙已提名」（用户 2026-09-21）
     if (BOTC_RoleTeam(BOTC_SeatTrueRole(p)) == 2 || BOTC_SeatTrueRole(p) == 94) {
@@ -124679,7 +124803,7 @@ void BOTC_TellerNomPick (int q) {
         g_nomFreeSec = 0;
         libNtve_gf_StopTimer(g_tNomFree);
         BOTC_NomFullNotice();
-        BOTC_NoticeKeep(g_teller, "【玩家自行提名已达上限】公聊倒计时已停止，玩家不能再自行发起提名；说书人仍可强制发起。本次提名结束后，若不再强制提名，请立即处决待处决玩家；若没有待处决玩家，请进入黑夜。");
+        BOTC_NoticeKeep(g_teller, "【玩家自行提名已达上限】玩家不能再自行发起提名，说书人仍可强制发起；本次提名结束后请处决待处决玩家，没有则进入黑夜。");
     }
     BOTC_PubLine("【提名】说书人 提名 " + BOTC_NameStr(q));
     UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("【提名】说书人 提名 " + BOTC_NameStr(q)));
@@ -126593,7 +126717,7 @@ void BOTC_KickStart (int by, int q) {
     }
     // 【踢出玩家】冷却按被踢目标累计：首次 60 秒，对同一人每重复一次 +60 秒（不看发起人）
     if (g_kickTarCd[q] > 0) {
-        BOTC_Notice(by, "【踢出玩家】对 " + BOTC_NameStr(q) + " 的冷却中：还需 " + IntToString((g_kickTarCd[q] + 1) / 2) + " 秒。");
+        BOTC_Notice(by, "【踢出】对 " + BOTC_NameStr(q) + " 的冷却中，还需 " + IntToString((g_kickTarCd[q] + 1) / 2) + " 秒。");
         return;
     }
     g_kickTarCd[q] = 120 * (g_kickTarN[q] + 1);
@@ -126608,7 +126732,7 @@ void BOTC_KickStart (int by, int q) {
     BOTC_KickSeedYes(by, q);
     g_kickSec = 60;
     g_kickHalf = 0;
-    BOTC_PubAnnounce(BOTC_NameStr(BOTC_PosOf(by)) + " 对 " + BOTC_NameStr(q) + " 发起了踢出投票");
+    BOTC_PubAnnounce("【踢出】" + BOTC_NameStr(BOTC_PosOf(by)) + " 对 " + BOTC_NameStr(q) + " 发起了踢出投票。");
     BOTC_KickRender();
     DialogSetVisible(g_kickDlg, PlayerGroupAll(), true);
     DialogControlSetVisible(g_kickYes, PlayerGroupAll(), true);
@@ -126778,7 +126902,7 @@ void BOTC_KickRemove (int q) {
 
 // 没通过 / 超时
 void BOTC_KickFail (string why) {
-    BOTC_PubAnnounce("【踢人投票】没通过：" + why);
+    BOTC_PubAnnounce("【踢出】未通过：" + why);
     BOTC_KickEnd();
 }
 
@@ -126802,7 +126926,7 @@ void BOTC_KickTick () {
         return;
     }
     if (!BOTC_PlayerHere(g_who[g_kickTar])) {     // 【座位机制】g_kickTar 是格子；强制退出 / 掉线 / 原生踢出也算离开
-        BOTC_PubAnnounce("【踢人投票】被投票的人已经离开了，投票作废。");
+        BOTC_PubAnnounce("【踢出】被投票者已离场，投票作废。");
         BOTC_KickEnd();
         return;
     }

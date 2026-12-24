@@ -1334,7 +1334,7 @@ class MergeRegressionTests(unittest.TestCase):
         self.assertIn("g_wakeCurrentOrd = BOTC_NightOrder(152);", auto_wake)
         self.assertNotIn("首夜夜序已全部结束", source)
         self.assertNotIn("首个夜晚所有夜序结束后", source)
-        self.assertIn("首夜邪恶茶会已建立", source)
+        self.assertIn("本局除提线木偶外的爪牙和恶魔都在这里私聊", source)
 
         wake_hint = self._function_text(source, "void BOTC_WakeListHint () {")
         self.assertIn(
