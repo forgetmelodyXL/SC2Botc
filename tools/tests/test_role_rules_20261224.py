@@ -361,6 +361,41 @@ class BartenderManualTargetTests(unittest.TestCase):
         self.assertIn("RandomInt(1, 2)", self.setup)
 
 
+class BarberDemonSwapTests(unittest.TestCase):
+    """7 理发师：不能与另一名恶魔互换，多恶魔由说书人手动选择。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.allowed = function_body("BOTC_BarberSwapAllowed")
+        cls.open = function_body("BOTC_BarberOpen")
+        cls.swap = function_body("BOTC_BarberSwap")
+
+    def _run(self, p: int, a: int, b: int, ra: int, rb: int) -> bool:
+        team = {11: 3, 12: 3, 5: 0, 7: 1}
+        scope = {"p": p, "a": a, "b": b, "ra": ra, "rb": rb}
+        funcs = {"BOTC_RoleTeam": lambda r: team[r]}
+        return bool(run_function_body(self.allowed, scope, funcs))
+
+    def test_swap_demon_with_commoner_allowed(self) -> None:
+        self.assertTrue(self._run(p=11, a=11, b=5, ra=11, rb=5))
+
+    def test_swap_with_another_demon_rejected(self) -> None:
+        self.assertFalse(self._run(p=11, a=11, b=12, ra=11, rb=12))
+        self.assertFalse(self._run(p=11, a=12, b=5, ra=12, rb=5))
+
+    def test_swap_two_non_demons_allowed(self) -> None:
+        self.assertTrue(self._run(p=11, a=5, b=7, ra=5, rb=7))
+
+    def test_swap_calls_hard_check(self) -> None:
+        self.assertIn("BOTC_BarberSwapAllowed(p, a, b, ra, rb)", self.swap)
+
+    def test_multi_demon_does_not_auto_pick(self) -> None:
+        # 结构断言：BOTC_BarberOpen 在存活恶魔 > 1 时提示说书人手动唤醒，不自动开第一只。
+        self.assertIn("cnt > 1", self.open)
+        self.assertIn("BOTC_PmStore", self.open)
+        self.assertLess(self.open.index("cnt > 1"), self.open.index("g_barberFrom = dm;"))
+
+
 class MayorRedirectRuleTests(unittest.TestCase):
     """1 镇长：替死目标必须今晚必死（既定规则，只补规格与文档，不改逻辑）。"""
 

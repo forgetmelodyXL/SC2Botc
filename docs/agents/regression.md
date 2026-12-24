@@ -168,6 +168,11 @@
 - 随机抽取保留：`BOTC_BartenderSetup()` 仍用 `RandomInt(1, 2)` 在左右两名合法邻座（善良、非旅行者）里选一名，不弹说书人面板。
 - 说书人手动改目标（2026-12-24 定稿）：在 token 面板把 196「醉酒（酒保）」挪到另一名合法邻座 → `BOTC_BartenderSync()` 以 196 的实际位置为准，走 `BOTC_BartenderApply()` 同步 `g_bartenderDrunk`、触发与魔典展示；撤掉 196 → 只清醉酒目标（私聊说明）、保留酒保座位，不重新随机；放到非邻座、非善良 / 旅行者座位或多出来的 196 会被 `BOTC_BartenderManualSeat()` 静默撤掉。酒保非处决死亡、中毒 / 醉酒 / 失去能力时仍按原逻辑清掉。
 
+### 理发师（62）
+
+- 硬校验（2026-12-24 定稿）：`BOTC_BarberSwap()` 在拿到双方真身后先调 `BOTC_BarberSwapAllowed(p, a, b, ra, rb)`，除被唤醒的恶魔 `p` 本人外，另一方是真身恶魔（`BOTC_RoleTeam(ra/rb) == 3`）时拒绝交换、提示「不能与另一名恶魔互换」，不写身份、不消耗当晚理发。
+- 多恶魔场景由说书人手动选择：`BOTC_BarberOpen()` 统计存活、非疯子的恶魔数，`> 1` 时只保留「今晚理发」标记并私聊提示，不自动打开第一只恶魔的交换面板；说书人手动唤醒要交换的那只后，`BOTC_SkillOpen()` 的理发师兜底补记 `g_barberFrom` 并打开两目标面板。单恶魔仍由 `BOTC_FindDemon()` 自动打开。
+
 ### 混沌（121）
 
 - 全体善良中毒（token 138）只认「本轮攻击真的杀死了目标」：`BOTC_SkillConfirmCore` 必须在 `BOTC_DemonStrike()` 之前记下目标是否已死（`hdBefore`），再交给 `BOTC_HunDunCheck()` 判定；不得只按出刀后的 `BOTC_SeatDead()` 结果判定。

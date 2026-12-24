@@ -4306,6 +4306,7 @@ void   BOTC_KlutzPick (int p, int q);          // 呆瓜：公开选人 → 判�
 void   BOTC_BarberDeath (int q);               // 理发师（62）：死了 → 打「今晚理发」，当晚唤起恶魔交换
 void   BOTC_BarberOpen (int q);                // 理发师：打开「交换两名玩家」面板（说书人代理恶魔）
 void   BOTC_BarberSwap (int p, int a, int b);  // 理发师：交换两名玩家的角色（阵营不变）
+bool   BOTC_BarberSwapAllowed (int p, int a, int b, int ra, int rb);  // 理发师：不能与另一名恶魔互换
 void   BOTC_BarberDecline (int p);             // 理发师：恶魔放弃交换
 void   BOTC_MoonChildDeclare (int p, int q);   // 月之子：他（死后）公开选了一名存活玩家
 void   BOTC_GoonTouch (int chooser, int target);   // 莽夫（37）：谁用夜间技能选了他
@@ -71210,6 +71211,8 @@ void BOTC_BarberDeath (int q) {
 // 理发师：轮到他那一格 ---- 【用户 2026-09-21】这一步实际是「再次唤醒恶魔」，理发师本人不醒
 void BOTC_BarberOpen (int q) {
     int dm;
+    int i;
+    int cnt;
     if (q < 2 || q > 13) {
         return;
     }
@@ -71223,6 +71226,22 @@ void BOTC_BarberOpen (int q) {
         BOTC_PmStore(g_teller, "【理发师】场上没有活着的恶魔 → 这一步跳过（没人交换）。");
         return;
     }
+    // 【多恶魔由说书人手动选择】（用户 2026-12-24 定稿）：场上有 2 只及以上存活恶魔时，不自动
+    //   挑第一只，保持「今晚理发」标记，等说书人手动唤醒要交换的那只恶魔；唤醒后由 BOTC_SkillOpen()
+    //   的理发师兜底记 g_barberFrom 并打开两目标面板。单恶魔仍自动打开。
+    cnt = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i] || BOTC_SeatDead(i)) {
+            continue;
+        }
+        if (BOTC_IsDemonSeat(i) && !BOTC_IsLunatic(i)) {
+            cnt += 1;
+        }
+    }
+    if (cnt > 1) {
+        BOTC_PmStore(g_teller, "【理发师】场上有 " + IntToString(cnt) + " 只存活恶魔 → 请手动唤醒要交换的那只恶魔（唤醒后自动进入「选两名玩家」面板）。");
+        return;
+    }
     g_barberFrom = dm;
     BOTC_SkillOpen(dm);
     libNtve_gf_SetDialogItemText(g_skillTitle[dm], StringToText("选择两名玩家"), BOTC_SeatGroup(dm));
@@ -71230,6 +71249,17 @@ void BOTC_BarberOpen (int q) {
     if (BOTC_SeatIsComputer(dm)) {
         BOTC_TestAutoSkill(dm);
     }
+}
+
+// 理发师：交换双方除了被唤醒的恶魔 p 本人，另一方不得是真身恶魔（不能与另一名恶魔互换）。
+bool BOTC_BarberSwapAllowed (int p, int a, int b, int ra, int rb) {
+    if (a != p && BOTC_RoleTeam(ra) == 3) {
+        return false;
+    }
+    if (b != p && BOTC_RoleTeam(rb) == 3) {
+        return false;
+    }
+    return true;
 }
 
 // 理发师：真的交换两个人的角色（阵营不变 → 用「善良 / 邪恶」token 保住）
@@ -71256,6 +71286,12 @@ void BOTC_BarberSwap (int p, int a, int b) {
     rb = BOTC_SeatTrueRole(b);
     if (ra < 0 || rb < 0) {
         BOTC_Notice(g_teller, "理发师：这两个座位里有人还没定身份。");
+        return;
+    }
+    // 【硬校验 · 不能与另一名恶魔互换】（用户 2026-12-24 定稿）：被交换的另一方不能是真身恶魔。
+    //   多恶魔局由说书人手动选择要交换哪只恶魔（见 BOTC_BarberOpen），交换双方仍不得包含另一只恶魔。
+    if (!BOTC_BarberSwapAllowed(p, a, b, ra, rb)) {
+        BOTC_Notice(g_teller, "理发师：不能与另一名恶魔互换。请只与不是恶魔的玩家交换。");
         return;
     }
     // 【恶魔与死者互换 · 先问说书人】（用户 2026-11-10）：恶魔把自己和已死亡的玩家互换会让恶魔
