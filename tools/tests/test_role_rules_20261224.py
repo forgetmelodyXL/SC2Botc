@@ -255,6 +255,32 @@ class VizierInstantExecTests(unittest.TestCase):
         self.assertIn("BOTC_BuildVizierAsk();", self.init)
 
 
+class MutantExecutionTests(unittest.TestCase):
+    """5 畸形秀演员：核对只有常规处决路径，没有第二次处决入口。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.names = [match.group(1) for match in FUNCTION_DEF.finditer(clean_source())]
+        cls.spec = load_spec(60)
+
+    def test_no_dedicated_mutant_entry(self) -> None:
+        # 结构断言：脚本没有为畸形秀演员单独提供处决入口函数。
+        dedicated = [n for n in self.names if "Mutant" in n or "Madman" in n]
+        self.assertEqual(dedicated, [])
+
+    def test_spec_uses_generic_exec_panel(self) -> None:
+        notes = " ".join(
+            item.get("notes", "") for item in self.spec.get("effects", [])
+            if item.get("id") == "madness_exec"
+        )
+        self.assertIn("BOTC_ExecMode", notes)
+        self.assertIn("没有第二次处决", notes)
+
+    def test_game_flow_documents_rule(self) -> None:
+        text = (DOCS / "game-flow.md").read_text(encoding="utf-8")
+        self.assertIn("畸形秀演员（60）没有第二次处决入口", text)
+
+
 class MayorRedirectRuleTests(unittest.TestCase):
     """1 镇长：替死目标必须今晚必死（既定规则，只补规格与文档，不改逻辑）。"""
 
