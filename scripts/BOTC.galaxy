@@ -8252,9 +8252,24 @@ string BOTC_SysUnitFix (string s) {
     return out;
 }
 
+// 【按单元收口】（用户 2026-12-24）：Galaxy 的 StringLength / StringSub 按 UTF-8 字节算，
+//   原来取「最后一个字节」跟「。」这种 3 字节中文标点比较永远不相等 —— 正文自带句读的播报
+//   会被再补一个「。」连成「。。」，连续句读去重也从来没生效过（逐字节比较）。
+//   现在折半角、去重复标点、补句末句号都按 BOTC_TextUnitEnd() 给出的完整单元判断。
+// 需要去重、并视作句读的中文标点（「…」「—」「《》」等不算）
+bool BOTC_SysIsPunctUnit (string c) {
+    if (c == "。") { return true; }
+    if (c == "，") { return true; }
+    if (c == "；") { return true; }
+    if (c == "！") { return true; }
+    if (c == "？") { return true; }
+    return false;
+}
+
 string BOTC_SysPunct (string s) {
     int n;
     int i;
+    int end;
     string out;
     string ch;
     string last;
@@ -8262,25 +8277,27 @@ string BOTC_SysPunct (string s) {
     n = StringLength(s);
     if (!g_started || n <= 1 || StringFind(s, "\n", false) > 0 || StringFind(s, "----", false) > 0) { return s; }
     out = "";
+    last = "";
     i = 1;
     while (i <= n) {
-        ch = StringSub(s, i, i);
+        end = BOTC_TextUnitEnd(s, i, n);
+        if (end < i) { end = i; }
+        ch = StringSub(s, i, end);
         if (ch == ",") { ch = "，"; }
         else if (ch == ";") { ch = "；"; }
         else if (ch == "!") { ch = "！"; }
         else if (ch == "?") { ch = "？"; }
         else if (ch == "／") { ch = "/"; }
-        else if (ch == "." && i == n) { ch = "。"; }
+        else if (ch == "." && end == n) { ch = "。"; }
         // 【去重复标点】半角折成全角后可能连成「，，」「。。」，同一标点只留一个
-        if (StringLength(out) > 0) {
-            last = StringSub(out, StringLength(out), StringLength(out));
-            if (last == ch && (ch == "。" || ch == "，" || ch == "；" || ch == "！" || ch == "？")) {
-                i += 1;
-                continue;
-            }
+        if (last == ch && BOTC_SysIsPunctUnit(ch)) {
+            i = end + 1;
+            continue;
         }
         out = out + ch;
-        i += 1;
+        // 行尾标签不算可见字符：`正文。</c>` 仍然算已经带句读
+        if (StringSub(ch, 1, 1) != "<") { last = ch; }
+        i = end + 1;
     }
     while (StringLength(out) > 0 && StringSub(out, 1, 1) == " ") {
         if (StringLength(out) <= 1) { out = ""; }
@@ -8291,7 +8308,6 @@ string BOTC_SysPunct (string s) {
         else { out = StringSub(out, 1, StringLength(out) - 1); }
     }
     if (StringLength(out) <= 0) { return out; }
-    last = StringSub(out, StringLength(out), StringLength(out));
     // 【句末统一】：一句话讲完就补句号；已经以句号 / 叹号 / 问号结尾的不再补
     if (last != "。" && last != "！" && last != "？") {
         out = out + "。";
