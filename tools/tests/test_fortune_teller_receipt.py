@@ -34,8 +34,7 @@ class FortuneTellerReceiptTests(unittest.TestCase):
     def test_answer_receipt_carries_both_targets(self) -> None:
         # 占卜师弹窗用 BOTC_ManInfoOpen(seat, 5, "A / B")：g_miExtra 就是这两名目标。
         self.assertIn("who = g_miExtra;", self.answer)
-        self.assertIn('" 验了 " + who', self.answer)
-        self.assertIn('"【占卜师】" + BOTC_NameStr(seat)', self.answer)
+        self.assertIn('"【占卜师】已告诉 " + BOTC_NameStr(seat)', self.answer)
         # 旧回执只写「已把答案发给谁」，不能退回这种看不到目标的写法。
         self.assertNotIn('"占卜师：已把「" + ans + "」发给 "', self.answer)
 

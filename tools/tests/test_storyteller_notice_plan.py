@@ -117,7 +117,7 @@ class P3KeepTests(unittest.TestCase):
 
     def test_wake_cooldown(self) -> None:
         wake = body(self.text, "BOTC_AutoWakeNext")
-        self.assertIn("点太快了：唤醒有 1 秒冷却", wake)
+        self.assertIn("【唤醒】冷却中，还需 ", wake)
         self.assertIn("g_wakeCd = 2;", wake)
 
     def test_unfinished_popup_guards(self) -> None:
