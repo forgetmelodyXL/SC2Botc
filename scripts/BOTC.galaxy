@@ -84408,7 +84408,7 @@ void BOTC_SkillConfirmCore (int p) {
             BOTC_GrimRender(g_teller);
             BOTC_PmStore(g_teller, "【夜间】管家 " + BOTC_NameStr(p) + " 的主人是 " + BOTC_NameStr(g_butlerMaster) + "。");
         }
-        BOTC_InfoSeat(p, "【信息】你今晚的主人是 " + BOTC_NameStr(g_butlerMaster) + "：明天他投有罪票，你才能投有罪票，否则只能弃权。");
+        BOTC_InfoSeat(p, "【信息】你今晚的主人是 " + BOTC_NameStr(g_butlerMaster) + "：明天他投票时你才能投票；即使违规投票，票仍然会被统计。");
     }
     // ■ 水手（23）：谁醉由说书人点（【二选一醉酒】面板，用户 2026-10-16）----
     //   左边 = 水手他自己，右边 = 他选的那名玩家；点哪个哪个醉到下一个黄昏。
@@ -124691,17 +124691,16 @@ void BOTC_VoteSet (int p, int v) {
             }
         }
     }
-    // 管家规则：只有他昨晚选的主人先投了「有罪票」，他才能投有罪票；
-    //   主人没投（或者弃权）时，管家这一票只能算弃权。管家自己中毒 / 酒鬼时不受这条限制。
+    // 管家规则：他应该只在主人投票时才投票（角色页【角色简介】/【运作方式】）；
+    //   但【他投出来的票仍然有效】---- 页面【规则细节】写的是「即使管家作弊投票，他的票也仍然会被
+    //   统计并且有效」，【运作方式】也要求「违规投票仍统计管家的票」。所以这里只私下提醒，
+    //   不再把 g_vote 强改成弃权。闭眼投票（街头风琴手）那一份仍由 BOTC_ButlerVoteCounts 按主人票决定计票。
     //   【管家已经死了就不管这条】（用户 2026-10-13）：死了的人是「死人票」，不该再被生前的主人卡住。
     if (v == 1 && !BOTC_OrganActive() && p == g_butlerSeat && g_butlerSeat >= 2 && !BOTC_SeatRegDead(p)) {
         if (!BOTC_SeatImpaired(p)) {
             if (g_butlerMaster >= 2) {
                 if (g_vote[g_butlerMaster] != 1) {
-                    g_vote[p] = 2;
-                    BOTC_Notice(BOTC_SeatPid(p), "管家规则：你的主人（" + BOTC_NameStr(g_butlerMaster) + "）还没投有罪票，你这一票只能算弃权。");
-                    BOTC_NomUI();
-                    return;
+                    BOTC_Notice(BOTC_SeatPid(p), "管家规则：你的主人（" + BOTC_NameStr(g_butlerMaster) + "）还没投票；你这一票仍然统计有效。");
                 }
             }
         }
@@ -124718,13 +124717,9 @@ void BOTC_VoteSet (int p, int v) {
         return;
     }
     g_vote[p] = v;
-    // 【主人撤票 → 管家那一票跟着作废】（用户 2026-10-13）：管家是「主人先投有罪票，他才能投」，
-    //   主人后来改成弃权时，管家已经举着的那一票要一起收掉（不然他会一直举着一张无效票）。
-    if (v != 1 && !BOTC_OrganActive() && p == g_butlerMaster && g_butlerSeat >= 2) {
-        if (g_vote[g_butlerSeat] == 1 && !BOTC_SeatImpaired(g_butlerSeat) && !BOTC_SeatRegDead(g_butlerSeat)) {
-            g_vote[g_butlerSeat] = 2;      // 【不提示】（用户 2026-10-13）：直接把那一票收成弃权
-        }
-    }
+    // 【主人撤票】【管家那一票照样有效】（用户 2026-12-24）：页面【规则细节】明确「即使管家的投票
+    //   被说书人统计后主人在自己的票被统计之前又把手放下，管家的票依然会被计算且不算作弊」，
+    //   所以这里不再把管家已经投出的票改成弃权。管家是否应该在主人撤票后收手由他本人负责。
     // 【记下这一票投出时他死没死】（用户 2026-10-02）：统计那一步只吃「投的时候就已经死了」的死人票；
     //   否则白天被猎手打死的玩家，会因为他活着时投过的票在统计时被判成「死人票已用掉」。
     if (v == 1) {
