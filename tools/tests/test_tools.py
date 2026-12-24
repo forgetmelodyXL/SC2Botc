@@ -2123,13 +2123,19 @@ class SetupCompositionTests(unittest.TestCase):
         self.assertIn("g_legacyOn[88]", check)
         self.assertIn("maxOc = n - mn - demonN;", check)
         self.assertIn("g_ocTab[n] == 0 && BOTC_OutsiderSetupMatch(oc + 1", check)
-        # 隐士 -0/-1 也进入开局校验；提示只给允许值与当前值（2026-12-23）。
-        hermit_start = check.index("if (g_hermitMinus && BOTC_BoardHasRole(174))")
+        # 隐士 -0/-1 也进入开局校验（2026-12-24 方案 A）：判据是「真身在场 + 实际名额」，
+        #   不再按掷骰 / 剧本池判断；在场但名额为 0 时直接判错。
+        hermit_start = check.index("if (BOTC_SeatOfRole(174) >= 2) {")
         hermit_end = check.index("maxOc = n - mn - demonN;", hermit_start)
         hermit = check[hermit_start:hermit_end]
-        self.assertIn("for (i = 0; i < g_boardRoleN[g_board]; i += 1)", hermit)
-        self.assertIn("BOTC_RoleTeam(r) == 1 && r != 174 && r != 38", hermit)
-        self.assertIn("if (k > 0) { oc = oc - 1; }", hermit)
+        self.assertIn("if (oc >= 2) {", hermit)
+        self.assertIn("oc = oc - 1;", hermit)
+        self.assertIn("else if (oc <= 0) {", hermit)
+        self.assertIn("隐士在场时外来者名额至少为 1", hermit)
+        self.assertIn("oc = 1;", hermit)
+        # 不得再退回「按掷骰 / 按剧本角色池」的旧口径
+        self.assertNotIn("g_hermitMinus", hermit)
+        self.assertNotIn("g_boardRoleN[g_board]", hermit)
         self.assertNotIn("k = real;", hermit)
         self.assertIn("允许开始游戏的外来者数量为", check)
         self.assertNotIn("外来者数量不符合在场角色的设置调整", check)

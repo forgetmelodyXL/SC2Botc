@@ -22536,18 +22536,20 @@ bool BOTC_StartCompCheck () {
         if (BOTC_SeatOfRole(69) >= 2) { oc = oc - 1; }
         if (BOTC_SeatOfRole(154) >= 2) { oc = oc + 1; }
         if (BOTC_SeatOfRole(126) >= 2) { oc = oc - 1; }
-        // 【隐士（174）· -0/-1 纳入开局校验】（用户 2026-12-23）：
-        //   与 BOTC_Deal 同口径：掷到 -1 只减少剧本内其他外来者；没有可减对象时按 -0。
-        if (g_hermitMinus && BOTC_BoardHasRole(174)) {
-            k = 0;
-            for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
-                r = g_boardRole[(g_board * 256) + i];
-                if (BOTC_RoleTeam(r) == 1 && r != 174 && r != 38) {
-                    k = 1;
-                    break;
-                }
+        // 【隐士（174）· 外来者 -0/-1 纳入开局校验】（用户 2026-12-24 · 方案 A）：
+        //   判据从「掷骰 + 剧本里有没有别的外来者」改成「隐士真身是否在场 + 实际名额」：
+        //   · 在场且名额 >= 2 → 减 1（减的是别的外来者）
+        //   · 在场且名额 == 1 → 按 -0，那 1 格就是隐士本人
+        //   · 在场但名额为 0 → 直接判错：隐士本人就占着外来者位，名额不可能为 0
+        //   · 不在场 → 不做任何扣减（旧口径按掷骰扣，会把合法配比误判成 0 名外来者）
+        if (BOTC_SeatOfRole(174) >= 2) {
+            if (oc >= 2) {
+                oc = oc - 1;
             }
-            if (k > 0) { oc = oc - 1; }
+            else if (oc <= 0) {
+                err = err + "隐士在场时外来者名额至少为 1（当前配比算出 0 名）：请换掉一名减少外来者的角色，或撤掉隐士；";
+                oc = 1;                // 后面的枚举按「至少 1 名」给值，不再叠一条自相矛盾的 0 名提示
+            }
         }
         maxOc = n - mn - demonN;
         // 【外来者校验 · 只报允许值与当前值】（用户 2026-12-23）：
@@ -41664,6 +41666,14 @@ void BOTC_RsQuotaUpdate () {
     if (g_rsPick[94] && g_rsQuota[1] > 1) {
         g_rsQuota[1] = 1;
     }
+    // 【隐士（174）· 外来者 -1】（用户 2026-12-24 · 与 BOTC_Deal 同口径）：勾选隐士时只在
+    //   外来者名额 >= 2 时 -1；只剩 1 格按 -0（那 1 格就是隐士本人）。卡扎力 / 堤丰之首 / 限
+    //   局的外来者数量保持随机值，隐士的 -1 不额外叠加。
+    if (g_rsPick[174] && !(g_rsPick[135] || g_rsPick[111] || g_rsPick[147])) {
+        if (g_rsQuota[1] >= 2) {
+            g_rsQuota[1] = g_rsQuota[1] - 1;
+        }
+    }
     // 【自定义角色配板修正】（用户 2026-12-13）：每个被选中的自定义角色（301..500）
     //   携带「数量修正」（外来者/爪牙 ±0..±2 或 ±任意）。
     //   【OR 随机选一条】（用户 2026-12-13）：同一阵营有多条数量时，系统随机选一条应用。
@@ -41885,6 +41895,8 @@ void BOTC_RsRandomSyncOutsiders () {
         for (i = 0; i < g_boardRoleN[b]; i += 1) {
             r = g_boardRole[(b * 256) + i];
             if (BOTC_RsSelectableRole(r) && BOTC_RoleTeam(r) == 1 && g_rsPick[r]) {
+                // 【隐士（174）】不在这里丢：他的 -1 只减少别的外来者，超编时改丢别的外来者。
+                if (r == 174) { continue; }
                 k = k + 1;
                 if (RandomInt(1, k) == 1) { drop = r; }
             }
@@ -42456,6 +42468,7 @@ void BOTC_RsApply (int p) {
     int cgSeat;
     int cgUsed;
     int cgOther;
+    int hermitAsk;
     int[64] roles;
 
     if (p != g_teller) {
@@ -42643,14 +42656,34 @@ void BOTC_RsApply (int p) {
         g_tokOn[(((g_teller * 14) + i) * 256) + cgTok] = true;
         BOTC_PmStore(g_teller, "【" + g_roleName[cgSeat] + "】" + BOTC_NameStr(i) + " 以为自己是「" + g_roleName[cgPick] + "」，已打「" + g_tokName[cgTok] + "」标记。");
     }
-    // 【隐士（174）· 认知偏差自动发放】（用户 2026-12-20）：和随机发牌 BOTC_Deal 共用同一入口 ----
-    //   剧本含酒鬼（14）或疯子（38）时，随机配板 / 手动配板发到的隐士同样自带认知偏差，
-    //   并自动放上「是隐士」token 179。必须排在下面 BOTC_GrimResetPerPlayer / 下发玩家副本之前，
-    //   玩家看到身份时标记已经就位；幂等由 BOTC_HermitCogSync 自己保证（重复配板不重掷）。
-    //   这一步也排在悟道者认知外来者抽取之后：隐士座位此时 g_mark 仍是 174，
-    //   悟道者不会把在场隐士当成自己的假身份。
+    // 【隐士（174）· 手动配板的认知偏差必须由说书人选】（用户 2026-12-24）：
+    //   剧本里同时有酒鬼（14）或疯子（38）时，手动配板 / 发到座位直接放入隐士不再自动随机一张
+    //   认知卡，而是像酒鬼 / 疯子那样先弹认知偏差面板，由说书人指定他「以为」的角色；
+    //   取消 = 回退成普通隐士（不打「是隐士」179）。剧本里没有这两张时不问、也不写认知偏差。
+    //   隐士真的没发到座位上时这里一个字都不提，也不开面板。
+    hermitAsk = 0;
     for (i = 2; i <= 13; i += 1) {
-        BOTC_HermitCogSync(i);
+        if (g_seatOn[i] && g_mark[(g_teller * 14) + i] - 1 == 174) {
+            hermitAsk = i;
+        }
+    }
+    if (hermitAsk >= 2 && (BOTC_BoardHasRole(14) || BOTC_BoardHasRole(38))) {
+        cogKind = 5;                   // 剧本没有酒鬼、只有疯子 → 隐士走疯子认知
+        if (BOTC_BoardHasRole(14)) {
+            cogKind = 4;               // 酒鬼优先 → 隐士走酒鬼认知
+        }
+        g_cogManualSeat = hermitAsk;
+        g_cogManualKind = cogKind;
+        g_cogManualOldRole = 174;
+        BOTC_CogPickOpen(hermitAsk, cogKind);
+    }
+    else {
+        // 其余情况照旧自动补一次（剧本不含 14/38 时是空操作；幂等由 BOTC_HermitCogSync 自己保证）。
+        //   这一步也排在悟道者认知外来者抽取之后：隐士座位此时 g_mark 仍是 174，
+        //   悟道者不会把在场隐士当成自己的假身份。
+        for (i = 2; i <= 13; i += 1) {
+            BOTC_HermitCogSync(i);
+        }
     }
     // 【正式开局 · 首夜标记】（用户 2026-11-09）：占卜师 / 半兽人 / 解谜大师 / 水手 / 弄臣 /
     //   茶艺师 / 酒保 / 暴风捕手 不再在配板阶段打标记，改到游戏正式开始、进入首夜时
@@ -109207,8 +109240,8 @@ void BOTC_ApplyRoleTipsAll () {
     g_tipLine[21338] = "隐士是实验性外来者：他拥有本剧本中所有其他外来者的能力，但不包括自己与全员追忆占位身份。";
     g_tipLine[21339] = "他还会像酒鬼与疯子一样带上认知偏差；配板时按 50/50 决定外来者是否 -1，换局重掷。";
     g_tipLine[21340] = "【运作方式】";
-    g_tipLine[21341] = "配板时，只要隐士在本剧本内，就掷一次 50/50：掷到「-1」时外来者 -1、镇民 +1，但减少的一定是其他外来者，不会减到隐士本人；如果剧本里只有隐士一个外来者、没有其他外来者可减，则按「-0」处理，外来者数量不变。掷到「0」时外来者数量不变。换局重新掷。";
-    g_tipLine[21342] = "卡扎力、堤丰之首或「限」在场导致外来者数量固定时，隐士的 -1 不额外叠加（此时隐士照常在场）。";
+    g_tipLine[21341] = "配板时，只要隐士在本剧本内，就掷一次 50/50：掷到「-1」时外来者 -1、镇民 +1，但减少的一定是其他外来者，不会减到隐士本人；外来者名额只剩 1 个时按「-0」处理，那一个名额就是隐士本人；名额已经被其他角色（例如亡骨魔、赶尸人）减到 0 时，本局没有外来者。掷到「0」时外来者数量不变。换局重新掷。";
+    g_tipLine[21342] = "卡扎力、堤丰之首或「限」在场导致外来者数量固定时，隐士的 -1 不额外叠加。";
     g_tipLine[21343] = "隐士不在场时，可以像其他不在场角色一样作为恶魔的伪装（不在场身份）发给恶魔。";
     g_tipLine[21344] = "隐士拥有当前剧本内所有其他外来者的能力：真身为 174 时，只要目标能力属于外来者、不是 174、不是 143..146 占位身份，且该外来者在本剧本中，就视为拥有。";
     g_tipLine[21345] = "隐士同时拥有酒鬼（14）与疯子（38）的认知偏差：说书人把他登记成酒鬼 / 疯子认知时，玩家自己只看到他「以为的角色」，不会得知自己是隐士，其他外来者能力照常拥有。";
@@ -118645,6 +118678,7 @@ void BOTC_Deal () {
     int realDemon;                 // 【疯子 · 认知恶魔】：本局真恶魔，疯子以为的身份可以和它不同
     bool lunDiff;                  // 【疯子 · 认知恶魔】：本次是否通过 10% 的不同恶魔认知判定
     int balloon;                   // 【气球驾驶员（72）】：这局掷到「+1」就要把他钉进场
+    bool hermitPin;                // 【隐士（174）】：名额留给隐士本人（-1 生效或只剩 1 格时钉进场）
     int balFound;                  // 【气球驾驶员（72）】：他有没有被抽进镇民池
     int lg;
     int gd;
@@ -118745,6 +118779,7 @@ void BOTC_Deal () {
     int crNewPick;                 // 酒鬼认知皮冲突时替换用的新镇民
     string crAdjMsg;               // 私聊修正提示
     bool crAdjHead;                // 拼接多条修正时的首条标志
+    int crOutBefore;               // 【外来者修正】应用前的外来者数量（判断 -N 到底有没有生效）
     bool hasCustomDeal;            // 【自定义剧本 · 配板放宽】本局剧本是否含有任意自定义角色
 
     // 【毕业考试（18）· 不提供随机配板】（用户 2026-12-24）：本板要求说书人逐个角色手动分配，
@@ -119359,30 +119394,8 @@ void BOTC_Deal () {
             }
         }
     }
-    // 【隐士（174）】（用户 2026-12-23 改口）：隐士照常参与随机配板，抽到就在场。
-    //   掷到「-1」时只减少**其他**外来者，不能减隐士本人；剧本里没有其他外来者可减时按 -0 处理。
-    if (BOTC_BoardHasRole(174) && g_hermitMinus) {
-        if (demonPick == 135 || demonPick == 111 || BOTC_SeatOfRole(147) >= 2) {
-            BOTC_PmStore(g_teller, "【配比】卡扎力 / 堤丰之首 / 限在场 → 外来者数量保持随机 0..4，隐士的 -1 不额外叠加。");
-        }
-        else {
-            outPoolN = 0;
-            for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
-                r = g_boardRole[(g_board * 256) + i];
-                if (BOTC_RoleTeam(r) == 1 && r != 174 && r != 38) {
-                    outPoolN = outPoolN + 1;
-                }
-            }
-            if (outPoolN > 0) {
-                ocAdj = ocAdj - 1;
-                tcAdj = tcAdj + 1;
-                BOTC_PmStore(g_teller, "【配比】隐士在场 → 外来者 -1（减少其他外来者）、镇民 +1。");
-            }
-            else {
-                BOTC_PmStore(g_teller, "【配比】隐士在场，没有其他外来者可减 → 外来者 -0、数量不变。");
-            }
-        }
-    }
+    // 【隐士（174）】不在这里累加：他的 -0/-1 要看**最终外来者名额**，统一在所有设置调整
+    //   加总并夹到合法区间之后结算（见下面「隐士 · 名额结算」那一段）。
     // 【哨兵（88）】严格保留本局掷到的 -1 / 0 / +1，不再被人为的 1..4 上限改成 0。
     sentAdj = 0;
     if (g_legacyOn[88]) {
@@ -119480,6 +119493,37 @@ void BOTC_Deal () {
             }
         }
     }
+    // 【隐士（174）· 名额结算】（用户 2026-12-24 · 方案 A）：
+    //   官方加法照旧 —— 男爵 / 教父 / 方古 / 亡骨魔 / 饕餮 / 赶尸人 / 气球驾驶员 / 哨兵 的差值
+    //   已经全部加总、夹到合法区间，这里才结算隐士的 -0/-1：
+    //     · 名额 >= 2：隐士 -1、镇民 +1，并把隐士钉进外来者位（减掉的永远是别的外来者）
+    //     · 名额 == 1：按 -0 计，这 1 个名额留给隐士本人
+    //     · 名额 == 0：本局没有外来者，隐士不出场（提示只报外来者数量，不提隐士）
+    //   军团局把唯一外来者位留给「酒鬼以为自己是赏金猎人」时，不再钉隐士。
+    hermitPin = false;
+    if (BOTC_BoardHasRole(174) && g_hermitMinus) {
+        if (demonPick == 135 || demonPick == 111 || BOTC_SeatOfRole(147) >= 2) {
+            BOTC_PmStore(g_teller, "【配比】卡扎力 / 堤丰之首 / 限在场 → 外来者数量保持随机 0..4，本轮掷到的外来者 -1 不额外叠加。");
+        }
+        else {
+            if (oc >= 2) {
+                oc = oc - 1;
+                tc = tc + 1;
+                hermitPin = true;
+                BOTC_PmStore(g_teller, "【配比】隐士在场 → 外来者 -1（减少其他外来者）、镇民 +1。");
+            }
+            else if (oc == 1 && bounty != 2) {
+                hermitPin = true;
+                BOTC_PmStore(g_teller, "【配比】外来者只剩 1 个名额，留给隐士本人 → 隐士 -0、镇民不变。");
+            }
+            else if (oc == 1) {
+                BOTC_PmStore(g_teller, "【配比】外来者名额为 1，留给军团局的酒鬼（赏金猎人）。");
+            }
+            else {
+                BOTC_PmStore(g_teller, "【配比】外来者名额为 0，本局没有外来者。");
+            }
+        }
+    }
     // 【外来者配额不能超过当前剧本的可抽数量】：角色修正可能把外来者名额加到超过剧本池，
     //   旧逻辑随后会退回全局 13..16，导致剧本外角色混入。这里先把超出的名额转回镇民。
     outPoolN = 0;
@@ -119511,7 +119555,11 @@ void BOTC_Deal () {
     }
     drunkSeat = 0;
     for (i = 0; i < oc; i += 1) {
-        if (bounty == 2 && i == 0) {
+        if (hermitPin && i == 0) {
+            outR[0] = 174;             // 名额留给隐士本人：直接钉位，不再随机抽别的外来者
+            g_scrUsed[174] = true;
+        }
+        else if (bounty == 2 && i == 0) {
             outR[0] = 14;              // 酒鬼：以为自己是赏金猎人
             g_scrUsed[14] = true;
         }
@@ -119543,6 +119591,9 @@ void BOTC_Deal () {
         for (i = 0; i < oc; i += 1) {
             if (outR[i] == 14) {
                 continue;              // 酒鬼位不动（军团局「酒鬼·赏金猎人」固定在第 0 格）
+            }
+            if (hermitPin && i == 0) {
+                continue;              // 【隐士（174）】留给隐士本人的那一格也不动，疯子不再顶掉他
             }
             candN = candN + 1;
             if (RandomInt(1, candN) == 1) {
@@ -120190,6 +120241,7 @@ void BOTC_Deal () {
                 crKj = crKj + 1;
             }
             // 应用：外来者 ±N。如果超出当前实际名额，先不调整数组，只由下面的校准循环补齐。
+            crOutBefore = oc;
             if (crPick1 > 0 && oc + crPick1 <= maxOc) {
                 crHave = oc;
                 crWant = oc + crPick1;
@@ -120248,6 +120300,9 @@ void BOTC_Deal () {
                         r = outR[i];
                         if (r < 0) { continue; }
                         if (r == 14 || r == 38) { continue; }
+                        // 【隐士（174）】不顶：他的 -1 已经按「减少其他外来者」结算过，
+                        //   顶掉他会变成「-1 生效了、场上却没有隐士」。
+                        if (r == 174) { continue; }
                         k = k + 1;
                         if (RandomInt(1, k) == 1) { crDrop = i; }
                     }
@@ -120288,7 +120343,18 @@ void BOTC_Deal () {
             // 【配比风格统一】（用户 2026-12-14）：把「【配板修正】XXX：+Y 外来者」改成
             //   跟男爵/教父同款的「【配比】XXX在场 → 外来者 +Y、镇民 -N。」句式，
             //   先攒完整一句再统一输出，避免在循环里逐段拼。
-            if (crPick1 >= 0) {
+            if (crPick1 < 0 && oc == crOutBefore) {
+                // 【诚实口径】（用户 2026-12-24）：可顶掉的外来者都已受保护（隐士本人 / 认知偏差位）时，
+                //   外来者数量没变，就不能再写「外来者 -N」的假话。
+                if (crAdjHead) {
+                    crAdjMsg = "外来者未减少（没有可顶掉的其他外来者）、镇民不变";
+                    crAdjHead = false;
+                }
+                else {
+                    crAdjMsg = crAdjMsg + "；外来者未减少（没有可顶掉的其他外来者）、镇民不变";
+                }
+            }
+            else if (crPick1 >= 0) {
                 if (crAdjHead) {
                     crAdjMsg = "外来者 +" + IntToString(crPick1) + "、镇民 " + IntToString(0 - crPick1);
                     crAdjHead = false;
@@ -121211,6 +121277,11 @@ void BOTC_Deal () {
             //   （发牌还没正式开始，BOTC_SetSeatRole 不会帮忙收旧身份 token，必须在换之前手动清）。
             //   悟道者的认知覆盖座位仍然不换。
             if (BOTC_ProtectTokOn(i, 140)) {
+                continue;
+            }
+            // 【隐士（174）】：随机配板已经把他的 -1 按「减少其他外来者」结算、并把名额留给他本人，
+            //   这里再把他换成落难少女会变成「-1 生效了、场上却没有隐士」，直接跳过，改选别的外来者。
+            if (r == 174) {
                 continue;
             }
             candN = candN + 1;

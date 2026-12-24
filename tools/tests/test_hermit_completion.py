@@ -194,9 +194,20 @@ class HermitRulesAlignmentTests(unittest.TestCase):
         self.assertNotIn("r == 174 && g_hermitMinus", self.script)
 
     def test_minus_only_reduces_other_outsiders(self) -> None:
-        # 掷到 -1 只减少其他外来者；没有其他外来者可减时按 -0（2026-12-23）。
+        # 方案 A（2026-12-24）：-1 只在名额 >= 2 时生效，只剩 1 格按 -0 并把这一格留给隐士本人；
+        #   名额被别的角色扣到 0 时本局没有外来者，提示里不能再出现隐士。
         self.assertIn("减少其他外来者", self.script)
-        self.assertIn("没有其他外来者可减", self.script)
+        self.assertIn("外来者只剩 1 个名额，留给隐士本人", self.script)
+        self.assertIn("外来者名额为 0，本局没有外来者。", self.script)
+        self.assertNotIn("没有其他外来者可减", self.script)
+        # 名额为 0 的那条提示不得出现隐士字样（用户 2026-12-24 收窄口径）。
+        zero_line = [
+            line
+            for line in self.script.splitlines()
+            if "外来者名额为 0，本局没有外来者。" in line
+        ]
+        self.assertEqual(len(zero_line), 1)
+        self.assertNotIn("隐士", zero_line[0])
         self.assertNotIn("本局不带隐士", self.script)
         self.assertNotIn("隐士本场在场 → 外来者 -1 取消", self.script)
 
