@@ -238,7 +238,8 @@
 - 封面 `botc_board_byks.dds` 为 256×256 未压缩 BGRA、262272 字节。
 - 本板【唤醒下一个】与【手动唤醒】都只提示并拒绝：两条系统提醒都让说书人改用【发起私聊】选人；`BOTC_WakeManualAt()` / `BOTC_WakeApply()` 在本板不写 `g_awake` / `g_wokeTonight`、不开面板、不发信息、不建私聊；换到其他板或新开一局后唤醒恢复。
 - 本板所有死亡触发能力的自动化都关掉：月之子 / 呆瓜死亡选择、心上人、理发师、帽匠、贤者、农夫、报丧女妖、瘟疫医生、罂粟种植者只给说书人一条私聊提醒（同一座位同一类别只提醒一次），不得弹面板、不得自动结算。其他板子必须仍走原分支（如 `BOTC_DeathChoiceStart()` 照常弹面板）。
-- 本板白天【声称 / 猜测】与【死后声称】按钮不弹面板，只提示玩家在公聊里声明、并提醒说书人手动处理；其他板子照常打开声称面板。
+- 本板白天【声称 / 猜测】与【死后声称】**入口保留**（2026-12-25 放开）：存活玩家点【声称/猜测】、已公开死亡的玩家点【死后声称】都能正常打开声称面板并选中身份；选中之后只发一条公开声明（`BOTC_ClaimManualDeclare()`：公聊 + 字幕一行 + 说书人私聊一行「判定由你手动完成」），不进入点头像 / 选人、不弹判定与输入面板、不写 token、不改身份与能力层、不结算胜负。闸门在 `BOTC_PickChoose()` 的 mode 3 里，`BOTC_DeclareClick()` / `BOTC_DClaimClick()` 不再提前 return；其他板子照常走原来的猎手 / 造谣者 / 月之子等完整分支。
+- 死后声称面板与存活声称 / 猜测**控件与槽位分离**（2026-12-25）：死后声称用独立一行 `g_dcSlotBtn[0..5]` + 按玩家快照 `g_dcSlotRole`（`BOTC_DClaimOpen()` / `BOTC_DClaimSlot()`），不再借用固定槽 50..63、不写公共 `g_gridSlot`；`BOTC_PickFilter()` 每次按玩家收起这一行。`BOTC_DeclareRender()` 对每个座位**双向**设置 `g_declareBtn` / `g_dclaimBtn` 可见性，同一玩家在座位表里出现两次（换座残留 / 测试代理）时也只能看到一组；`BOTC_PmPickApply()` 的选座模式收起 `g_dclaimBtn`。回归脚本：`tools/tests/test_graduation_claim_entry.py`。
 - 本板锁定自动胜负：`BOTC_ShowWin()` 在 `g_manualWin` 为假时只提醒说书人（`g_winLocked` 不参与，避免连说书人自己的【宣布胜负】一起挡掉）；说书人手动宣布善良胜 / 邪恶胜 / 平局照常封盘。
 - 本板夜间夜序提醒（`BOTC_WakeListHint()` 与非唤醒节点 `BOTC_WakeHintNonWakeNodes()`）整段不发说书人私聊；其他剧本照常逐条发。
 - 本板点说书人自己的座位只提示「无法使用技能」，不打开使用技能面板、不给座位 1 赋临时角色（`BOTC_TellerCastOpen()` / `BOTC_TellerCastRole()`）。

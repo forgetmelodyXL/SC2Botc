@@ -2,7 +2,8 @@
 
 用户口径（只对板 18 生效，其它剧本行为不变）：
     ① 自动唤醒与手动唤醒按钮都禁用，两条提醒都让说书人改用【发起私聊】；
-    ② 所有角色死亡触发能力与白天声称的自动化都关掉，只提醒说书人手动处理，不弹面板；
+    ② 所有角色死亡触发能力与白天声称的**自动化**都关掉（不弹判定 / 输入面板、不自动结算），
+       但声称入口本身保留（2026-12-25 放开）：存活与死后都能点，选中身份只发一条公开声明；
     ③ 锁定自动胜负结算，胜负必须由说书人手动宣布；
     ④ 点说书人座位只提示「无法使用技能」，不允许用该座位发动技能；
     ⑤ 夜间发到私聊频道的夜序提醒不再发给说书人。
@@ -342,40 +343,10 @@ class DeathTriggerRuleTests(unittest.TestCase):
 
 
 class DayClaimRuleTests(unittest.TestCase):
-    """② 白天声称：不弹声称 / 死后声称面板，只提醒说书人。"""
+    """② 白天声称：入口保留（存活 / 死后都能点），选中身份只发公开声明，不自动结算。"""
 
-    def test_declare_button_blocked(self) -> None:
-        notices: list = []
-        hints: list = []
-        funcs = {
-            "BOTC_BoardManualOnly": lambda: True,
-            "BOTC_Notice": lambda p, text: notices.append(text),
-            "BOTC_BoardManualNotice": lambda seat, kind, what: hints.append((seat, kind, what)),
-            "BOTC_PosOf": lambda p: p,
-            "BOTC_NameStr": lambda q: "玩家",
-            "BOTC_DeclareOpen": lambda p: self.fail("板 18 不该打开声称面板"),
-        }
-        run_body("BOTC_DeclareClick", {"g_fidStage": 0}, funcs, ["p"], [5])
-        self.assertEqual(notices, ["【毕业考试】本剧本不提供声称面板：请直接在公聊里声明，由说书人手动裁定。"])
-        self.assertEqual(hints, [(5, 9, "玩家 点了【声称/猜测】")])
-
-    def test_death_claim_button_blocked(self) -> None:
-        notices: list = []
-        hints: list = []
-        funcs = {
-            "BOTC_BoardManualOnly": lambda: True,
-            "BOTC_Notice": lambda p, text: notices.append(text),
-            "BOTC_BoardManualNotice": lambda seat, kind, what: hints.append((seat, kind, what)),
-            "BOTC_PosOf": lambda p: p,
-            "BOTC_NameStr": lambda q: "玩家",
-            "BOTC_DClaimOpen": lambda p: self.fail("板 18 不该打开死后声称面板"),
-        }
-        run_body("BOTC_DClaimClick", {}, funcs, ["p"], [5])
-        self.assertIn("不提供死后声称面板", notices[0])
-        self.assertEqual(hints, [(5, 10, "玩家 点了【死后声称】")])
-
-    def test_other_boards_open_claim_panel(self) -> None:
-        scope = {
+    def claim_scope(self) -> dict:
+        return {
             "g_blockPick": Array(14, "g_blockPick"),
             "g_kickMode": 0,
             "g_declarePick": Array(14, "g_declarePick"),
@@ -393,6 +364,37 @@ class DayClaimRuleTests(unittest.TestCase):
             "g_dayNum": 2,
             "g_fidStage": 0,      # 小提琴手比赛未进行（183）
         }
+
+    def test_declare_entry_still_opens_panel_on_board_18(self) -> None:
+        opened: list = []
+        notices: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: True,
+            "BOTC_PublicDead": lambda q: False,
+            "BOTC_PosOf": lambda p: p,
+            "DialogIsVisible": lambda dlg, p: False,
+            "BOTC_DeclareOpen": lambda p: opened.append(p),
+            "BOTC_Notice": lambda p, text: notices.append(text),
+        }
+        run_body("BOTC_DeclareClick", self.claim_scope(), funcs, ["p"], [5])
+        self.assertEqual(opened, [5], "板 18 的声称入口不能被关掉")
+        self.assertEqual(notices, [])
+
+    def test_death_claim_entry_still_opens_panel_on_board_18(self) -> None:
+        opened: list = []
+        notices: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: True,
+            "BOTC_PublicDead": lambda q: True,
+            "BOTC_PosOf": lambda p: p,
+            "BOTC_DClaimOpen": lambda p: opened.append(p),
+            "BOTC_Notice": lambda p, text: notices.append(text),
+        }
+        run_body("BOTC_DClaimClick", self.claim_scope(), funcs, ["p"], [5])
+        self.assertEqual(opened, [5], "板 18 死后不收回声称入口")
+        self.assertEqual(notices, [])
+
+    def test_other_boards_open_claim_panel(self) -> None:
         opened: list = []
         funcs = {
             "BOTC_BoardManualOnly": lambda: False,
@@ -401,7 +403,7 @@ class DayClaimRuleTests(unittest.TestCase):
             "DialogIsVisible": lambda dlg, p: False,
             "BOTC_DeclareOpen": lambda p: opened.append(p),
         }
-        run_body("BOTC_DeclareClick", scope, funcs, ["p"], [5])
+        run_body("BOTC_DeclareClick", self.claim_scope(), funcs, ["p"], [5])
         self.assertEqual(opened, [5], "其它剧本照常打开声称面板")
 
 
@@ -578,8 +580,6 @@ class BoardOnlyScopeTests(unittest.TestCase):
             "BOTC_WakeManualAt",
             "BOTC_WakeApply",
             "BOTC_WakeListHint",
-            "BOTC_DeclareClick",
-            "BOTC_DClaimClick",
             "BOTC_ShowWin",
             "BOTC_TellerCastOpen",
             "BOTC_TellerCastRole",
@@ -596,6 +596,8 @@ class BoardOnlyScopeTests(unittest.TestCase):
             "BOTC_RsRandom",
             "BOTC_StartCompCheck",
             "BOTC_GameStart",
+            # 2026-12-25：声称入口保留，闸门从「点击按钮」下移到「选中身份」的统一分发里。
+            "BOTC_PickChoose",
         ]
         for name in names:
             with self.subTest(func=name):

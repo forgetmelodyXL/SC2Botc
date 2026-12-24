@@ -212,6 +212,20 @@
 - P2 范围：声称汇总面板与声称记录面板不做；P0 留痕只有公聊 / 日志 / 字幕一行 + 说书人私聊一行。
 - 回归守卫：`tools/tests/test_custom_role_claim.py`。
 
+### 2.7 死后声称 · 独立一行（2026-12-25）
+
+- 背景：原来【死后声称】面板借用存活【声称/猜测】的固定槽 57..60 与公共 `g_gridSlot`，
+  魔典上两个入口又是同一矩形（207,54，240×36）上的两个句柄，互斥只靠「约定不同时出现」；
+  一旦同一玩家在座位表里出现两次（换座残留 / 测试代理），后创建的 `g_dclaimBtn` 就会盖住 `g_declareBtn`。
+- 现在：死后声称用自己的一行 6 格 `g_dcSlotBtn[0..5]`（Y=126，`BOTC_BuildDClaimRow()`），
+  摆位 `BOTC_DClaimSlot()`、按玩家快照 `g_dcSlotRole[(p × 6) + k]`；点击 `BOTC_DClaimRowClick()`
+  只认自己的句柄，再把角色号交给统一的 mode 3 分发（`BOTC_PickChoose()`），判定逻辑不复制第二份。
+- 互斥：`BOTC_DeclareRender()` 对每个座位**双向**写 `g_declareBtn` / `g_dclaimBtn` 的可见性
+  （死 → 只显示死后、活 → 只显示声称），同一玩家永远只看到一组；`BOTC_PmPickApply()` 的选座模式收起死后入口；
+  `BOTC_PickFilter()` 每次打开任何身份面板前按玩家收起 `g_dcSlot*` 并清空快照。
+- 板 18（毕业考试）沿用同一套控件：入口照常打开，选中身份后只发一条公开声明，不自动判定、不弹结算面板。
+- 回归守卫：`tools/tests/test_graduation_claim_entry.py`。
+
 ## 3. 私聊请求、审批与房间
 
 - 私聊提示使用 `BOTC_PmInfo()`；系统提示使用 `BOTC_Notice()`。
@@ -369,6 +383,7 @@
 | 召唤师（mode 41） | `BOTC_SummonerGridCatalog()` | 当前剧本角色（`BOTC_BoardHasRole()`） | 是 | 无需改 |
 | 小精灵（mode 49） | `BOTC_GridBuildOnlyRole()` | 技能给出的单一角色 | 是 | 无需改 |
 | 声称面板（`BOTC_DeclareOpen()`） | 固定槽 + `g_boardRole` + 自定义第三行 `g_cClaimBtn` | 当前剧本角色（失忆者在场时按角色规则全开）；自定义第三行只列本剧本内、开关开启、team 0..3 的角色（最多 10 条） | 是 | 第三行是独立控件，不得复用槽位 50..63 / 身份网格 0..49 |
+| 死后声称面板（`BOTC_DClaimOpen()`） | 独立一行 `g_dcSlotBtn` 0..5（Y=126）+ 快照 `g_dcSlotRole` | 死亡后可声称的身份（169 想要死亡 / 36 月之子 / 63 呆瓜 / 84 精神病患者 / 82 猜落难） | 是 | 独立控件：不得复用固定槽 50..63、身份网格 0..49 或 `g_gridSlot`；`BOTC_PickFilter()` 统一收起 |
 | 全员追忆猜角色 51 / 帽匠 54 | 同一选角网格（板 13） | 当前剧本角色 | 是 | 无需改 |
 | 首夜不在场身份 / 恶魔伪装 29·50 | 同一网格 + `BOTC_BluffRoleValid()` + `!BOTC_RoleInPlay()` | 当前剧本内、不在场 | 是 | 无需改 |
 | 失忆者首夜（mode 46） | `BOTC_GridBuildAmne()`（0..172 全角色） | 全角色（角色规则：任意不在场善良角色的能力） | 例外，保持 | 不动，见下 |
