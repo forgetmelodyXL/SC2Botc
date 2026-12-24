@@ -22,6 +22,7 @@ from galaxy_check import (  # noqa: E402
     mask_galaxy_comments_and_strings,
     matching_brace,
 )
+from galaxy_lite import Array, run_function_body  # noqa: E402
 
 SCRIPT = PROJECT_ROOT / "scripts" / "BOTC.galaxy"
 ROLES = PROJECT_ROOT / "roles"
@@ -60,6 +61,83 @@ def load_spec(index: int) -> dict:
         if int(spec.get("index", -1)) == index:
             return spec
     raise AssertionError(f"roles/ 下找不到索引 {index} 的规格")
+
+
+class SlayerSpentTests(unittest.TestCase):
+    """2 猎手：命中、未命中、超时都消耗能力，且【否】只扣一次。"""
+
+    TELLER = 2
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.spend = function_body("BOTC_SlaySpendAbility")
+        cls.answer = function_body("BOTC_SlayAnswer")
+        cls.tick = function_body("BOTC_Tick_Func")
+        cls.kill = function_body("BOTC_SlayKill")
+
+    def _scope(self, lost: list, has_ability: bool = True) -> dict:
+        return {
+            "p": 6,
+            "g_teller": self.TELLER,
+            "g_mark": Array(14 * 14, "g_mark"),
+            "BOTC_LoseAbility": lambda who, slot: lost.append((who, slot)),
+        }
+
+    def _funcs(self, has_ability: bool = True) -> dict:
+        return {
+            "BOTC_HasAbility": lambda who, role: has_ability and (who, role) == (6, 10),
+            "BOTC_LoseAbility": lambda who, slot: None,
+        }
+
+    def _run(self, scope: dict, has_ability: bool = True, funcs: dict | None = None) -> None:
+        if funcs is None:
+            funcs = self._funcs(has_ability)
+        run_function_body(self.spend, scope, funcs)
+
+    def test_no_answer_spends_slayer_ability(self) -> None:
+        lost: list = []
+        scope = self._scope(lost)
+        funcs = {"BOTC_HasAbility": lambda who, role: (who, role) == (6, 10),
+                 "BOTC_LoseAbility": lambda who, slot: lost.append((who, slot))}
+        self._run(scope, funcs=funcs)
+        self.assertEqual(lost, [(6, 12)])
+
+    def test_marked_slayer_without_ability_also_spends(self) -> None:
+        lost: list = []
+        scope = self._scope(lost)
+        scope["g_mark"].set((self.TELLER * 14) + 6, 11)   # g_mark 存的是 index + 1
+        funcs = {"BOTC_HasAbility": lambda who, role: False,
+                 "BOTC_LoseAbility": lambda who, slot: lost.append((who, slot))}
+        self._run(scope, funcs=funcs)
+        self.assertEqual(lost, [(6, 12)])
+
+    def test_non_slayer_does_not_spend(self) -> None:
+        lost: list = []
+        scope = self._scope(lost)
+        funcs = {"BOTC_HasAbility": lambda who, role: False,
+                 "BOTC_LoseAbility": lambda who, slot: lost.append((who, slot))}
+        self._run(scope, has_ability=False, funcs=funcs)
+        self.assertEqual(lost, [])
+
+    def test_out_of_range_seat_is_safe(self) -> None:
+        lost: list = []
+        scope = self._scope(lost)
+        scope["p"] = 1
+        funcs = {"BOTC_HasAbility": lambda who, role: True,
+                 "BOTC_LoseAbility": lambda who, slot: lost.append((who, slot))}
+        self._run(scope, funcs=funcs)
+        self.assertEqual(lost, [])
+
+    def test_answer_no_path_calls_spend_once(self) -> None:
+        # 结构断言：【否】分支只调一次 BOTC_SlaySpendAbility，命中分支由 BOTC_SlayKill 调同一条。
+        head = self.answer[: self.answer.index("BOTC_SlayKill(p, q);")]
+        self.assertEqual(head.count("BOTC_SlaySpendAbility(p);"), 1)
+        self.assertIn("BOTC_SlaySpendAbility(p);", self.kill)
+
+    def test_timeout_path_no_longer_double_spends(self) -> None:
+        # 结构断言：自动判定 / 超时分支只调 BOTC_SlayAnswer(0)，扣能力收敛到函数内部。
+        self.assertNotIn("BOTC_LoseAbility(g_slayAskP, 12)", self.tick)
+        self.assertNotIn("BOTC_LoseAbility(p, 12)", self.answer)
 
 
 class MayorRedirectRuleTests(unittest.TestCase):

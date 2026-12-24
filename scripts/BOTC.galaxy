@@ -4514,6 +4514,7 @@ void   BOTC_SlayAskHide ();
 void   BOTC_SlayKill (int p, int q);
 bool   BOTC_SlayCanKill (int p);
 bool   BOTC_SlayLeechHost (int q);             // 相克 · 猎手 × 痢蛭：目标是不是痢蛭的宿主
+void   BOTC_SlaySpendAbility (int p);          // 猎手：用过即扣「失去能力（猎手）12」
 void   BOTC_LoseAbility (int q, int slot);
 bool   BOTC_VirginCheck (int nomFrom, int nomTo);
 void   BOTC_PickRedHerring ();
@@ -61574,6 +61575,9 @@ void BOTC_SlayAnswer (int ans) {
     }
     BOTC_SlayAskHide();
     if (ans == 0) {
+        // 【用过即扣能力】（用户 2026-12-24 定稿）：命中、未命中、超时都消耗这一次机会。
+        //   统一在【否】的出口扣一次；命中走 BOTC_SlayKill 自己那条，自动判定 / 超时不再重复扣。
+        BOTC_SlaySpendAbility(p);
         BOTC_PubAnnounce("【说书人】：无事发生。");
         return;
     }
@@ -61646,9 +61650,7 @@ void BOTC_SlayKill (int p, int q) {
     //   声称猎手对所有玩家开放，说书人点【是】也可以帮一个假声称演一枪。
     //   但「失去能力（猎手）12」是猎手自己的消耗记录，不能打在帽匠这类完全没有猎手能力、
     //   魔典上也不是猎手的座位身上 —— 否则这一格以后真的借到猎手能力时会被这枚旧 token 卡死。
-    if (BOTC_HasAbility(p, 10) || g_mark[(g_teller * 14) + p] - 1 == 10) {
-        BOTC_LoseAbility(p, 12);
-    }
+    BOTC_SlaySpendAbility(p);
     // 【免死 / 保护挡枪】（用户 2026-11-11）：带着无敌 176、痢蛭宿主免死、水手 / 旅店老板 / 弄臣等
     //   免死的人，白天被猎手打中也不会死 → 公屏只播无事发生，不进入枪声过场。
     //   ⚠ 跟赌徒那条一致：弄臣这种一次性免死要真的用掉（打「失去能力（弄臣）」）。
@@ -61683,6 +61685,18 @@ void BOTC_LoseAbility (int q, int slot) {
     g_tokOn[(((g_teller * 14) + q) * 256) + slot] = true;
     BOTC_GrimRender(g_teller);
     BOTC_PmStore(g_teller, "【失去能力】" + BOTC_NameStr(q) + " 失去了能力。");
+}
+
+// 【猎手 · 用过即扣能力】（用户 2026-12-24 定稿）：命中 / 未命中 / 超时都消耗这一次声称机会。
+//   只给真正的猎手、或魔典上写着猎手（以为自己是猎手）的座位扣；假声称的第三方不扣，
+//   免得以后真的借到猎手能力时被这枚旧 token 卡死。
+void BOTC_SlaySpendAbility (int p) {
+    if (p < 2 || p > 13) {
+        return;
+    }
+    if (BOTC_HasAbility(p, 10) || g_mark[(g_teller * 14) + p] - 1 == 10) {
+        BOTC_LoseAbility(p, 12);
+    }
 }
 
 //==================================================================================================
@@ -126956,11 +126970,7 @@ bool BOTC_Tick_Func (bool testConds, bool runActions) {
                     BOTC_SlayAnswer(1);    // 自动判定生效 / 手动超时且缓存结果为是
                 }
                 else {
-                    // 真猎手的这一次声称仍然用掉了机会（含中毒 / 醉酒 / 目标不是恶魔）
-                    if (!g_slayAskPsy && !g_slayAskGolem && !g_slayAskVirgin && BOTC_HasAbility(g_slayAskP, 10)) {
-                        BOTC_LoseAbility(g_slayAskP, 12);
-                    }
-                    BOTC_SlayAnswer(0);    // 自动判定失效 / 手动超时且缓存结果为否
+                    BOTC_SlayAnswer(0);    // 自动判定失效 / 手动超时且缓存结果为否（能力在函数内统一扣一次）
                 }
             }
             else {
