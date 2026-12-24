@@ -18,6 +18,15 @@
 - 角色容量扩容到 `184`：15 个 `g_tip*` / `g_tipAbility*`、`g_roleKey` 扩到 `184`（`0..183`），`g_roleAbilCat` 扩到 `5704`（`184 × 31`），`BOTC_AbilCatMark` 守卫放宽到 `183`，`BOTC_InitGloss()` 清零循环同步；`test_fibbin_182.py` 与 `test_hermit_completion.py` 的容量断言改为按最新脚本索引推导，`0..182` 行为不变。
 
 ### Bug 修复
+- 【魔术师（136）· 能力层】`BOTC_MagicianSeatNow()` 增加 `BOTC_AbilityWorks(m, 136)` 判定：魔术师中毒、醉酒或失去能力时，不再影响恶魔与爪牙的互认信息；维齐尔相克与真实阵营判定不变。新增 `tools/tests/test_magician_136.py`。
+- 【梼杌（167）· 相克献祭】新增 `BOTC_TaowuMinionNoAbility()`：红唇女郎（19）/ 主谋（42）/ 镜像双子（64）虽然存活，但在梼杌的能力判断中视作「不具有能力」，`BOTC_TaowuCanSacrifice()` 与 `BOTC_TaowuExecPick()` 都不再把它们当作可献祭的爪牙。新增 `tools/tests/test_taowu_167.py`。
+- 【酿酒师（172）· 预写跨夜】`BOTC_BrewerRecUsable()` 去掉 `g_brewRecNight[b] != g_nightNum` 的同夜限制，`BOTC_BrewerOffer()` 也改用「记录存在且角色匹配」判定：预写信息在未被消费前跨夜保留，目标角色之后哪一夜唤醒都能询问使用，不再出现「下一次」「之后登场」永不触发。新增 `tools/tests/test_brewer_172.py`。
+- 【掮客（159）· 角色范围】`BOTC_BrokerSelect()` 的角色范围从写死 `0..172` 改为 `BOTC_RoleIdValid()`：隐士（174）、公主（179）与自定义角色（301+）也能正常形成熟客，与酿酒师同一口径。新增 `tools/tests/test_broker_159.py`。
+- 【钦天监（165）· 当前阵营】`BOTC_QinDist()` / `BOTC_QinAdjEvil()` 三处 `BOTC_SeatTeam(c) >= 2` 改为 `BOTC_SeatAlign(c) >= 1`：最近邪恶按当前阵营统计，含善良 / 邪恶 token、提线木偶与逆臣转变等，与 `BOTC_WudPickerEvil()` 对齐。新增 `tools/tests/test_qintianjian_165.py`。
+- 【狸猫（170）· 目标逐夜清空】`BOTC_NightSkillReset()` 每夜清空 `g_limaoTarget`：某夜没有选人时，上一夜目标不会在下一夜误触发交换；当夜死亡结算仍读得到当晚记录。新增 `tools/tests/test_limao_170.py`。
+- 【小提琴手（183）· 技能面板拦截】`BOTC_SkillOpen()` 增加 `g_fidStage != 0` 判断：比赛流程激活期间其他角色的能力面板统一收起，与 `BOTC_PointStart()` 的提名 / 全体指认拦截一致；`test_fiddler_183.py` 增加对应断言。
+- 【失忆占位身份（143–146）· 文案】`g_tipAbility[143..146]` 统一为详情页原文「你只知道自己的角色类型是镇民 / 外来者 / 爪牙 / 恶魔。真实角色名只有说书人知道。」，能力表与详情页不再两种措辞。新增 `tools/tests/test_amnesiac_placeholder_text.py`。
+- 【邪恶茶会（173）· 文案】`g_tipAbility[173]` 与详情页 `g_tipLine[21159]` 补齐「当前为小怪宝规则」「场上存在疯子」两个不建立条件，五项与 `BOTC_EvilPartyBlockReason()` 分支逐项对齐。新增 `tools/tests/test_evil_party_173_text.py`。本批审计修复均未 build、未实机。
 - 【初始单位 · 巡逻（P）/ 潜地】F2 与攻击移动（A）恢复后，玩家反馈巡逻（P）仍无反应。根因在底图单位数据：`Base.SC2Data\GameData\UnitData.xml` 只给初始单位 `Zergling`（玩家俗称「小狗」）写了一条没有 `AbilCmd` 的 `qiehuan` 按钮（旧 mod 遗留，切换公聊私聊已改走脚本 Tab），指令卡因此不完整，攻击 / 移动等基础指令还能由引擎自动生成，巡逻没有按钮可触发。新增 `assets/game/Base.SC2Data/GameData/UnitData.xml`，**只补** `move,Patrol`（索引 4，Row 0 Column 3）与 `BurrowZerglingDown,Execute`（索引 6，Row 2 Column 3）两个按钮，索引与依赖里的官方 Zergling 指令卡对齐；`Move` / `Stop` / `Hold` / `Attack` / `Baneling` 一律不写，继续沿用依赖默认指令卡，保证 A / M 等现有按键不会被整份覆盖弄丢；旧的无 `AbilCmd` 的 `qiehuan` 按钮不再写回。构建时按同名成员整份替换底图 `UnitData`，观察者不可选 / 不可指挥 / 不可指向 / 不可探测与桥视野两条条目原样保留，武器仍然移除（狗不造成伤害）。改动只在单位数据：没有改 31 / 36 同步帧白名单、`ConsoleUIContainer` / `ArmyButton` 的 `Alpha=0` 挪屏、APM 隐藏与自绘 UI；`CommandStub` 只是控制台皮肤的占位帧，不承载指令卡（指令卡在 `ConsoleUIContainer/CommandPanel`），保持 0 高度不动。新增 `tools/tests/test_unit_card_patrol.py`（10 条：成员名、武器仍移除、只声明两条且只允许巡逻 / 潜地、基础指令不得覆盖、巡逻在索引 4 (0,3)、潜地在索引 6 (2,3)、AbilCmd 按钮必须带 AbilCmd、旧 `qiehuan` 已移除、观察者五条标记、桥视野），同步 [regression.md](docs/agents/regression.md) 回归项。本轮 `build` 无法完成（Linux 无 `ctypes.WinDLL`），未实机。
 
 ## 2026-12-23
