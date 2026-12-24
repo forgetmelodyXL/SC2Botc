@@ -564,3 +564,31 @@
 - 判定读点不得回退成直接读 `stats/t` / `stats/s` / `g_statSnapT`；
   `tools/tests/test_bank_audit.py::ScriptMatchGuardTests` 对 5 个函数做源码守卫。
 - `--fix` 不写 `match` 章节、不新增场次；有 L2 信号时保持 `acct/vfy = 0`。
+
+## 称号系统（P0「完美毕业」）
+
+- 显示：只在选剧本页（`g_boardOpen`）公聊说话人前缀出现「完美毕业 张三」/「[说书人] 完美毕业 张三」；
+  进入剧本（取名 / 准备 / 对局 / 结算）、名册、顶部「称号：」、【玩家配置】、场次播报、换说书人列表、
+  魔典 / 面板标题、弹条、结算与复盘一律不得带称号。`BOTC_PlayerNameText()` 本体不得被改来带称号。
+- 存储：`BOTCSave2` 的 `title` 段（`n` + `t0..t15` + `c{id}`）按账号跨局保留，**不并入** `acct` 的
+  14 键校验和；`tools/bank_audit.py` 的 `KNOWN_KEYS["title"]` 必须同步，否则正常档会刷「未登记键」。
+  旧档缺段 = 无称号；`n` 越界 / 负数按 0 读，未知称号 id 跳过，不报错、不毁档。
+- 判定（缺一不可）：① 板号 = 18；② 局内 12 名玩家全部是真人（`BOTC_SeatHasHuman()`，无机器人 / 空位）；
+  ③ 开局 `g_legacyOn` 里没有任何 team 4/5（板 18 默认开启的 182 骗人精算「开启了传奇」，必须开局前在
+  【添加传奇角色】里关掉；不得改板 18 的 `g_boardLegacy` 数据），且局中只要在 `BOTC_LegacyRowToggle()`
+  打开过任一 team 4/5 就打「已污染」（开了又关也判不合格）；④ `g_dayNum >= 3`；
+  ⑤ 封盘那一刻 `BOTC_AliveCountTrue() <= 3`（隐蔽死亡算死、僵怖假死按活算）；⑥ 说书人**手动**宣布
+  善良或邪恶阵营胜利（平局不算）。
+- 手动胜利必须在 `BOTC_WinAdminClick()` 的点击回调里记 `g_titleManualWin`：`BOTC_ShowWin()` 返回后
+  `g_manualWin` 立刻被置回假，封盘时再读永远是假。
+- 评分：`BOTC_RateSubmit()` 写盘成功后，`v == 5` 且被评人 = 封盘时记录的 `g_titleTellerPid` 才 +1；
+  至少 6 名玩家各提交 5 分（按人数，不按平均、不要求全员参与）；说书人本人与重复提交仍由
+  `g_teller` / `g_rateTeller` / `g_ratedP` 拦掉。结算后实时累计，点【重新开始】即截止，不弹新窗、不跨局累计。
+- 作废：局中任一真人（含说书人）退出 / 被踢（`BOTC_LeftCheck` / `BOTC_KickRemove` /
+  `BOTC_TellerLeftHandover`），或本局发生过换说书人（`BOTC_TellerHandover`），整局不发称号；
+  这两个标记跨发牌 / 取消开始保留，只在 `BOTC_BoardOpen()`（新一轮选板）清零。
+- 告知：封盘时把 6 项条件与 5 分进度（0/6 起）逐条私聊说书人；首次授予公屏告知所有人；
+  重复获得不再公告，只累计次数并私聊说书人「已拥有」。称号名上限 4 个汉字，超长在
+  `BOTC_TitleCutName()` 按 UTF-8 字符边界截断。
+- 回归脚本：`tools/tests/test_title_perfect_graduation.py`（条件矩阵、评分计数与去重、Bank 缺段 /
+  越界 / 满槽、审计未知键、只 boardOpen 显示、截断、重复获得不公告、流程接线）。

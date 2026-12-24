@@ -266,6 +266,17 @@
 - 主界面顶部的开局前提示（`BOTC_PreNoticeRender()`）对所有玩家显示“当前说书人：X”和称号，
   只在选板页（`g_boardOpen`）显示，换座位后由 `BOTC_NomUI()` 刷新。
 
+### 成就称号（P0「完美毕业」）
+
+- 与上面的「说书人等级」并存、互不改写：等级继续由 `BOTC_TellerTitle()` 显示在顶部「称号：」行；
+  成就称号只做**选剧本页公聊说话人前缀**，显示为「完美毕业 张三」/「[说书人] 完美毕业 张三」（不加括号）。
+- 唯一落点是 `BOTC_SayNameText()`（被 `BOTC_NameSubstText()` 的 `BOTC_SayToken()` 说话人分支调用）：
+  前缀插在 `BOTC_NameTag()` 之后，`g_boardOpen` 为假时直接返回 `BOTC_PlayerNameText()`。
+  不得改 `BOTC_PlayerNameText()` 本体——名册、顶部「称号：」、【玩家配置】、场次播报、换说书人列表、
+  魔典 / 面板标题、弹条、结算与复盘都走它，不能一起带称号；进入剧本（取名 / 准备 / 对局 / 结算）也不显示。
+- 授予 / 重复获得后只需要 `g_chatVer` 递增让聊天窗重绘，不得新增独立称号面板或弹窗。
+- 存储与判定见 [title-system-plan.md](title-system-plan.md)。
+
 ## 6. 座位名、魔典、token 与退出
 
 - 点【开始说书】之前（`g_boardOpen`，含选剧本页 / 自定义剧本页 / 10 秒倒计时）座位名只显示

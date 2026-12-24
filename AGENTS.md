@@ -27,8 +27,8 @@
 
 ## 2. 当前事实（会随开发变化）
 
-- 主脚本约 13.1 万行、8.2 MB；
-  2026-12-24 统计为 131,097 行、8,191,444 字节。需要精确值时重新统计。
+- 主脚本约 13.2 万行、8.2 MB；
+  2026-12-24 统计为 131,662 行、8,215,101 字节。需要精确值时重新统计。
 - 基础地图为 `base/BOTC.SC2Map`；
   当前包成员、依赖、UI 和资源以 `inspect` 的实际结果为准。
 - 角色初始化已定义到 `183`（小提琴手）；各系统边界不同。
@@ -195,6 +195,6 @@ python tools/bank_audit.py "<BOTCSave2.SC2Bank>"
 - [角色 DSL、夜序、接入清单与文本规范](docs/agents/roles.md)
 - [完整角色索引、阵营状态、表长与扫描边界](docs/agents/role-index.md)
 - [座位、魔典、UI、聊天、私聊、退出与声望](docs/agents/ui-and-sessions.md)
-- [身份能力、板子、全员追忆、昼夜死亡与 Bank](docs/agents/game-flow.md)
+- [身份能力、板子、全员追忆、昼夜死亡与 Bank](docs/agents/game-flow.md) · [称号系统 P0「完美毕业」实现说明](docs/agents/title-system-plan.md)
 - [长期人工/自动回归清单](docs/agents/regression.md)
 - [按功能查找实际函数入口](docs/agents/function-navigation.md)
