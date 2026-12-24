@@ -323,6 +323,51 @@ class PaginationFeedbackTests(unittest.TestCase):
         self.assertEqual(notices, [])
 
 
+class CancelStorytellerNotBlockedTests(unittest.TestCase):
+    """【取消说书】不能被开场锁定拦住（2026-12-24）。
+
+    用户口径：点过【开始说书】后再点【取消说书】必须回到未开说书状态，
+    「无法更换说书人」的拦截只针对换说书人，不得覆盖取消路径。
+    """
+
+    def test_lock_guard_only_covers_swap_pick_rows(self) -> None:
+        text = clean_body("BOTC_ClickDo")
+        row = text.index("if (c == g_swapPickRow[q])")
+        guard = text.index("BOTC_BoardStartLocked()")
+        self.assertGreater(guard, row, "锁定守卫必须落在选人行内部")
+        self.assertIn("BOTC_BoardStartLocked()", text[row:row + 400])
+
+    def test_start_button_branch_still_cancels(self) -> None:
+        text = clean_body("BOTC_ClickDo")
+        branch = text.index("if (g_boardStarting) {")
+        segment = text[branch:branch + 200]
+        self.assertIn("c == g_boardStartBtn", segment)
+        self.assertIn("BOTC_BoardStartCancel();", segment)
+
+    def test_cancel_restores_unqueued_state(self) -> None:
+        notices: list[tuple[int, str]] = []
+        scope = {"g_boardStarting": True, "g_teller": 2}
+        funcs = {
+            "BOTC_StartCdStop": lambda: None,
+            "BOTC_BoardStartBtnRender": lambda: None,
+            "BOTC_SwapBoardRender": lambda: None,
+            "BOTC_BoardNavRender": lambda: None,
+            "BOTC_Notice": lambda p, s: notices.append((p, s)),
+        }
+        run("BOTC_BoardStartCancel", scope, funcs)
+        self.assertFalse(scope["g_boardStarting"])
+        self.assertEqual(len(notices), 1)
+        self.assertEqual(notices[0][0], 2)
+        self.assertIn("已取消说书", notices[0][1])
+
+    def test_cancel_is_a_noop_when_not_starting(self) -> None:
+        notices: list[tuple[int, str]] = []
+        scope = {"g_boardStarting": False, "g_teller": 2}
+        funcs = {"BOTC_Notice": lambda p, s: notices.append((p, s))}
+        run("BOTC_BoardStartCancel", scope, funcs)
+        self.assertEqual(notices, [])
+
+
 class BoardStartWiringTests(unittest.TestCase):
     """开始 / 取消 / 失败分支与点击入口的接线位置。"""
 
@@ -350,9 +395,12 @@ class BoardStartWiringTests(unittest.TestCase):
 
     def test_click_pick_list_cannot_handover_after_start(self) -> None:
         text = clean_body("BOTC_ClickDo")
-        guard = text.index("BOTC_BoardStartLocked()")
         row = text.index("if (c == g_swapPickRow[q])")
-        self.assertLess(guard, row)
+        guard = text.index("BOTC_BoardStartLocked()")
+        plus = text.index("BOTC_TellerHandover", row)
+        # 守卫必须在选人行内部、交接调用之前，不能挡在说书人所有点击的总入口上。
+        self.assertGreater(guard, row)
+        self.assertLess(guard, plus)
 
     def test_swap_entries_use_lock_guard(self) -> None:
         for name in ("BOTC_SwapApply", "BOTC_SwapAnswer"):

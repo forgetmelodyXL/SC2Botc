@@ -14275,13 +14275,16 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             return true;
         }
         if (p == g_teller) {
-            // 【开场后禁止】（2026-12-23）：残留的选人列表也不能在开始说书后完成交接。
-            if (BOTC_BoardStartLocked()) {
-                BOTC_Notice(p, "已经开始说书，不能换说书人。");
-                return true;
-            }
             for (q = 0; q < g_swapPickN; q += 1) {
                 if (c == g_swapPickRow[q]) {
+                    // 【开场后禁止】（2026-12-23）：残留的选人列表也不能在开始说书后完成交接。
+                    // 【只拦换说书人】（2026-12-24）：这条拦截只管换说书人这一路。
+                    //   放在选人行里、不放在说书人点击的总入口，否则倒计时期间点【取消说书】
+                    //   会被回一句「已经开始说书，不能换说书人」，永远回不到未开说书状态。
+                    if (BOTC_BoardStartLocked()) {
+                        BOTC_Notice(p, "已经开始说书，不能换说书人。");
+                        return true;
+                    }
                     i = g_swapPickWho[q];
                     seat = BOTC_PosOf(i);
                     if (seat >= 2 && seat <= 13) {
