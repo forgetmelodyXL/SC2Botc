@@ -124862,7 +124862,11 @@ void BOTC_BluffSendToDemons () {
         if (!g_seatOn[q]) {
             continue;
         }
-        r = g_mark[(g_teller * 14) + q] - 1;
+        // 【只认真身恶魔】（用户 2026-12-24）：原来按魔典 g_mark 判阵营，把「认知为恶魔」的
+        //   隐士（174 + 疯子认知）、悟道者 / 提线木偶的假恶魔也当成恶魔收一份 —— 隐士另有
+        //   【发放给所有隐士】这一路，再混进「所有恶魔」就是同一批身份重复发。
+        //   改为按真身阵营判定：认知覆盖的假恶魔一律不在此列，真恶魔 / 小怪宝带宝者照旧。
+        r = BOTC_SeatTrueRole(q);
         if (!BOTC_RoleIdValid(r)) {
             continue;
         }

@@ -330,5 +330,67 @@ class BluffSendButtonTextTests(unittest.TestCase):
         )
 
 
+class BluffSendToDemonsCognitionTests(unittest.TestCase):
+    """「所有恶魔」只收真身恶魔（2026-12-24）。
+
+    用户口径：隐士（174）通过疯子认知「以为自己是恶魔」只是认知覆盖，
+    不能和真恶魔同列收同一批不在场身份（他另有「所有隐士」这一路）。
+    """
+
+    TEAM_OF = {0: 0, 14: 1, 33: 1, 38: 1, 118: 0, 174: 1, 93: 2, 21: 3, 111: 3}
+
+    def run_send(self, true_roles: dict[int, int], shown: dict[int, int]):
+        scope: dict = {
+            "g_teller": TELLER,
+            "g_seatOn": Array(14, "g_seatOn"),
+            "g_mark": Array(14 * 14, "g_mark"),
+            "g_tokOn": Array(14 * 14 * 256, "g_tokOn"),
+            "g_bluffPick": Array(4, "g_bluffPick"),
+        }
+        for seat in range(2, 14):
+            scope["g_seatOn"].set(seat, seat in true_roles)
+        for seat, role in shown.items():
+            scope["g_mark"].set((TELLER * 14) + seat, role + 1)
+        for slot in range(3):
+            scope["g_bluffPick"].set(slot, 10 + slot)
+        given: list[tuple] = []
+        funcs = {
+            "BOTC_BluffSummonerMode": lambda: False,
+            "BOTC_AtheistOn": lambda: False,
+            "BOTC_RoleCogSeenInPlay": lambda role: False,
+            "BOTC_RoleInPlay": lambda role: False,
+            "BOTC_BluffPickReady": lambda: True,
+            "BOTC_BluffGiveTo": lambda *args: given.append(args),
+            "BOTC_RoleIdValid": lambda role: 0 <= role <= 1000,
+            "BOTC_RoleTeam": lambda role: self.TEAM_OF.get(role, -1),
+            "BOTC_SeatTrueRole": lambda seat: true_roles.get(seat, -1),
+            "BOTC_Notice": lambda *args: None,
+            "BOTC_NoticeBox": lambda *args: None,
+            "BOTC_PmStore": lambda *args: None,
+            "IntToString": lambda value: str(value),
+        }
+        run_function_body(function_body("BOTC_BluffSendToDemons"), scope, funcs)
+        return [call[0] for call in given]
+
+    def test_hermit_with_demon_cognition_is_not_a_demon_recipient(self) -> None:
+        seats = self.run_send(
+            {4: HERMIT, 9: DEMON},
+            {4: DEMON, 9: DEMON},        # 隐士魔典上写着恶魔，真身仍是 174
+        )
+        self.assertEqual(seats, [9])
+
+    def test_real_demon_and_lunatic_mixed(self) -> None:
+        seats = self.run_send(
+            {4: LUNATIC, 9: DEMON},
+            {4: DEMON, 9: DEMON},
+        )
+        self.assertEqual(seats, [9])
+
+    def test_team_check_reads_true_role_not_grim_mark(self) -> None:
+        body = function_body("BOTC_BluffSendToDemons")
+        self.assertIn("r = BOTC_SeatTrueRole(q);", body)
+        self.assertNotIn("r = g_mark[(g_teller * 14) + q] - 1;", body)
+
+
 if __name__ == "__main__":
     unittest.main()
