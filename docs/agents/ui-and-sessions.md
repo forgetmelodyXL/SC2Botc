@@ -50,6 +50,19 @@
 - 类别内翻页统一使用同尺寸 `<`、`>`，不显示页码。
 - 整页切换和类别翻页不得共用状态。
 
+### 2.3 剧本角色表（旧能力表面板已删除）
+
+- 剧本角色表只剩一套按玩家创建的窗口 `g_abNewDlg[物理玩家]`：打开 `BOTC_AbilityOpen()`、
+  渲染 `BOTC_AbNewRender()`、关闭 `BOTC_AbClose()`，入口由 `BOTC_PanelToggle()` 统一切换。
+  页签状态 `g_abPage[p]` 与相克页页号 `g_jinxPage[p]` 在 `BOTC_BuildAbNew()` 的建表循环里初始化为 1。
+- 旧的两套面板已整体删除：贴图版 `g_abDlg`（建设入口 `BOTC_BuildAbility` / 刷新 `BOTC_AbilityRender`）
+  和自绘两页版 `g_abListDlg`（`BOTC_BuildRoleList` / `BOTC_RoleListEntry` / `BOTC_RoleListRender`）。
+  两者从建成起就没有任何 `DialogSetVisible(...true)` 调用点，`BOTC_HideAllUI()`、
+  `BOTC_PhaseUiForceClose()`、`BOTC_SeatChangeUiCancel()` 里的显式收起是最后一批按句柄引用，
+  连同 `g_abListIcon` 图标点击分支、`g_abTitle` / `g_abImg` / `g_abPrev` / `g_abNext` / `g_abClose`
+  一起删除。角色详情入口只保留 `g_abNewHit` 命中格 → `g_tipForce[p]` + `BOTC_TipOpen(p)`。
+- 删除旧面板时不得丢掉它顺带做的状态初始化：`g_abPage` / `g_jinxPage` 的初值已搬进新面板建表循环。
+
 ### 2.1 局内测试模式（按人数自动常驻，P0 / P1）
 
 - 入口不再手动开关（用户 2026-12-23）：说书人工具里删除【测试模式】按钮与 `g_testSolo` 开关，改为 `BOTC_TestSoloOn()` 按**当前在场人数（含说书人）**现算——不足 6 人常驻开启，6 人及以上自动关闭；`BOTC_TestModeSync()` 在 0.5 秒 tick、正式开局 `BOTC_GameStartGo()` 和重开一局 `BOTC_ResetGameVars()` 各重算一次，人数补齐后代理面板收起、`g_proxySeat` / `g_proxyPick` 清零，不残留。
