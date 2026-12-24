@@ -61312,7 +61312,8 @@ bool BOTC_HdAutoFunc (bool testConds, bool runActions) {
 void BOTC_HdResolve () {
     int i;
     int t;
-    int nLive;
+    bool allChoseLive;
+    bool allLive;
     int hdSeat;
     int mmSeat;
     int demonCnt;
@@ -61333,41 +61334,74 @@ void BOTC_HdResolve () {
             g_tokOn[(((g_teller * 14) + t) * 256) + 110] = false;
         }
     }
-    // 三个人都选「活着」→ 三个人全算「死亡」（先把「复活」撤掉，再统一打「死亡」）
-    nLive = 0;
+    // 【「都存活」按结算后的实际存活判】（用户 2026-12-24，角色页【规则细节】原文）：
+    //   「「如果他们都存活」判断条件不会关注这些玩家是如何做出选择的，而只看在这些选择结算后
+    //    玩家是否存活。选择「死去」的存活玩家如果受到免死能力的保护，会因此存活并计入
+    //    「如果他们都存活」的判断条件。」
+    //   所以先把每个人结算后会不会活算出来：选「活着」→ 活（已公开死亡的会在天亮复活）；
+    //   选「死亡」→ 只有被免死能力挡住才算活。三方都活才触发「全部死亡」。
+    allChoseLive = true;
+    allLive = true;
     for (i = 0; i < 3; i += 1) {
         t = g_hdTar[i];
-        if (t >= 2 && t <= 13 && g_tokOn[(((g_teller * 14) + t) * 256) + 113]) {
-            nLive = nLive + 1;
+        if (t < 2 || t > 13) {
+            allChoseLive = false;
+            allLive = false;
+            continue;
+        }
+        if (g_tokOn[(((g_teller * 14) + t) * 256) + 113]) {
+            continue;                      // 选了「活着」：结算后按存活算
+        }
+        allChoseLive = false;
+        if (g_tokOn[(((g_teller * 14) + t) * 256) + 112]) {
+            if (BOTC_DeathBlocker(t, 1, 1, false) == "") {
+                allLive = false;           // 选了「死亡」且没被保护 → 结算后是死的
+            }
+        }
+        else {
+            if (BOTC_SeatDead(t)) {
+                allLive = false;
+            }
         }
     }
-    if (nLive >= 3) {
+    if (allLive) {
+        // 三个人结算后都存活 → 能被哈迪寂亚杀死的玩家全部死亡（受免死保护的仍然活着，并计入上面的判断）
         for (i = 0; i < 3; i += 1) {
             t = g_hdTar[i];
-            if (t >= 2 && t <= 13) {
-                g_tokOn[(((g_teller * 14) + t) * 256) + 113] = false;
+            if (t < 2 || t > 13) {
+                continue;
+            }
+            g_tokOn[(((g_teller * 14) + t) * 256) + 113] = false;
+            if (BOTC_DeathBlocker(t, 1, 1, false) != "") {
+                g_tokOn[(((g_teller * 14) + t) * 256) + 112] = false;
+                BOTC_PmStore(g_teller, "【哈迪寂亚】" + BOTC_NameStr(t) + " 被免死能力保护：三人都存活时仍然不会死亡。");
+            }
+            else {
                 g_tokOn[(((g_teller * 14) + t) * 256) + 112] = true;
             }
         }
-        BOTC_PmStore(g_teller, "【哈迪寂亚】三个人都选了「活着」→ 三个人全部死亡。");
-        // 【相克 · 主谋】（INDEX 001）：哈迪寂亚死于处决且主谋存活时，三人都选存活 → 邪恶获胜。
-        hdSeat = 0;
-        for (i = 2; i <= 13; i += 1) {
-            if (g_seatOn[i] && BOTC_SeatTrueRole(i) == 87 && BOTC_SeatDead(i) && g_deadKind[i] == 3) {
-                hdSeat = i;
-                break;
-            }
-        }
-        if (hdSeat >= 2) {
-            mmSeat = 0;
+        BOTC_PmStore(g_teller, "【哈迪寂亚】三个人结算后都存活 → 能被哈迪寂亚杀死的玩家全部死亡。");
+        // 【相克 · 主谋】（INDEX 001）：哈迪寂亚死于处决且主谋存活时，三人都选择存活 → 邪恶获胜。
+        //   相克原文只写「都选择存活」，所以这里仍按选择判，不跟上面的实际存活判定混用。
+        if (allChoseLive) {
+            hdSeat = 0;
             for (i = 2; i <= 13; i += 1) {
-                if (g_seatOn[i] && BOTC_AbilityWorks(i, 42) && !BOTC_SeatDead(i)) {
-                    mmSeat = i;
+                if (g_seatOn[i] && BOTC_SeatTrueRole(i) == 87 && BOTC_SeatDead(i) && g_deadKind[i] == 3) {
+                    hdSeat = i;
                     break;
                 }
             }
-            if (mmSeat >= 2) {
-                BOTC_ShowWin(1, "主谋的阴谋得逞：哈迪寂亚死于处决，三名善良玩家都选择了存活，", "邪恶阵营获胜。");
+            if (hdSeat >= 2) {
+                mmSeat = 0;
+                for (i = 2; i <= 13; i += 1) {
+                    if (g_seatOn[i] && BOTC_AbilityWorks(i, 42) && !BOTC_SeatDead(i)) {
+                        mmSeat = i;
+                        break;
+                    }
+                }
+                if (mmSeat >= 2) {
+                    BOTC_ShowWin(1, "主谋的阴谋得逞：哈迪寂亚死于处决，三名善良玩家都选择了存活，", "邪恶阵营获胜。");
+                }
             }
         }
     }
@@ -61378,7 +61412,14 @@ void BOTC_HdResolve () {
             continue;
         }
         if (g_tokOn[(((g_teller * 14) + t) * 256) + 112]) {
-            BOTC_HdKill(t);
+            // 【免死保护】结算时若被挡住，撤掉「选择死」，按结算后实际存活处理。
+            if (BOTC_DeathBlocker(t, 1, 1, false) != "") {
+                g_tokOn[(((g_teller * 14) + t) * 256) + 112] = false;
+                BOTC_PmStore(g_teller, "【哈迪寂亚】" + BOTC_NameStr(t) + " 选择了死，但被免死能力保护，不会死亡。");
+            }
+            else {
+                BOTC_HdKill(t);
+            }
         }
         else {
             if (g_tokOn[(((g_teller * 14) + t) * 256) + 113]) {
