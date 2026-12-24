@@ -472,6 +472,31 @@ class OgreAllyAlignmentTextTests(unittest.TestCase):
         self.assertIn("你始终与挚友同阵营", self.spec["text"])
 
 
+class RevolutionaryTimeoutTests(unittest.TestCase):
+    """11 革命者：核对超时默认同意已实现，并据实同步能力表文案。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tick = function_body("BOTC_RevTick")
+        cls.raw = load_script()
+        cls.spec = load_spec(178)
+
+    def test_timeout_defaults_to_agree(self) -> None:
+        # 结构断言：倒计时到 0 时把该方状态置为 2（同意），并私聊说书人「已默认同意」。
+        self.assertIn("g_revAskTicks[q] -= 1;", self.tick)
+        self.assertIn("g_revAskTicks[q] <= 0", self.tick)
+        self.assertIn("g_revAskState[q] = 2;", self.tick)
+        self.assertIn("已默认同意", self.raw)
+
+    def test_tip_mentions_timeout(self) -> None:
+        lines = [line for line in self.raw.splitlines() if "g_tipAbility[178]" in line]
+        self.assertTrue(lines)
+        self.assertIn("15 秒内未选择默认同意", lines[0])
+
+    def test_spec_states_timeout(self) -> None:
+        self.assertIn("超时默认同意", self.spec["text"])
+
+
 class MayorRedirectRuleTests(unittest.TestCase):
     """1 镇长：替死目标必须今晚必死（既定规则，只补规格与文档，不改逻辑）。"""
 
