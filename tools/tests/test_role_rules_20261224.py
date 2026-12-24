@@ -452,6 +452,26 @@ class DjinnBoard21Tests(unittest.TestCase):
         self.assertIn("灯神在板 21 默认可作为传奇角色", text)
 
 
+class OgreAllyAlignmentTextTests(unittest.TestCase):
+    """10 食人魔：详情页与能力表补「你始终与挚友同阵营」，三处一致。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.raw = load_script()
+        cls.spec = load_spec(148)
+
+    def test_ogre_text_contains_rule(self) -> None:
+        keys = ("g_tipAbility[148]", "g_tipLine[3671]", "g_tipLine[4193]", "g_tipLine[17461]")
+        for key in keys:
+            lines = [line for line in self.raw.splitlines() if key in line]
+            self.assertTrue(lines, f"缺少 {key}")
+            for line in lines:
+                self.assertIn("你始终与挚友同阵营", line, key)
+
+    def test_spec_text_matches(self) -> None:
+        self.assertIn("你始终与挚友同阵营", self.spec["text"])
+
+
 class MayorRedirectRuleTests(unittest.TestCase):
     """1 镇长：替死目标必须今晚必死（既定规则，只补规格与文档，不改逻辑）。"""
 
