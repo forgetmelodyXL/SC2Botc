@@ -212,8 +212,9 @@ class HermitRulesAlignmentTests(unittest.TestCase):
         self.assertNotIn("隐士本场在场 → 外来者 -1 取消", self.script)
 
     def test_no_cap_on_outsider_count(self) -> None:
-        # 「超过 4 名外来者仍全部拥有」：hermit 分支不得出现数量上限判断
-        start = self.script.index("if (tr == 174 && BOTC_RoleTeam(role) == 1 && role != 174 &&")
+        # 「超过 4 名外来者仍全部拥有」：这份判定的本体（BOTC_HermitOutsiderAbility，真身 174
+        # 与借用记录 175 共用）不得出现数量上限判断。
+        start = self.script.index("bool BOTC_HermitOutsiderAbility (int q, int role) {")
         block = self.script[start:start + 900]
         self.assertNotIn("<= 4", block)
         self.assertNotIn("< 5", block)

@@ -437,6 +437,9 @@ class HermitOutsiderAbilityTests(unittest.TestCase):
         start = body.index("tr = BOTC_SeatTrueRole(q);")
         end = body.index("// 【科学怪人（132）】")
         cls.block = executable(body[start:end])
+        cls.hermit_body = executable(
+            function_body(cls.text, "BOTC_HermitOutsiderAbility", clean=False)
+        )
         cls.seat_body = executable(function_body(cls.text, "BOTC_SeatTrueRole", clean=False))
 
     def run_has(self, role: int, board_roles: list[int], true_role: int = 174,
@@ -452,6 +455,19 @@ class HermitOutsiderAbilityTests(unittest.TestCase):
             "BOTC_BoardHasRole": board.board_has_role,
             "BOTC_SeatDead": lambda q: dead,
         }
+        # 「剧本内全部外来者能力」的判定本体已抽成 BOTC_HermitOutsiderAbility（真身 174 与
+        # 借用记录 175 共用），这里执行真实函数体，不再另抄一份条件。
+        funcs["BOTC_HermitOutsiderAbility"] = lambda q, r: run_function_body(
+            self.hermit_body,
+            {"g_teller": 1, "g_roleAbilCat": cats},
+            {
+                "BOTC_RoleTeam": lambda x: TEAM_OF.get(x, -1),
+                "BOTC_BoardHasRole": board.board_has_role,
+                "BOTC_SeatDead": lambda s: dead,
+            },
+            params=["q", "role"],
+            args=[q, r],
+        )
         return bool(run_function_body(self.block, scope, funcs, params=["role"], args=[role]))
 
     # ── 剧本内每个外来者都拿到 ───────────────────────────────
@@ -465,9 +481,9 @@ class HermitOutsiderAbilityTests(unittest.TestCase):
         self.assertFalse(self.run_has(101, [0, 15, 174]))
 
     def test_self_and_recall_placeholders_are_excluded(self) -> None:
-        # 174 由「tr == role」直接命中（他当然拥有自己的能力），不走「借别人的外来者能力」这一层
+        # 174 由「tr == role」直接命中（他当然拥有自己的能力），「借别人的外来者能力」这一层排除 174
         self.assertTrue(self.run_has(174, [0, 174, 15]))
-        self.assertIn("role != 174", self.block)
+        self.assertIn("role == 174", self.hermit_body)
         for role in (143, 144, 145, 146):
             with self.subTest(role=role):
                 self.assertFalse(self.run_has(role, [0, 143, 144, 145, 146, 174]))
