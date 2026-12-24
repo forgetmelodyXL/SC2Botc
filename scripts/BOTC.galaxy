@@ -4293,6 +4293,7 @@ void   BOTC_SweetDeath (int q);                // 心上人（61）：死了 →
 void   BOTC_SweetPickAt (int q);               // 心上人：点头像选中谁
 void   BOTC_KlutzCheck (int q, int srcRole);   // 呆瓜（63）：公开死亡 → 让他公开选一名存活玩家
 void   BOTC_KlutzPick (int p, int q);          // 呆瓜：公开选人 → 判胜负
+bool   BOTC_KlutzTargetEvil (int q);           // 呆瓜：判胜口径 = 真实阵营 + 半兽人「失足」127
 void   BOTC_BarberDeath (int q);               // 理发师（62）：死了 → 打「今晚理发」，当晚唤起恶魔交换
 void   BOTC_BarberOpen (int q);                // 理发师：打开「交换两名玩家」面板（说书人代理恶魔）
 void   BOTC_BarberSwap (int p, int a, int b);  // 理发师：交换两名玩家的角色（阵营不变）
@@ -70893,6 +70894,23 @@ void BOTC_SweetPickAt (int q) {
 }
 
 // ■ 呆瓜（63）：「当你得知你死亡时，你要公开选择一名存活的玩家：如果他是邪恶的，你的阵营落败。」
+// 【判胜口径】（用户 2026-12-24）：只检测目标的真实阵营，唯一例外是半兽人（107）的「失足」127 ----
+//   真实阵营走 BOTC_SeatAlign（身份自带阵营 + 善良(14) / 邪恶(15) token + 革命者共同阵营）；
+//   带「失足」127 的目标一律按邪恶裁。陌客 / 间谍的伪装、蛊雕蛊毒 198 这类「被视作」的登记层，
+//   以及灵言师「转为邪恶」103，都不参与呆瓜判胜，避免把认知 / 伪装链路混进胜负结算。
+bool BOTC_KlutzTargetEvil (int q) {
+    if (q < 1 || q > 13) {
+        return false;
+    }
+    if (BOTC_SeatAlign(q) == 1) {
+        return true;
+    }
+    if (BOTC_ProtectTokOn(q, 127)) {
+        return true;
+    }
+    return false;
+}
+
 void BOTC_KlutzCheck (int q, int srcRole) {
     if (q < 2 || q > 13) {
         return;
@@ -70919,6 +70937,7 @@ void BOTC_KlutzCheck (int q, int srcRole) {
 // 呆瓜：确认选人（他自己点的；说书人超时代选的也走这里）
 void BOTC_KlutzPick (int p, int q) {
     int align;
+    string note;
     if (p < 1 || p > 13) {
         return;
     }
@@ -70992,8 +71011,12 @@ void BOTC_KlutzPick (int p, int q) {
     else {
         BOTC_PubAnnounce("【呆瓜】" + BOTC_NameStr(p) + " 公开选择 " + BOTC_NameStr(q) + "。");
     }
-    BOTC_PmStore(g_teller, "【呆瓜】" + BOTC_NameStr(p) + " 选了 " + BOTC_NameStr(q) + "（按真身阵营判）。");
-    if (BOTC_SeatAlign(q) == 1) {
+    note = "";
+    if (BOTC_ProtectTokOn(q, 127)) {
+        note = "；目标带半兽人「失足」标记 → 视为邪恶";
+    }
+    BOTC_PmStore(g_teller, "【呆瓜】" + BOTC_NameStr(p) + " 选了 " + BOTC_NameStr(q) + "（按真实阵营判" + note + "）。");
+    if (BOTC_KlutzTargetEvil(q)) {
         align = BOTC_SeatAlign(p);
         if (align == 0) {
             BOTC_ShowWin(1, "人们会一直相信智者" + BOTC_NameStr(p) + "的担保的，", "恶魔什么的不过是愚者的臆想罢了......吗？");
