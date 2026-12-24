@@ -846,6 +846,10 @@ int[1001]    g_cRoleIcon;        // 自定义角色的图标基底角色 ID（0.
 // 【旧「夜间行动顺序 nm / 能力类型 ab」已删除】（用户 2026-12-20）：字段、读写与推导逻辑全部移除，
 //   夜序位置改由自定义剧本槽位的插入键决定（见下面的 g_cInsFirst / g_cInsOther）。
 bool[1001]   g_cRoleOnce;
+// 【自定义角色 · 允许公开声称】（用户 2026-12-24）：只在自定义角色编辑器里勾选，默认关闭。
+//   只有「自定义角色 + 有名 + team 0..3」才允许开启；传奇 / 奇遇（4/5）切过去即复位并隐藏。
+//   存盘键 cl{角色ID}（自定义角色库章节），无键按关闭处理；清空槽位 / 删除角色同时删键。
+bool[1001]   g_cRoleClaim;
 // 【自定义角色 · 夜序插入】（用户 2026-12-20）：当前打开的自定义剧本槽位的插入表（301..500）。
 //   编码 key = base × 100 + sub：base = 内置角色现役夜序位次（g_noAllFirst / g_noAllOther 的值）；
 //   sub = 50 内置角色自身 / 10..49 插在该位次内置角色之前 / 51..90 之后 / 1..9 保留给附加唤醒节点。
@@ -915,6 +919,7 @@ int          g_cIconCat;         // 当前分类（0..5 = 镇民/外来者/爪�
 //   【夜间行动顺序 / 能力类型两个下拉已删除】（用户 2026-12-20）：夜序改到「夜序预览」面板里插入。
 int          g_cMgrDefBlock;      // 能力定义块容器（用于整体显隐）
 int          g_cMgrOnceBtn;       // 「能力限一次」勾选框
+int          g_cMgrClaimBtn;      // 「允许公开声称」勾选框（team 0..3）
 // 【配板修正弹窗】（用户 2026-12-13）：数量修正（-2..+2 × 镇民/外来者/爪牙）+ 强制入场角色。
 int          g_cMgrAdjBtn;        // 编辑器上的「配板修正」入口按钮
 bool         g_cAdjOpen;          // 配板修正弹窗是否开着
@@ -3293,6 +3298,11 @@ int         g_grimShare;       // 玩家魔典右下角：一键发送自己这�
 int[14]     g_grimShareCd;    // 一键发送魔典的独立冷却：每拍 0.5 秒，30 拍 = 15 秒
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_declareCd;      // 【声称冷却】（用户 2026-11-06）：30 拍 = 15 秒，猜测不占
+// 【自定义角色 · 公开声称 · 每日记账】（用户 2026-12-24）：每人 × 每个自定义角色（301..500）
+//   当天的日期戳（比对 g_dayNum）；同日同角色第二次直接拦下，次日自动清零（不同角色各算各的）。
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+int[2801]   g_cClaimDay;
+bool        g_cClaimOverflowHinted;  // 面板超过 10 条时只给说书人提示一次，避免重复刷屏
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_skipCd;         // 【快进到提名】按钮冷却：10 拍 = 5 秒
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
@@ -3361,6 +3371,13 @@ int         g_pickClear;
 int[64]     g_pickIcon;           // 选身份面板：每格的图标（85×85 中图 botc_nightNN）
 int[64]     g_pickName;           // 选身份面板：图标下面那行角色名
 int[64]     g_pickCheck;          // 多选面板的左上角已选勾
+// 【声称面板 · 自定义角色第三行】（用户 2026-12-24）：独立控件，不复用槽位 50..63（固定入口）
+//   和身份网格 0..49（BOTC_PickFilter 会读全局 g_gridSlot，复用会污染并发面板）。
+//   一行 10 格、Y=338；渲染 / 点击只认按玩家保存的 g_cClaimSlotRole 快照。
+int[10]     g_cClaimBtn;
+int[10]     g_cClaimIcon;
+int[10]     g_cClaimName;
+int[140]    g_cClaimSlotRole;     // 每位玩家 × 10 格 → 当前显示的自定义角色（点击只认这份快照）
 // 【通用图标网格布局】（用户 2026-09-19）：选身份 / 手动配板 两个面板共用
 //   以前写死「格子序号 = 身份序号」的 22 格（只认暗流涌动）；现在按**当前板子的角色清单**排：
 //     g_gridSlot[格] = 这一格摆哪个身份（-1 = 这格不用）
@@ -4507,6 +4524,16 @@ void   BOTC_PendClaimSay (int i);              // 【入夜兜底】立即播出
 void   BOTC_PendClaimFlush ();                 // 【入夜兜底】把还没播完的条目一次播完
 bool   BOTC_SpamAllow (int p);                 // 【防刷屏】公聊刷屏检测，返回 false = 本条不发
 void   BOTC_DeclareSlay (int p, int q);
+// 【自定义角色 · 公开声称】（用户 2026-12-24）
+bool   BOTC_CustomRoleClaimable (int r);       // 纯函数：自定义角色 + 有名 + team 0..3
+bool   BOTC_CustomRoleClaimOn (int r);         // 开关开启且仍然可声称
+bool   BOTC_CClaimInScript (int r);            // 该自定义角色在当前剧本（板 7）内
+string BOTC_CustomClaimLabel (int r);          // 显示 / 播报名：角色名（自定义）[+角色ID 消歧]
+void   BOTC_BuildCClaimRow ();                 // 声称面板第三行控件（10 格，Y=338）
+int    BOTC_CClaimRender (int p);              // 渲染第三行，返回本次显示条数
+bool   BOTC_CustomClaimClick (int p, int c);   // 第三行点击分发
+void   BOTC_CustomClaimDo (int p, int r);      // 一次点击 = 一次公开声明
+int    BOTC_CClaimScriptCount ();              // 当前剧本里已开启声称的自定义角色数
 void   BOTC_BuildSlayAsk ();
 void   BOTC_SlayAsk (int p, int q);
 void   BOTC_SlayAnswer (int ans);
@@ -5440,6 +5467,7 @@ bool   BOTC_CMgrClick (int p, int c);          // 【自定义角色编辑器 + 
 // 【角色能力定义】（用户 2026-12-12）：只剩「能力限一次」的块显隐与回填。
 void   BOTC_CMgrDefBlockRefresh ();              // 按当前角色 team 决定能力定义块显隐
 void   BOTC_CMgrDefEditRefresh ();             // 把当前槽位的「能力限一次」回填到勾选框
+void   BOTC_CMgrClaimRefresh ();               // 【允许公开声称】勾选框回填与显隐（team 0..3）
 // 【自定义角色夜序插入】（用户 2026-12-20）：编码 / 默认底部 / 上下移动 / 恢复默认 / 键层重建。
 int    BOTC_OrdKeyOf (int r, int side);          // 角色在某侧的排序键（内置 pos×100+50 / 自定义插入键 / 0）
 int    BOTC_WakeKeyOfSeat (int q);               // 座位维度的唤醒键（保留疯子 sub=0 语义）
@@ -13134,6 +13162,11 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     //   说书人测试工具这些面板在白天、夜间、提名阶段都可能出现，只在分段之前接一次，
     //   避免只写进其中一段时另一个阶段点了没反应。
     if (BOTC_ClickPanelShared(p, c)) {
+        return true;
+    }
+    // 【自定义角色 · 公开声称第三行】（用户 2026-12-24）：白天 / 提名阶段（g_phase 1..6）都要能点，
+    //   所以收在阶段分支之前分发，与猎手那样只受冷却与每天一次限制。
+    if (BOTC_CustomClaimClick(p, c)) {
         return true;
     }
     // 【取名阶段 · 确认】（用户 2026-11-13）：输入框留空则随机取名。
@@ -24856,6 +24889,12 @@ void BOTC_ResetGameVars () {
     g_phase = 0;
     g_dayNum = 0;
     g_nightNum = 0;
+    // 【自定义角色公开声称 · 新局清零】（用户 2026-12-24）：日期戳从 0 重新开始，
+    //   不清会把上一局第 N 天的记录当成这一局的第 N 天，导致开局当天就声称不了。
+    for (i = 0; i < 2801; i += 1) {
+        g_cClaimDay[i] = -1;
+    }
+    g_cClaimOverflowHinted = false;
     BOTC_BrewerRecResetAll();
     g_zealotWarnDay = 0;           // 【狂热者】每个白天一次的改票提醒不能跨局
     for (i = 0; i <= 13; i += 1) {
@@ -40706,6 +40745,8 @@ void BOTC_BuildPick () {
     g_kickBtnPick = BOTC_NewButton(g_pickDlg, 130, 40, 556, 812, "踢出玩家");
     // 【身份标记弹窗底部按钮】（用户 2026-12-16）：这一格只是关闭面板，不改任何标记，文案统一叫「关闭」。
     g_pickClose = BOTC_NewButton(g_pickDlg, 200, 40, 950, 812, "关闭");
+    // 【声称面板 · 自定义角色第三行】（用户 2026-12-24）：独立控件，跟身份网格 / 固定槽都分开。
+    BOTC_BuildCClaimRow();
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), false);
 }
 
@@ -56808,6 +56849,14 @@ bool BOTC_PickMultiSelected (int p, int mode, int role) {
 void BOTC_PickFilter (int p, bool goodOnly) {
     int q;
     bool show;
+    // 【自定义角色第三行默认收起】（用户 2026-12-24）：这一行只属于声称面板（BOTC_DeclareOpen），
+    //   其它身份网格打开前先按玩家藏掉，避免上一面的自定义条目残留。
+    for (q = 0; q < 10; q += 1) {
+        DialogControlSetVisible(g_cClaimBtn[q], PlayerGroupSingle(p), false);
+        DialogControlSetVisible(g_cClaimIcon[q], PlayerGroupSingle(p), false);
+        DialogControlSetVisible(g_cClaimName[q], PlayerGroupSingle(p), false);
+        g_cClaimSlotRole[(p * 10) + q] = -1;
+    }
     g_pickFilterGood[p] = goodOnly;
     g_pickFilterTeam[p] = g_pickTeam;
     g_pickFilterAlign[p] = g_pickAlign;
@@ -59399,9 +59448,269 @@ void BOTC_DeclareGuessSlot (int p, int slot, int role, int k, string lbl) {
     DialogControlSetVisible(g_pickName[slot], PlayerGroupSingle(p), true);
 }
 
+//==================================================================================================
+// 【自定义角色 · 公开声称】（用户 2026-12-24）
+//   一次点击 = 一次公开声明，不进入选目标流程；不写魔典、不发 token、不动身份与能力层。
+//   每人每角色每天最多一次（日期戳比对 g_dayNum），每次声明都走全局 15 秒声称冷却。
+//   提名阶段（g_phase 1..6）照常可用，与猎手同口径；毕业考试 / 夜晚 / 小提琴手讨论期沿用现有拦截。
+//==================================================================================================
+// 【可声称】纯函数：渲染、点击、保存三处共用，挡住手工改 Bank 给传奇 / 奇遇开开关。
+//   g_roleName 是 string[1001]，空槽可能是 null(0)，不能喂 StringLength，直接与 "" 比较。
+bool BOTC_CustomRoleClaimable (int r) {
+    if (!BOTC_RoleIsCustom(r)) {
+        return false;
+    }
+    if (g_roleName[r] == "") {
+        return false;
+    }
+    if (g_roleTeam[r] < 0 || g_roleTeam[r] > 3) {
+        return false;
+    }
+    return true;
+}
+
+bool BOTC_CustomRoleClaimOn (int r) {
+    if (!BOTC_CustomRoleClaimable(r)) {
+        return false;
+    }
+    return g_cRoleClaim[r];
+}
+
+// 【本剧本内】：自定义角色声称只属于自定义剧本（板 7），按当前剧本的勾选表判定。
+bool BOTC_CClaimInScript (int r) {
+    if (g_board != 7) {
+        return false;
+    }
+    if (r < c_roleCustomMin || r > c_roleCustomMax) {
+        return false;
+    }
+    return g_csel[r];
+}
+
+// 【本剧本已开启声称的自定义角色数】（编辑器 10 个上限用；不看 g_board，赛前也能算）。
+int BOTC_CClaimScriptCount () {
+    int r;
+    int n;
+    n = 0;
+    for (r = c_roleCustomMin; r <= c_roleCustomMax; r += 1) {
+        if (!g_csel[r]) {
+            continue;
+        }
+        if (!BOTC_CustomRoleClaimOn(r)) {
+            continue;
+        }
+        n = n + 1;
+    }
+    return n;
+}
+
+// 【重名消歧】：该名在本剧本内与任何其它条目（内置或自定义）重名时，追加角色 ID。
+//   只扫当前剧本角色表，不再遍历 0..1000 逐条反查，避免每次开面板做几十万次比较。
+bool BOTC_CClaimNameDup (int r) {
+    int i;
+    int n;
+    int o;
+    string nm;
+    if (!BOTC_RoleIsCustom(r)) {
+        return false;
+    }
+    nm = g_roleName[r];
+    if (nm == "") {
+        return false;
+    }
+    if (g_board < 0 || g_board > 150) {
+        return false;
+    }
+    n = g_boardRoleN[g_board];
+    if (n > 256) {
+        n = 256;
+    }
+    for (i = 0; i < n; i += 1) {
+        o = g_boardRole[(g_board * 256) + i];
+        if (o == r) {
+            continue;
+        }
+        if (o < 0 || o > c_roleIdMax) {
+            continue;
+        }
+        if (g_roleName[o] == nm) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 【显示 / 播报名】：自定义条目统一带「（自定义）」；重名时补角色 ID 消歧。
+string BOTC_CustomClaimLabel (int r) {
+    string s;
+    if (BOTC_CClaimNameDup(r)) {
+        s = g_roleName[r] + "（自定义 " + IntToString(r) + "）";
+    }
+    else {
+        s = g_roleName[r] + "（自定义）";
+    }
+    return s;
+}
+
+// 【声称面板第三行】：建一行 10 格独立控件（Y=338），不复用 50..63 与身份网格 0..49。
+void BOTC_BuildCClaimRow () {
+    int i;
+    int x;
+    int y;
+    for (i = 0; i < 10; i += 1) {
+        x = 55 + (i * 105);
+        y = 338;
+        g_cClaimBtn[i] = BOTC_NewButton(g_pickDlg, 85, 85, x, y, "");
+        libNtve_gf_CreateDialogItemImage(g_pickDlg, 85, 85, c_anchorTopLeft, x, y, StringToText(""), null, c_triggerImageTypeNormal, true, Color(100, 100, 100), c_triggerBlendModeNormal);
+        g_cClaimIcon[i] = DialogControlLastCreated();
+        DialogControlSetSize(g_cClaimIcon[i], PlayerGroupAll(), 85, 85);
+        libNtve_gf_SetDialogItemAcceptMouse(g_cClaimIcon[i], false, PlayerGroupAll());
+        libNtve_gf_SetDialogItemImage(g_cClaimIcon[i], "botc_blank.dds", PlayerGroupAll());
+        g_cClaimName[i] = BOTC_NewLabelC(g_pickDlg, 105, 20, x - 10, y + 86, StringToText(""));
+        libNtve_gf_SetDialogItemStyle(g_cClaimName[i], "ModLeftSize16", PlayerGroupAll());
+        libNtve_gf_SetDialogItemAcceptMouse(g_cClaimName[i], false, PlayerGroupAll());
+        DialogControlSetVisible(g_cClaimBtn[i], PlayerGroupAll(), false);
+        DialogControlSetVisible(g_cClaimIcon[i], PlayerGroupAll(), false);
+        DialogControlSetVisible(g_cClaimName[i], PlayerGroupAll(), false);
+    }
+}
+
+// 【渲染第三行】：按角色 ID 升序摆最多 10 条；超过 10 条只显示前 10 条并给说书人一次提示。
+//   返回本次实际显示条数（标题里的「自定义 b 项」用它）。
+int BOTC_CClaimRender (int p) {
+    int i;
+    int r;
+    int n;
+    int shown;
+    int x;
+    int y;
+    for (i = 0; i < 10; i += 1) {
+        DialogControlSetVisible(g_cClaimBtn[i], PlayerGroupSingle(p), false);
+        DialogControlSetVisible(g_cClaimIcon[i], PlayerGroupSingle(p), false);
+        DialogControlSetVisible(g_cClaimName[i], PlayerGroupSingle(p), false);
+        g_cClaimSlotRole[(p * 10) + i] = -1;
+    }
+    if (p < 1 || p > 13) {
+        return 0;
+    }
+    n = 0;
+    for (r = c_roleCustomMin; r <= c_roleCustomMax; r += 1) {
+        if (!BOTC_CClaimInScript(r)) {
+            continue;
+        }
+        if (!BOTC_CustomRoleClaimOn(r)) {
+            continue;
+        }
+        n = n + 1;
+    }
+    shown = 0;
+    for (r = c_roleCustomMin; r <= c_roleCustomMax; r += 1) {
+        if (shown >= 10) {
+            break;
+        }
+        if (!BOTC_CClaimInScript(r)) {
+            continue;
+        }
+        if (!BOTC_CustomRoleClaimOn(r)) {
+            continue;
+        }
+        x = 55 + (shown * 105);
+        y = 338;
+        DialogControlSetPosition(g_cClaimBtn[shown], PlayerGroupSingle(p), c_anchorTopLeft, x, y);
+        DialogControlSetPosition(g_cClaimIcon[shown], PlayerGroupSingle(p), c_anchorTopLeft, x, y);
+        DialogControlSetPosition(g_cClaimName[shown], PlayerGroupSingle(p), c_anchorTopLeft, x - 10, y + 86);
+        libNtve_gf_SetDialogItemImage(g_cClaimIcon[shown], BOTC_NightIconName(r), PlayerGroupSingle(p));
+        libNtve_gf_SetDialogItemText(g_cClaimName[shown], TextWithColor(StringToText(BOTC_CustomClaimLabel(r)), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
+        DialogControlSetVisible(g_cClaimBtn[shown], PlayerGroupSingle(p), true);
+        DialogControlSetVisible(g_cClaimIcon[shown], PlayerGroupSingle(p), true);
+        DialogControlSetVisible(g_cClaimName[shown], PlayerGroupSingle(p), true);
+        g_cClaimSlotRole[(p * 10) + shown] = r;
+        shown = shown + 1;
+    }
+    // 【绕过编辑器的兜底】（用户 2026-12-24）：Bank 里超过 10 个只显示前 10 条，并提示说书人一次。
+    if (n > 10 && !g_cClaimOverflowHinted) {
+        g_cClaimOverflowHinted = true;
+        BOTC_PmStore(g_teller, "【声称】本剧本有 " + IntToString(n) + " 个自定义角色开启了公开声称，超过 10 个上限；面板只显示角色 ID 升序前 10 条。");
+    }
+    return shown;
+}
+
+// 【一次点击 = 一次公开声明】：不进入选目标流程，不写魔典、不发 token、不动身份与能力层。
+void BOTC_CustomClaimDo (int p, int r) {
+    int seat;
+    int idx;
+    string lbl;
+    if (p < 1 || p > 13) {
+        return;
+    }
+    if (!BOTC_CClaimInScript(r) || !BOTC_CustomRoleClaimOn(r)) {
+        BOTC_NoticeSub(p, "这个自定义角色没有开放公开声称。");
+        return;
+    }
+    seat = BOTC_PosOf(p);
+    // 【沿用现有拦截】（用户 2026-12-24）：毕业考试 / 夜晚 / 小提琴手讨论期。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_NoticeSub(p, "【毕业考试】本剧本不提供声称面板：请直接在公聊里声明，由说书人手动裁定。");
+        return;
+    }
+    if (!g_started || g_isNight) {
+        BOTC_NoticeSub(p, "声称是白天才能用的（晚上不能声称）。");
+        return;
+    }
+    if (g_fidStage == 3) {
+        BOTC_NoticeSub(p, "【小提琴手】比赛讨论期间不能使用声称。");
+        return;
+    }
+    if (BOTC_PublicDead(seat)) {
+        BOTC_NoticeSub(p, "你已经死了（红叉已经盖上），不能声称。");
+        return;
+    }
+    // 每人每角色每天一次：日期戳与 g_dayNum 不同即视为新的一天，自动清零。
+    idx = (p * 200) + (r - c_roleCustomMin);
+    if (g_cClaimDay[idx] == g_dayNum) {
+        BOTC_NoticeSub(p, "你今天已经声称过【" + BOTC_CustomClaimLabel(r) + "】了：每人每角色每天只能声称一次。");
+        return;
+    }
+    // 全局 15 秒声称冷却（沿用 30 拍）。
+    if (BOTC_DeclareCdBlocked(p)) {
+        return;
+    }
+    g_cClaimDay[idx] = g_dayNum;
+    BOTC_DeclareCdSet(p);
+    lbl = BOTC_CustomClaimLabel(r);
+    DialogSetVisible(g_pickDlg, PlayerGroupSingle(p), false);
+    BOTC_PubAnnounce(BOTC_NameStr(seat) + " 公开声称自己是【" + lbl + "】。");
+    BOTC_PmStore(g_teller, "【声称】" + BOTC_NameStr(seat) + " 公开声称自己是【" + lbl + "】。");
+    BOTC_DeclareRender();
+}
+
+// 【第三行点击分发】：只认自己的控件句柄，角色从按玩家保存的快照读取。
+bool BOTC_CustomClaimClick (int p, int c) {
+    int i;
+    int r;
+    if (p < 1 || p > 13) {
+        return false;
+    }
+    for (i = 0; i < 10; i += 1) {
+        if (c != g_cClaimBtn[i]) {
+            continue;
+        }
+        // 面板没开 / 已经不在声称模式（防止残留句柄被其它面板误触）。
+        if (g_pickMode[p] != 3 || !DialogIsVisible(g_pickDlg, p)) {
+            return true;
+        }
+        r = g_cClaimSlotRole[(p * 10) + i];
+        BOTC_CustomClaimDo(p, r);
+        return true;
+    }
+    return false;
+}
+
 void BOTC_DeclareOpen (int p) {
     int q;
     int k;
+    int cc;
+    int cn;
     string s;
     string dwLabel;
     bool amne;
@@ -59567,11 +59876,16 @@ void BOTC_DeclareOpen (int p) {
         s = s + dwLabel;
         q = q + 1;
     }
-    if (StringLength(s) <= 0) {
+    // 【自定义角色 · 第三行】（用户 2026-12-24）：内置入口（第一 + 第二行）之后单独摆一行。
+    //   标题固定为「声称一个身份（内置 a 项 / 自定义 b 项）」，a / b 取本次实际显示条数；
+    //   两者都没有时沿用「本局没有可以公开声称的角色」。
+    cc = k + q;
+    cn = BOTC_CClaimRender(p);
+    if (cc + cn <= 0) {
         s = "本局没有可以公开声称的角色";
     }
     else {
-        s = "声称一个身份（" + s + "）";
+        s = "声称一个身份（内置 " + IntToString(cc) + " 项 / 自定义 " + IntToString(cn) + " 项）";
     }
     libNtve_gf_SetDialogItemText(g_pickTitle, StringToText(s), PlayerGroupSingle(p));
     // 【屏蔽 / 踢出玩家】（用户 2026-11-21）：声称/猜测面板不再提供这两个入口，只在身份标记面板保留。
@@ -111581,6 +111895,7 @@ void BOTC_CMgrRender () {
         libNtve_gf_SetDialogItemText(g_cMgrListName[i], TextWithColor(StringToText(s), BOTC_RoleTeamColor(r)), PlayerGroupAll());
     }
     libNtve_gf_SetDialogItemText(g_cMgrPageLbl, StringToText("第 " + IntToString(g_cMgrPage + 1) + " / " + IntToString(pages) + " 页（共 " + IntToString(n) + " / 200 个）"), PlayerGroupAll());
+    BOTC_CMgrClaimRefresh();
 }
 
 // 【配板修正弹窗 / 强制入场角色选择弹窗】前置声明（用户 2026-12-13）：
@@ -111667,6 +111982,10 @@ void BOTC_CMgrBuild () {
     g_cMgrDefBlock = BOTC_NewLabelC(g_cMgrDlg, 700, 380, 1000, 610, StringToText(""));
     libNtve_gf_SetDialogItemStyle(g_cMgrDefBlock, "ModLeftSize20", PlayerGroupAll());
     g_cMgrOnceBtn = BOTC_NewButton(g_cMgrDlg, 240, 36, 1120, 646, "□ 能力限一次");
+    // 【允许公开声称】（用户 2026-12-24）：仅 team 0..3 显示；传奇 / 奇遇切过去自动复位并隐藏。
+    //   与「能力限一次」同块但独立显隐（外来者 / 恶魔只看到这一个）。
+    g_cMgrClaimBtn = BOTC_NewButton(g_cMgrDlg, 300, 36, 1120, 692, "□ 允许公开声称");
+    DialogControlSetVisible(g_cMgrClaimBtn, PlayerGroupAll(), false);
     // 【配板修正入口按钮 · 移到第 1 条能力输入框右侧】（用户 2026-12-13）：
     //   原位置 y=1000 改为放到能力文本1 输入框（x=1000..1620）右边 x=1640, y=320。
     //   仅镇民（team=0）/ 外来者（1）/ 爪牙（2）/ 恶魔（3）显示；传奇/奇遇不显示。
@@ -111729,6 +112048,31 @@ void BOTC_CMgrDefEditRefresh () {
         libNtve_gf_SetDialogItemText(g_cMgrOnceBtn, StringToText("□ 能力限一次"), PlayerGroupAll());
     }
     BOTC_CMgrDefBlockRefresh();
+    BOTC_CMgrClaimRefresh();
+}
+
+// 【允许公开声称 · 回填与显隐】（用户 2026-12-24）：仅自定义角色 + team 0..3 显示；
+//   开关真正生效还要过 BOTC_CustomRoleClaimable，手工改 Bank 给传奇 / 奇遇开的开关一律当关闭。
+void BOTC_CMgrClaimRefresh () {
+    int t;
+    bool show;
+    bool on;
+    show = false;
+    on = false;
+    if (BOTC_RoleIsCustom(g_cMgrSel)) {
+        t = g_roleTeam[g_cMgrSel];
+        if (t >= 0 && t <= 3) {
+            show = true;
+        }
+        on = g_cRoleClaim[g_cMgrSel] && BOTC_CustomRoleClaimable(g_cMgrSel);
+    }
+    DialogControlSetVisible(g_cMgrClaimBtn, PlayerGroupAll(), show);
+    if (on) {
+        libNtve_gf_SetDialogItemText(g_cMgrClaimBtn, StringToText("√ 允许公开声称"), PlayerGroupAll());
+    }
+    else {
+        libNtve_gf_SetDialogItemText(g_cMgrClaimBtn, StringToText("□ 允许公开声称"), PlayerGroupAll());
+    }
 }
 
 // 【自定义角色 · 夜序插入键层】（用户 2026-12-20）
@@ -112134,12 +112478,15 @@ void BOTC_CMgrDelete () {
     g_roleAlign[r] = 0;
     g_cRoleTip[r] = "";
     g_cRoleIcon[r] = 130;
+    g_cRoleClaim[r] = false;      // 【删除角色 = 同时清声称开关】（用户 2026-12-24）：不留幽灵开关
     g_csel[r] = false;
     // 【删除角色 = 清掉它在 12 个剧本槽位里的夜序插入】（用户 2026-12-20）：
     //   同 ID 重建后不能继承旧位置；内存与各槽位的 nf / no 键一起删。
     g_cInsFirst[r] = 0;
     g_cInsOther[r] = 0;
     bk = BOTC_MyBank();
+    // 【声称开关键】（用户 2026-12-24）：角色库章节里的 cl{角色ID} 一起删。
+    BankKeyRemove(bk, BOTC_CRoleSection(), "cl" + IntToString(r));
     for (slot = 1; slot <= 12; slot += 1) {
         sec = BOTC_CustomSection(slot);
         BankKeyRemove(bk, sec, "nf" + IntToString(r));
@@ -112179,6 +112526,7 @@ void BOTC_CRoleBankClearLegacy (bank bk, string sec, int r) {
     BankKeyRemove(bk, sec, "nm" + IntToString(slot));
     BankKeyRemove(bk, sec, "ab" + IntToString(slot));
     BankKeyRemove(bk, sec, "oc" + IntToString(slot));
+    BankKeyRemove(bk, sec, "cl" + IntToString(slot));
     BankKeyRemove(bk, sec, "ac" + two);
     BankKeyRemove(bk, sec, "fc" + two);
     for (i = 0; i < 6; i += 1) {
@@ -112221,6 +112569,8 @@ void BOTC_CRolesSaveBank () {
             BankKeyRemove(bk, sec, "nm" + IntToString(r));
             BankKeyRemove(bk, sec, "ab" + IntToString(r));
             BankKeyRemove(bk, sec, "oc" + IntToString(r));
+            // 【清空槽位 = 同时删声称开关键】（用户 2026-12-24）：防止幽灵开关在重名新角色上复活。
+            BankKeyRemove(bk, sec, "cl" + IntToString(r));
             BankKeyRemove(bk, sec, "ac" + IntToString(r));
             BankKeyRemove(bk, sec, "fc" + IntToString(r));
             BOTC_CRoleBankClearLegacy(bk, sec, r);
@@ -112245,6 +112595,15 @@ void BOTC_CRolesSaveBank () {
         BankKeyRemove(bk, sec, "ab" + IntToString(r));
         k = "oc" + IntToString(r);
         if (g_cRoleOnce[r]) {
+            BankValueSetFromInt(bk, sec, k, 1);
+        }
+        else {
+            BankValueSetFromInt(bk, sec, k, 0);
+        }
+        // 【允许公开声称持久化】（用户 2026-12-24）：cl{角色ID}=1 / 0；无键按关闭处理。
+        //   写盘前统一过一遍纯函数，传奇 / 奇遇即使内存里被改过也只落 0。
+        k = "cl" + IntToString(r);
+        if (g_cRoleClaim[r] && BOTC_CustomRoleClaimable(r)) {
             BankValueSetFromInt(bk, sec, k, 1);
         }
         else {
@@ -112312,6 +112671,8 @@ void BOTC_CRolesLoadBank () {
         g_cRoleIcon[r] = 130;
         // 【角色能力定义默认值】（用户 2026-12-12）：once=false；旧 nm/ab 已删除（用户 2026-12-20）。
         g_cRoleOnce[r] = false;
+        // 【允许公开声称默认值】（用户 2026-12-24）：无键按关闭处理。
+        g_cRoleClaim[r] = false;
         // 【配板修正默认值】（用户 2026-12-13）：条数=0，数组内容不读先清也无所谓（靠条数判边界）。
         g_cAdjCount[r] = 0;
         g_cForceCount[r] = 0;
@@ -112396,6 +112757,18 @@ void BOTC_CRolesLoadBank () {
             if (BankValueGetAsInt(bk, sec, k) != 0) {
                 g_cRoleOnce[r] = true;
             }
+        }
+        // 【允许公开声称回读】（用户 2026-12-24）：cl{角色ID}；旧存档无此键按关闭处理。
+        //   读完立刻过纯函数：手改 Bank 给传奇 / 奇遇开的开关一律按关闭。
+        k = "cl" + IntToString(keyIdx);
+        g_cRoleClaim[r] = false;
+        if (BankKeyExists(bk, sec, k)) {
+            if (BankValueGetAsInt(bk, sec, k) != 0) {
+                g_cRoleClaim[r] = true;
+            }
+        }
+        if (!BOTC_CustomRoleClaimable(r)) {
+            g_cRoleClaim[r] = false;
         }
         // 【配板修正回读】（用户 2026-12-13）：老存档无 ac/fc key，判空回退 0 条。
         //   新键 = 角色 ID（ac301 / aj301_0）；旧键 = 2 位槽位号（ac00 / aj000），两者都认。
@@ -113556,6 +113929,10 @@ bool BOTC_CMgrClick (int p, int c) {
             if (!BOTC_CRoleIconMatchTeam(tm, g_cRoleIcon[g_cMgrSel])) {
                 g_cRoleIcon[g_cMgrSel] = BOTC_CRoleDefaultIcon(tm);
             }
+            // 【切到传奇 / 奇遇 = 自动复位声称开关】（用户 2026-12-24）：这两类不允许开放声称。
+            if (tm == 4 || tm == 5) {
+                g_cRoleClaim[g_cMgrSel] = false;
+            }
             BOTC_CMgrRender();
             // 【切阵营后刷新能力定义块显隐】（用户 2026-12-12）：镇民/爪牙才显示整个块。
             BOTC_CMgrDefEditRefresh();
@@ -113578,6 +113955,31 @@ bool BOTC_CMgrClick (int p, int c) {
             BOTC_CMgrDefEditRefresh();
             return true;
         }
+    }
+    if (c == g_cMgrClaimBtn) {
+        if (!BOTC_RoleIsCustom(g_cMgrSel)) {
+            BOTC_Notice(g_teller, "先选一个要编辑的自定义角色。");
+            return true;
+        }
+        // 【可声称校验 · 挡住手工改 Bank】（用户 2026-12-24）：只有内置四类（team 0..3）能开启。
+        if (!BOTC_CustomRoleClaimable(g_cMgrSel)) {
+            BOTC_Notice(g_teller, "只有镇民 / 外来者 / 爪牙 / 恶魔的自定义角色可以开放公开声称。");
+            BOTC_CMgrClaimRefresh();
+            return true;
+        }
+        if (g_cRoleClaim[g_cMgrSel]) {
+            g_cRoleClaim[g_cMgrSel] = false;
+            BOTC_CMgrClaimRefresh();
+            return true;
+        }
+        // 【P0 上限】（用户 2026-12-24）：同一剧本最多 10 个自定义角色可开放声称。
+        if (g_csel[g_cMgrSel] && BOTC_CClaimScriptCount() >= 10) {
+            BOTC_Notice(g_teller, "本剧本最多 10 个自定义角色可开放声称，请先取消一个");
+            return true;
+        }
+        g_cRoleClaim[g_cMgrSel] = true;
+        BOTC_CMgrClaimRefresh();
+        return true;
     }
     if (c == g_cMgrIconBtn) {
         BOTC_CMgrCaptureEdits();
