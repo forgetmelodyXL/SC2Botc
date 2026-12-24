@@ -80519,6 +80519,15 @@ void BOTC_DrossPick (int role) {
         BOTC_PmStore(g_teller, "【鸩】" + BOTC_NameStr(p) + " 选择了「" + g_roleName[role] + "」，但他不在场（或已经死亡），无事发生。");
         return;
     }
+    // 【选中自己】（用户 2026-12-24，角色页【规则细节】原文）：「如果鸩选择了自己，他会中毒但不会死亡。
+    //   因为鸩先让自己中毒失去了能力，所以通常情况下鸩不会死于自己的能力。」
+    //   所以这里只落中毒标记，不走 BOTC_MarkDeathQuietSrc。
+    if (t == p) {
+        g_tokOn[(((g_teller * 14) + p) * 256) + 144] = true;
+        BOTC_GrimRender(g_teller);
+        BOTC_PmStore(g_teller, "【鸩】" + BOTC_NameStr(p) + " 选中了自己：「" + g_roleName[role] + "」中毒，但不会死于自己的能力。");
+        return;
+    }
     if (BOTC_HasAbility(t, 86)) {
         BOTC_PmStore(g_teller, "【鸩×罂粟种植者】" + BOTC_NameStr(p) + " 选择了罂粟种植者 " + BOTC_NameStr(t) + "：罂粟种植者不会因为鸩的能力中毒。");
         return;
