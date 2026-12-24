@@ -150,8 +150,10 @@ class SoloTestModeTests(unittest.TestCase):
         self.assertNotIn("g_specTestBtn", self.text)
         self.assertNotIn("BOTC_TestModeToggle", self.text)
         self.assertNotIn("BOTC_TestSoloAvailable", self.text)
-        render = _function_body(self.text, "BOTC_TestSoloRender")
-        self.assertIn("BOTC_TestSoloOn()", render)
+        # 2026-12-24：说书人工具里的【代理座位】按钮也已删除，代理改由唤醒 / 开面板自动记录。
+        self.assertNotIn("g_specProxyBtn", self.text)
+        self.assertNotIn("BOTC_TestSoloRender", self.text)
+        self.assertNotIn("BOTC_TestProxyArm", self.text)
 
     def test_proxy_seat_reused_by_picker_and_cleared(self) -> None:
         picker = _function_body(self.text, "BOTC_SkillPickerForPlayer")

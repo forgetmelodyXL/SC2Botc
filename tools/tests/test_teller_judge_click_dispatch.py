@@ -85,7 +85,6 @@ class JudgeClickTests(unittest.TestCase):
             "g_alsaCancel": 212,
             "g_vizierAskYes": 231,
             "g_vizierAskNo": 232,
-            "g_specProxyBtn": 222,
             # 【饕餮（154）多选 + 麻脸巫婆全部阻止】（2026-12-24 收进这份分发）也保持「没有待处理」
             "g_taotieOpen": Array(14, "g_taotieOpen"),
             "g_taotieOk": 291,
