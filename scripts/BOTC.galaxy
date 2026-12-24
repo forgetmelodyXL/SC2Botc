@@ -2690,6 +2690,8 @@ bool[14]    g_dcSt;            // 已超时，等说书人点座位代选
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_dcRole;          // 这次死亡选择对应哪个角色（36 月之子 / 63 呆瓜）
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+bool[14]    g_dcCog;           // 这次死亡选择由「认知身份」触发（悟道者 / 提线木偶以为自己是呆瓜 / 月之子）：只走流程、不结算
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_dcSec;           // 剩余拍数（0.5 秒一拍；120 = 60 秒，6 = 3 秒）
 int         g_dcStSeat;        // 说书人代选面板正对应哪个座位（0 = 面板没开）
 int         g_dcRiotSeat;      // 暴乱致死、死亡选择还没结束的座位：选择收尾后接回 3 秒提名倒数（0 = 没有）
@@ -4301,13 +4303,17 @@ void   BOTC_MoonChildResolve ();               // 月之子：把等他结算的
 int    BOTC_DeathChoiceTicks (int srcRole);        // 死亡选择窗口拍数：普通 120 拍（60 秒）/ 暴乱致死 6 拍（3 秒）
 string BOTC_DeathChoiceSecText (int srcRole);      // 死亡选择窗口的秒数说明（写进给玩家 / 说书人的提示）
 bool   BOTC_DeathChoiceHasTarget (int q);          // 死亡选择还有没有合法目标（存活、不是自己）
-void   BOTC_DeathChoiceStart (int q, int role, int srcRole);  // 死亡公开 → 自动弹死亡选择面板
+void   BOTC_DeathChoiceStart (int q, int role, int srcRole, bool cog);  // 死亡公开 → 自动弹死亡选择面板（cog = 认知身份触发，只走流程不结算）
 void   BOTC_DeathChoiceTick ();                    // 0.5 秒一拍：死亡选择倒计时
 void   BOTC_DeathChoiceTimeout (int q);            // 死亡选择超时 → 关面板，转说书人代选
 void   BOTC_DeathChoiceStOpenNext ();              // 打开下一位说书人代选面板
 void   BOTC_DeathChoiceStConfirm (int t);          // 说书人点座位确认代选
 void   BOTC_DeathChoiceEnd (int q);                // 死亡选择收尾（清状态；暴乱致死时接回 3 秒提名倒数）
 void   BOTC_DeathChoiceResetAll ();                // 跨天 / 新局 / 切阶段统一清空死亡选择状态
+string BOTC_DeathChoiceTag (int q, int role);      // 死亡选择提示的角色标签：认知偏差触发加「认知偏差·」前缀
+int    BOTC_CogDeathBiasRole (int q);              // 认知偏差 · 死亡触发：认知身份是呆瓜 / 月之子时返回那张卡，否则 -1
+void   BOTC_CogDeathCheck (int q, int srcRole);    // 认知偏差 · 死亡触发：按认知身份弹同一条死亡选择（不结算）
+void   BOTC_CogDeathPick (int p, int q);           // 认知偏差 · 死亡触发：只留痕，不判胜负 / 不击杀 / 不打标记
 void   BOTC_RiotResumeAfterChoice (int seat);      // 暴乱致死者的死亡选择结束后，接着开 3 秒提名倒数
 void   BOTC_SageOpen (int q, bool viaLevi);       // 贤者（59）：被恶魔杀死的当晚，或利维坦相克触发
 void   BOTC_SweetDeath (int q);                // 心上人（61）：死了 → 说书人点头像选一个人开始醉酒
@@ -48353,6 +48359,7 @@ void BOTC_PublishDeathNow (int q) {
     BOTC_PmStore(g_teller, "【死亡类型】" + BOTC_NameStr(q) + "：" + BOTC_DeadKindStr(q) + "。");
     BOTC_MoonChildCheck(q, -1);
     BOTC_KlutzCheck(q, -1);
+    BOTC_CogDeathCheck(q, -1);         // 【认知偏差 · 死亡触发】悟道者 / 提线木偶以为自己是呆瓜 / 月之子时也弹窗（只走流程）
     BOTC_DeclareRender();
 }
 
@@ -49315,6 +49322,7 @@ void BOTC_MarkDeadPlainCore (int q) {
         BOTC_BarberDeath(q);              // 理发师（62）：同上
         BOTC_HatDeath(q);                 // 帽匠（120）：按白天 / 夜晚死亡分流
         BOTC_KlutzCheck(q, -1);           // 呆瓜（63）：红叉死亡 = 他知道自己死了 → 公开选人
+        BOTC_CogDeathCheck(q, -1);        // 【认知偏差 · 死亡触发】同上：红叉死亡按认知身份弹窗，只走流程
         BOTC_LleechHostCheck(q);       // 【痢蛭】(用户 2026-10-03)：宿主一死（含红叉那条通道）-> 痢蛭同一步里也死，免得胜负先后顺序出错
     }
     // 【莽夫死亡】（用户 2026-11-13，官方痢蛭 FAQ）：他给出的「醉酒（莽夫）」61 随之消失。
@@ -49360,6 +49368,7 @@ void BOTC_MarkDeath (int q, int kind, int byDemon, int srcRole) {
         g_deadPending[q] = false;
         BOTC_MoonChildCheck(q, srcRole);   // 月之子（36）：死亡公开了 → 触发他的公开选择
         BOTC_KlutzCheck(q, srcRole);       // 呆瓜（63）：死亡公开了 → 公开选人（用户 2026-09-21）
+        BOTC_CogDeathCheck(q, srcRole);    // 【认知偏差 · 死亡触发】同上：认知身份是呆瓜 / 月之子也弹窗，只走流程
         BOTC_DeclareRender();              // 死亡公开了：他那一格立刻换成【死后声称】（用户 2026-09-20）
     }
 }
@@ -54211,6 +54220,7 @@ void BOTC_BoomBlastKillOne (int q) {
     g_deadPending[q] = false;
     BOTC_MoonChildCheck(q, -1);
     BOTC_KlutzCheck(q, -1);
+    BOTC_CogDeathCheck(q, -1);         // 【认知偏差 · 死亡触发】炸弹人炸死时同样按认知身份弹窗，只走流程
     BOTC_DeclareRender();
     BOTC_PubAnnounce("【结果】" + BOTC_NameStr(q) + " 已死亡。");
     BOTC_PmStore(g_teller, "【死亡类型】" + BOTC_NameStr(q) + "：" + BOTC_DeadKindStr(q) + "。");
@@ -70774,6 +70784,15 @@ string BOTC_DeathChoiceSecText (int srcRole) {
     return "60 秒";
 }
 
+// 【认知偏差 · 死亡触发选择】提示里的角色标签（用户 2026-12-24）：说书人必须一眼分清
+//   「真身呆瓜 / 月之子」和「认知身份是呆瓜 / 月之子的悟道者 / 提线木偶」。
+string BOTC_DeathChoiceTag (int q, int role) {
+    if (q >= 1 && q <= 13 && g_dcCog[q]) {
+        return "【认知偏差·" + BOTC_RoleNameSafe(role) + "】";
+    }
+    return "【" + BOTC_RoleNameSafe(role) + "】";
+}
+
 bool BOTC_DeathChoiceHasTarget (int q) {
     int t;
     for (t = 2; t <= 13; t += 1) {
@@ -70807,14 +70826,19 @@ void BOTC_DeathChoiceClosePanel (int q) {
     }
 }
 
-void BOTC_DeathChoiceStart (int q, int role, int srcRole) {
+void BOTC_DeathChoiceStart (int q, int role, int srcRole, bool cog) {
     if (q < 2 || q > 13) {
         return;
     }
     // 【毕业考试（18）· 死亡触发能力只提醒说书人】（用户 2026-12-23）：月之子 / 呆瓜的死亡选择面板
     //   在本板不再自动弹出、也不计时，改成一条说书人提醒，回报按说书人口径手动处理。
     if (BOTC_BoardManualOnly()) {
-        BOTC_BoardManualNotice(q, 1, "【" + BOTC_RoleNameSafe(role) + "】" + BOTC_NameStr(q) + " 的死亡触发选择");
+        if (cog) {
+            BOTC_BoardManualNotice(q, 1, "【认知偏差·" + BOTC_RoleNameSafe(role) + "】" + BOTC_NameStr(q) + " 的死亡触发选择（只走流程、不结算）");
+        }
+        else {
+            BOTC_BoardManualNotice(q, 1, "【" + BOTC_RoleNameSafe(role) + "】" + BOTC_NameStr(q) + " 的死亡触发选择");
+        }
         return;
     }
     if (!g_seatOn[q]) {
@@ -70826,6 +70850,7 @@ void BOTC_DeathChoiceStart (int q, int role, int srcRole) {
     g_dcOn[q] = true;
     g_dcSt[q] = false;
     g_dcRole[q] = role;
+    g_dcCog[q] = cog;
     g_dcSec[q] = BOTC_DeathChoiceTicks(srcRole);
     if (role == 63) {
         g_klutzWaitSeat = q;
@@ -70836,18 +70861,28 @@ void BOTC_DeathChoiceStart (int q, int role, int srcRole) {
         g_dcOn[q] = false;
         g_dcSec[q] = 0;
         g_dcSt[q] = true;
-        BOTC_PmStore(g_teller, "【" + BOTC_RoleNameSafe(role) + "】" + BOTC_NameStr(q) + " 的死亡选择面板没能打开 → 请点一名存活玩家代他选择。");
+        BOTC_PmStore(g_teller, BOTC_DeathChoiceTag(q, role) + BOTC_NameStr(q) + " 的死亡选择面板没能打开 → 请点一名存活玩家代他选择。");
         BOTC_DeathChoiceStOpenNext();
         return;
     }
     DialogSetVisible(g_grimDlg, BOTC_SeatGroup(q), true);
     g_grimOn[g_who[q]] = true;
     if (role == 36) {
-        BOTC_PmStore(g_teller, "【月之子】" + BOTC_NameStr(q) + " 死了 → 已打开他的技能面板（" + BOTC_DeathChoiceSecText(srcRole) + "内有效）。");
+        if (g_dcCog[q]) {
+            BOTC_PmStore(g_teller, "【认知偏差·月之子】" + BOTC_NameStr(q) + " 死了：认知身份是月之子、真身是" + BOTC_RoleNameSafe(BOTC_SeatTrueRole(q)) + " → 已打开他的技能面板（" + BOTC_DeathChoiceSecText(srcRole) + "内有效）。本次只走流程：不击杀、不判胜负、不打标记。");
+        }
+        else {
+            BOTC_PmStore(g_teller, "【月之子】" + BOTC_NameStr(q) + " 死了 → 已打开他的技能面板（" + BOTC_DeathChoiceSecText(srcRole) + "内有效）。");
+        }
         BOTC_InfoSeat(q, "【月之子】你已经死了：点一个存活玩家的座位（魔典上），再点【确认】---- 如果他是善良的，他会在今晚死亡。" + BOTC_DeathChoiceSecText(srcRole) + "内不选，改由说书人指定。");
     }
     else {
-        BOTC_PmStore(g_teller, "【呆瓜】" + BOTC_NameStr(q) + " 公开死亡 → 已打开他的技能面板（" + BOTC_DeathChoiceSecText(srcRole) + "内有效）。");
+        if (g_dcCog[q]) {
+            BOTC_PmStore(g_teller, "【认知偏差·呆瓜】" + BOTC_NameStr(q) + " 公开死亡：认知身份是呆瓜、真身是" + BOTC_RoleNameSafe(BOTC_SeatTrueRole(q)) + " → 已打开他的技能面板（" + BOTC_DeathChoiceSecText(srcRole) + "内有效）。本次只走流程：不判胜负、不击杀、不打标记。");
+        }
+        else {
+            BOTC_PmStore(g_teller, "【呆瓜】" + BOTC_NameStr(q) + " 公开死亡 → 已打开他的技能面板（" + BOTC_DeathChoiceSecText(srcRole) + "内有效）。");
+        }
         BOTC_InfoSeat(q, "【呆瓜】你已经死了：点一名存活玩家的座位（魔典上），再点【确认】---- 如果他是邪恶的，你的阵营落败。" + BOTC_DeathChoiceSecText(srcRole) + "内不选，改由说书人指定。");
     }
 }
@@ -70864,6 +70899,7 @@ void BOTC_DeathChoiceEnd (int q) {
     g_dcOn[q] = false;
     g_dcSt[q] = false;
     g_dcRole[q] = 0;
+    g_dcCog[q] = false;
     g_dcSec[q] = 0;
     if (g_klutzWaitSeat == q) {
         g_klutzWaitSeat = 0;
@@ -70893,12 +70929,12 @@ void BOTC_DeathChoiceTimeout (int q) {
     }
     BOTC_Notice(BOTC_SeatPid(q), "时间到：你的选择面板已经收起，改由说书人代你指定玩家。");
     if (!BOTC_DeathChoiceHasTarget(q)) {
-        BOTC_PmStore(g_teller, "【" + BOTC_RoleNameSafe(role) + "】" + BOTC_NameStr(q) + " 超时，且场上没有可选的存活玩家 → 这一次没有选择。");
+        BOTC_PmStore(g_teller, BOTC_DeathChoiceTag(q, role) + BOTC_NameStr(q) + " 超时，且场上没有可选的存活玩家 → 这一次没有选择。");
         BOTC_DeathChoiceEnd(q);
         return;
     }
     g_dcSt[q] = true;
-    BOTC_PmStore(g_teller, "【" + BOTC_RoleNameSafe(role) + "】" + BOTC_NameStr(q) + " 未在限时内选择 → 请点一名存活玩家代他选择。");
+    BOTC_PmStore(g_teller, BOTC_DeathChoiceTag(q, role) + BOTC_NameStr(q) + " 未在限时内选择 → 请点一名存活玩家代他选择。");
     BOTC_DeathChoiceStOpenNext();
 }
 
@@ -70920,7 +70956,7 @@ void BOTC_DeathChoiceStOpenNext () {
         }
         if (!BOTC_DeathChoiceHasTarget(q)) {
             role = g_dcRole[q];
-            BOTC_PmStore(g_teller, "【" + BOTC_RoleNameSafe(role) + "】" + BOTC_NameStr(q) + " 超时，且场上没有可选的存活玩家 → 这一次没有选择。");
+            BOTC_PmStore(g_teller, BOTC_DeathChoiceTag(q, role) + BOTC_NameStr(q) + " 超时，且场上没有可选的存活玩家 → 这一次没有选择。");
             g_dcSt[q] = false;
             BOTC_DeathChoiceEnd(q);
             continue;
@@ -70929,14 +70965,14 @@ void BOTC_DeathChoiceStOpenNext () {
         g_dcStSeat = q;
         BOTC_SkillOpen(1);
         if (!g_skillPicking[1]) {
-            BOTC_PmStore(g_teller, "【" + BOTC_RoleNameSafe(role) + "】" + BOTC_NameStr(q) + " 的说书人代选面板没能打开 → 这一次没有选择。");
+            BOTC_PmStore(g_teller, BOTC_DeathChoiceTag(q, role) + BOTC_NameStr(q) + " 的说书人代选面板没能打开 → 这一次没有选择。");
             g_dcStSeat = 0;
             g_dcSt[q] = false;
             BOTC_DeathChoiceEnd(q);
             continue;
         }
         libNtve_gf_SetDialogItemText(g_skillTitle[1], StringToText("代选一名存活玩家"), PlayerGroupSingle(g_teller));
-        BOTC_NoticeKeep(g_teller, "【" + BOTC_RoleNameSafe(role) + "】" + BOTC_NameStr(q) + " 超时 → 点一名存活玩家的座位，再点【确认】代他选择。");
+        BOTC_NoticeKeep(g_teller, BOTC_DeathChoiceTag(q, role) + BOTC_NameStr(q) + " 超时 → 点一名存活玩家的座位，再点【确认】代他选择。");
         return;
     }
 }
@@ -70962,12 +70998,18 @@ void BOTC_DeathChoiceStConfirm (int t) {
     g_skillT2[1] = 0;
     g_skillT3[1] = 0;
     DialogSetVisible(g_skillDlg[1], PlayerGroupSingle(g_teller), false);
-    if (g_dcRole[q] == 63) {
-        BOTC_KlutzPick(q, t);
+    if (g_dcCog[q]) {
+        // 【认知偏差 · 死亡触发选择】只留痕：不判胜负、不击杀、不打标记。
+        BOTC_CogDeathPick(q, t);
     }
     else {
-        if (g_dcRole[q] == 36) {
-            BOTC_MoonChildDeclare(q, t);
+        if (g_dcRole[q] == 63) {
+            BOTC_KlutzPick(q, t);
+        }
+        else {
+            if (g_dcRole[q] == 36) {
+                BOTC_MoonChildDeclare(q, t);
+            }
         }
     }
     BOTC_DeathChoiceEnd(q);
@@ -71007,8 +71049,72 @@ void BOTC_DeathChoiceResetAll () {
         g_dcOn[q] = false;
         g_dcSt[q] = false;
         g_dcRole[q] = 0;
+        g_dcCog[q] = false;
         g_dcSec[q] = 0;
     }
+}
+
+//--------------------------------------------------------------------------------------------------
+// 【认知偏差 · 死亡触发选择】（用户 2026-12-24）：悟道者（118）/ 提线木偶（93）的认知身份如果是
+//   一张「死亡后要公开选一名玩家」的外来者（36 月之子 / 63 呆瓜），死亡公开时也走与真身完全相同的
+//   一条流程 —— 同一入口、同一 60 秒 / 暴乱 3 秒窗口、同一超时转说书人代选 —— 但一律不结算真身能力：
+//   不判胜负、不击杀、不打标记，只在说书人私聊里留痕（提示带「认知偏差·」前缀）。
+//   · 认知身份现读 BOTC_BelievedRole()，不另存副本：开局发放（悟道者首夜选卡 / 提线木偶配板假身份）、
+//     中途变更与同步（BOTC_SetSeatRole / BOTC_PutCogCover / 说书人手动改认知偏差）都自动生效。
+//   · 真身仍由 BOTC_HasAbility() 把关：真呆瓜 / 真月之子照旧走 BOTC_KlutzCheck / BOTC_MoonChildCheck，
+//     认知偏差角色的 HasAbility 恒为假，两条路不会同时弹窗（BOTC_DeathChoiceStart 的 g_dcOn 也只弹一次）。
+//--------------------------------------------------------------------------------------------------
+
+int BOTC_CogDeathBiasRole (int q) {
+    int tr;
+    int br;
+    if (q < 2 || q > 13) {
+        return -1;
+    }
+    tr = BOTC_SeatTrueRole(q);
+    if (tr != 93 && tr != 118) {
+        return -1;                        // 只覆盖提线木偶 / 悟道者两条认知来源
+    }
+    br = BOTC_BelievedRole(q);
+    if (br != 36 && br != 63) {
+        return -1;
+    }
+    return br;
+}
+
+void BOTC_CogDeathCheck (int q, int srcRole) {
+    int role;
+    if (q < 2 || q > 13 || !g_seatOn[q]) {
+        return;
+    }
+    // 【方古转化】（与真身同一口径）：他没死、只是变成邪恶的方古 → 死亡能力不触发。
+    if (q == g_fangSkipSeat) {
+        return;
+    }
+    role = BOTC_CogDeathBiasRole(q);
+    if (role < 0) {
+        return;
+    }
+    BOTC_DeathChoiceStart(q, role, srcRole, true);
+}
+
+void BOTC_CogDeathPick (int p, int q) {
+    int role;
+    if (p < 2 || p > 13) {
+        return;
+    }
+    role = g_dcRole[p];
+    if (role != 36 && role != 63) {
+        return;
+    }
+    if (q == p || q < 2 || q > 13 || !g_seatOn[q] || !BOTC_TargetIsLiving(q) || BOTC_PublicDead(q)) {
+        BOTC_Notice(BOTC_SeatPid(p), "请点一名存活、且不是他自己的玩家，再点【确认】。");
+        return;
+    }
+    // 玩家侧不出现「认知偏差」字样：口径与真身一致，不能暴露提线木偶 / 悟道者的真身。
+    BOTC_Notice(BOTC_SeatPid(p), "已记录你的选择。");
+    BOTC_PmStore(g_teller, "【认知偏差·" + BOTC_RoleNameSafe(role) + "】" + BOTC_NameStr(p) + " 死了，认知身份是「" + BOTC_RoleNameSafe(role) + "」（真身 " + BOTC_RoleNameSafe(BOTC_SeatTrueRole(p)) + "）→ 他选择了 " + BOTC_NameStr(q) + "。本次只走流程：不判胜负、不击杀、不打标记。");
+    BOTC_DeathChoiceEnd(p);
 }
 
 void BOTC_MoonChildCheck (int q, int srcRole) {
@@ -71029,7 +71135,7 @@ void BOTC_MoonChildCheck (int q, int srcRole) {
     // 【改成技能面板】（用户 2026-09-20）：公开死亡之后直接弹「选择技能目标（月之子）」，顺便把他的魔典摊开，
     //   他点一个座位 → 【确认】= 公开选人（跟以前「点头像」的效果一样：公屏播报 + 天亮结算）
     // 【中毒 / 醉酒照常弹窗】（用户 2026-12-18）：是否生效只在结算层判，不在这里拦。
-    BOTC_DeathChoiceStart(q, 36, srcRole);
+    BOTC_DeathChoiceStart(q, 36, srcRole, false);
 }
 
 // 月之子（死后）声称 + 公开选人：点头像落在谁身上（用户 2026-09-20）
@@ -71309,7 +71415,7 @@ void BOTC_KlutzCheck (int q, int srcRole) {
     // 【中毒 / 醉酒照常弹窗】（用户 2026-12-18）：同一次死亡会被「死亡 token / 红叉 / 死亡公开」
     //   连着调几次 —— 重复弹面板由 BOTC_DeathChoiceStart() 的 g_dcOn / g_dcSt 兜底；
     //   是否生效只在选择结算层判。
-    BOTC_DeathChoiceStart(q, 63, srcRole);
+    BOTC_DeathChoiceStart(q, 63, srcRole, false);
 }
 
 // 呆瓜：确认选人（他自己点的；说书人超时代选的也走这里）
@@ -81191,6 +81297,7 @@ void BOTC_LivingCorpseRevealNow (int q) {
         g_deathLearned[q] = true;
         BOTC_MoonChildCheck(q, -1);
         BOTC_KlutzCheck(q, -1);
+        BOTC_CogDeathCheck(q, -1);
     }
 }
 
@@ -85292,12 +85399,25 @@ if (r == 49) {
         BOTC_WitchApply(p, g_skillT1[p]);
     }
     if (r == 63) {
-        // 呆瓜（63）：确认 = 公开选一名存活玩家（选到邪恶 → 他的阵营落败，用户 2026-09-21）
-        BOTC_KlutzPick(p, g_skillT1[p]);
+        // 【认知偏差 · 死亡触发选择】（用户 2026-12-24）：以为自己是呆瓜的悟道者 / 提线木偶
+        //   走同一条确认路径，但只留痕，不判胜负。
+        if (g_dcCog[p]) {
+            BOTC_CogDeathPick(p, g_skillT1[p]);
+        }
+        else {
+            // 呆瓜（63）：确认 = 公开选一名存活玩家（选到邪恶 → 他的阵营落败，用户 2026-09-21）
+            BOTC_KlutzPick(p, g_skillT1[p]);
+        }
     }
     if (r == 36) {
-        // 月之子（36）：确认 = 公开选择一名存活玩家（天亮结算他死不死）
-        BOTC_MoonChildDeclare(p, g_skillT1[p]);
+        // 同上：认知身份是月之子时只走流程，天亮那一刀不结算。
+        if (g_dcCog[p]) {
+            BOTC_CogDeathPick(p, g_skillT1[p]);
+        }
+        else {
+            // 月之子（36）：确认 = 公开选择一名存活玩家（天亮结算他死不死）
+            BOTC_MoonChildDeclare(p, g_skillT1[p]);
+        }
     }
     // 【守鸦人（8）的「自动发信息」仍然不发】（用户 2026-10-05）：答案由说书人自己看魔典给。
     // 【但「他选了谁」要提示说书人】（用户 2026-10-07）：确认这一刻把这句写进说书人私聊。
@@ -89693,11 +89813,13 @@ void BOTC_DawnRevealCore (int q, int kind) {
             g_deathLearned[q] = true;
             BOTC_MoonChildCheck(q, -1);
             BOTC_KlutzCheck(q, -1);
+            BOTC_CogDeathCheck(q, -1);
         }
     }
     else {
         BOTC_MoonChildCheck(q, -1);
         BOTC_KlutzCheck(q, -1);          // 呆瓜（63）：天亮得知死讯的瞬间也要立刻弹窗选人
+        BOTC_CogDeathCheck(q, -1);       // 【认知偏差 · 死亡触发】天亮得知死讯时同样按认知身份弹窗，只走流程
     }
 }
 
@@ -94756,6 +94878,7 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
     // 【呆瓜 / 月之子 · 死亡选择】（用户 2026-12-18）：倒计时 / 代选状态跟着角色所在格走
     b = g_dcOn[x];           g_dcOn[x] = g_dcOn[y];           g_dcOn[y] = b;
     b = g_dcSt[x];           g_dcSt[x] = g_dcSt[y];           g_dcSt[y] = b;
+    b = g_dcCog[x];          g_dcCog[x] = g_dcCog[y];         g_dcCog[y] = b;
     b = g_klutzDone[x];      g_klutzDone[x] = g_klutzDone[y];  g_klutzDone[y] = b;
     b = g_klutzClaimed[x];   g_klutzClaimed[x] = g_klutzClaimed[y]; g_klutzClaimed[y] = b;
 
