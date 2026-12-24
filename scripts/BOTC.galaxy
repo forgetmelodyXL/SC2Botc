@@ -45645,6 +45645,12 @@ void BOTC_ExecAfterRps (int q) {
 
 // 【处决死亡结算】（用户 2026-11-12 从 BOTC_ExecAfterRps 拆出）：
 //   茶艺师判定弹窗点【是：死亡】后从这里继续，保证后续处决效果只走一次。
+// 【相克 · 梼杌】（百科「梼杌」）：红唇女郎 / 主谋 / 镜像双子虽然是自己身份，
+//   但在梼杌的能力判断中被视作「不具有能力」，不能作为献祭目标。
+bool BOTC_TaowuMinionNoAbility (int r) {
+    return r == 19 || r == 42 || r == 64;
+}
+
 bool BOTC_TaowuCanSacrifice (int q) {
     int i;
     int r;
@@ -45656,7 +45662,7 @@ bool BOTC_TaowuCanSacrifice (int q) {
             continue;
         }
         r = BOTC_SeatTrueRole(i);
-        if (r >= 0 && r <= 172 && BOTC_HasAbility(i, r) && BOTC_AbilityWorks(i, r)) {
+        if (r >= 0 && r <= 172 && !BOTC_TaowuMinionNoAbility(r) && BOTC_HasAbility(i, r) && BOTC_AbilityWorks(i, r)) {
             return true;
         }
     }
@@ -45688,7 +45694,7 @@ void BOTC_TaowuExecPick (int q) {
         return;
     }
     r = BOTC_SeatTrueRole(q);
-    if ((r < 0 || r > 174) || !BOTC_HasAbility(q, r) || !BOTC_AbilityWorks(q, r)) {
+    if ((r < 0 || r > 174) || BOTC_TaowuMinionNoAbility(r) || !BOTC_HasAbility(q, r) || !BOTC_AbilityWorks(q, r)) {
         BOTC_NoticeKeep(g_teller, "【梼杌】这名玩家不是存活且具有能力的爪牙，请重新选择。");
         return;
     }
