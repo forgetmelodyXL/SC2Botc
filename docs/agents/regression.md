@@ -95,6 +95,7 @@
 - 首夜「不在场身份」面板：场上只有召唤师、没有恶魔时，原【发送给所有恶魔】改发召唤师（`BOTC_BluffSummonerMode()` / `BOTC_BluffSendToDemons()`），按钮与目标弹窗文案由 `BOTC_BluffSendBtnText()` 按实际接收对象拼接（召唤师 / 恶魔 / 爪牙 / 疯子逐项列出）；无召唤师或场上已有恶魔时保持原行为，3 个身份的校验与回执不变。
 - 召唤师把已死亡玩家变成僵怖时，保留公开的假死外观，但 `g_zombFake` 必须为真、内部按存活处理，清除旧死亡 token / 日期 / 待公布状态，并且首次假死已经消耗；不得因为暂时没有“存活恶魔”而立即判善良胜。
 - 召唤失败即判善良胜（2026-12-24 定稿）：第三夜中毒 / 醉酒、或被圣洁之魂挡下而没能创造恶魔时，`BOTC_SummonerFail()` 先清掉待召唤状态，再经 `BOTC_ShowWin()` 判善良胜并播报「召唤师没能创造出恶魔」；召唤师在成功创造恶魔前死亡 / 离场时，`BOTC_SummonerWaiting()` 不再阻止「场上没有恶魔」判定，由 `BOTC_CheckWin()` 用召唤师口径播报，不得再落到「处决了所有恶魔」的文案。毕业考试（18）仍只提醒说书人手动宣布。
+- 配板 / 发牌阶段不播报召唤师「无初始恶魔」说明（2026-12-24）：`BOTC_SummonerInitialSetup()` 只保留「恶魔位换镇民」与待召唤标记，随机配板 `BOTC_Deal()`、手动配板 `BOTC_RsApply()`、确认发放 `BOTC_ConfirmDeal()`（后两条经 `BOTC_SetupAdjustRun()` 共用）都不再写这条规则解释；「配置调整：移除初始恶魔 / 找不到可替换的镇民」两条动作回执保留。召唤师「无初始恶魔 / 第三夜前不因无恶魔判善良胜」的判断仍在 `BOTC_SummonerWaiting()`，召唤失败判胜与局内播报仍按上一条 `BOTC_SummonerFail()` / `BOTC_CheckWin()` 的口径，本次只删播报。回归脚本：`tools/tests/test_summoner_150.py`（含 `BOTC_SummonerWaiting()` 四种状态的行为用例）。
 - 反方向同理：麻脸巫婆（`BOTC_HagApplyReal` → `BOTC_SetSeatRole`）、理发师或说书人把假死中的僵怖换成另一种恶魔时，必须保留 `g_zombFake` 与 token 58（只清已真死座位的 `g_zombUsed`）：新恶魔照常被 `BOTC_CanWakeAt` 唤醒、击杀与使用能力，`BOTC_SeatRegDead` 仍按已死登记；只有真正再死一次（`BOTC_MarkDeadPlainCore` / `BOTC_MarkDeathRowTokCore` 落账前）才撤掉假死并计入 `BOTC_SettledDead`。
 
 ### 熊孩子
