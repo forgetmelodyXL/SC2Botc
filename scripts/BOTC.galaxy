@@ -55259,7 +55259,9 @@ void BOTC_TestSeatSink (int seat, string body) {
         return;
     }
     g_testSendN = g_testSendN + 1;
-    BOTC_PmStore(g_teller, "【测试·座位" + IntToString(seat) + "】" + body);
+    // 【座位号口径】（用户 2026-12-24）：原来写的是魔典逻辑格 2..13，显示出来比实际座位号大 1；
+    //   统一改走 BOTC_SeatNum()（g_lab + g_nameNumShift），与魔典 / 聊天里的座位号一致。
+    BOTC_PmStore(g_teller, "【测试·座位" + BOTC_SeatNum(seat) + "】" + body);
     g_testSinkN = g_testSinkN + 1;
 }
 
@@ -55279,7 +55281,9 @@ void BOTC_TestSoloRender () {
     }
     DialogControlSetVisible(g_specProxyBtn, PlayerGroupAll(), BOTC_TestSoloOn());
     if (g_proxySeat >= 2 && g_proxySeat <= 13) {
-        libNtve_gf_SetDialogItemText(g_specProxyBtn, StringToText("代理座位：座位" + IntToString(g_proxySeat)), PlayerGroupAll());
+        // 【座位号口径】（用户 2026-12-24）：代理按钮上的座位号同样按 BOTC_SeatNum() 显示，
+        //   不再直接写魔典逻辑格（那样会比实际座位号大 1）。
+        libNtve_gf_SetDialogItemText(g_specProxyBtn, StringToText("代理座位：座位" + BOTC_SeatNum(g_proxySeat)), PlayerGroupAll());
     }
     else {
         libNtve_gf_SetDialogItemText(g_specProxyBtn, StringToText("代理座位：未选"), PlayerGroupAll());

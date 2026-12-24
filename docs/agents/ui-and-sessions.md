@@ -70,8 +70,8 @@
 
 - 入口不再手动开关（用户 2026-12-23）：说书人工具里删除【测试模式】按钮与 `g_testSolo` 开关，改为 `BOTC_TestSoloOn()` 按**当前在场人数（含说书人）**现算——不足 6 人常驻开启，6 人及以上自动关闭；`BOTC_TestModeSync()` 在 0.5 秒 tick、正式开局 `BOTC_GameStartGo()` 和重开一局 `BOTC_ResetGameVars()` 各重算一次，人数补齐后代理面板收起、`g_proxySeat` / `g_proxyPick` 清零，不残留。
 - 说书人工具第三行只保留【代理座位】（`g_specProxyBtn`，255×56，x=885、y=266），显隐跟 `BOTC_TestSoloOn()` 走；正常多人局（≥ 6 人）看不到入口，行为不变。
-- P0 只读镜像：假座位本该收到的玩家情报统一经 `BOTC_InfoSend()` / `BOTC_InfoSeat()` 进入 `BOTC_TestSeatSink()`，以【测试·座位N】前缀写进说书人私聊（N 为魔典逻辑格 2..13）。写入的是说书人自己的 `g_pmLog`，赛后复盘 / 日志里同样可见；镜像不改任何游戏数据。
-- P1 代理面板：`g_proxySeat` 记录说书人当前代理的假座位；`BOTC_SeatGroup()` 把该格的面板 / 按钮发给说书人，`BOTC_SeatPid()` 把该格的提示转给说书人，`BOTC_SkillPickerForPlayer()` 在点魔典目标时识别代理格，确认后仍按该座位结算。
+- P0 只读镜像：假座位本该收到的玩家情报统一经 `BOTC_InfoSend()` / `BOTC_InfoSeat()` 进入 `BOTC_TestSeatSink()`，以【测试·座位N】前缀写进说书人私聊（N 取 `BOTC_SeatNum()`，即 `g_lab[格] + g_nameNumShift`，与实际座位号一致：格子 2 写座位 1、格子 13 写座位 12；2026-12-24 修正，原来直接写逻辑格导致整体 +1）。写入的是说书人自己的 `g_pmLog`，赛后复盘 / 日志里同样可见；镜像不改任何游戏数据。
+- P1 代理面板：`g_proxySeat` 记录说书人当前代理的假座位；`BOTC_SeatGroup()` 把该格的面板 / 按钮发给说书人，`BOTC_SeatPid()` 把该格的提示转给说书人，`BOTC_SkillPickerForPlayer()` 在点魔典目标时识别代理格，确认后仍按该座位结算。代理按钮上的「代理座位：座位N」同样取 `BOTC_SeatNum(g_proxySeat)`。
 - 代理格在收回唤醒、天亮 `BOTC_SkillRetractAll()`、人数补到 6 人（`BOTC_TestModeSync()`）和新一局 `BOTC_ResetGameVars()` 时清空。
 - 限制：间谍（18）/ 寡妇（75）的「看真魔典 / 伪造魔典」展示面板（`BOTC_SpyPeekShow()` 里的 `g_grimDlg`）仍按 `PlayerGroupSingle(g_who[格])` 显示，未纳入代理。代理假座位时，说书人能看到【选真 / 假魔典】与随之而来的【是否抄录】弹窗（后者走 `BOTC_SeatGroup()`），但看不到随后摊开的魔典画面；代理面板目前只覆盖技能面板、目标点击与提示收件人。
 - 测试入口不复用 `BOTC_DevPlayer`：与正式玩家权限判断分开。
