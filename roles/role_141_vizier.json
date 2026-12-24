@@ -75,7 +75,7 @@
     {
       "kind": "custom",
       "id": "instant_exec",
-      "notes": "BOTC_VizierClaimReady、BOTC_VizierClaim 与 BOTC_VizierAfterVote 在提名含善良票时让被提名者立即被处决；BOTC_VizierMissionaryProtected 处理传教士压制。"
+      "notes": "有善良玩家投票且场上存在生效的维齐尔能力时，BOTC_VizierAfterVote 弹给说书人二次确认（BOTC_VizierAskOpen）；确认后 BOTC_VizierAskAnswer 置 g_execUsedToday 并走 BOTC_ExecApplyKill 常规处决，占用当天处决次数，不加维齐尔专属播报，按普通处决显示该玩家被处决。BOTC_VizierMissionaryProtected 处理传教士压制。"
     }
   ],
   "randomness": {
@@ -89,7 +89,10 @@
       "BOTC_VizierAfterVote",
       "BOTC_VizierClaim",
       "BOTC_VizierMissionaryProtected",
-      "BOTC_VizierLooseState"
+      "BOTC_VizierLooseState",
+      "BOTC_VizierCanExecNow",
+      "BOTC_VizierAskOpen",
+      "BOTC_VizierAskAnswer"
     ],
     "required_symbols": [
       "g_roleName[141]",
@@ -102,13 +105,15 @@
   "tests": [
     "所有玩家都知道维齐尔的身份。",
     "维齐尔在白天不会死亡。",
-    "提名中有善良玩家投票时，可让被提名者立即被处决。",
+    "提名中有善良玩家投票时，说书人二次确认后可让被提名者立即被处决。",
+    "立即处决走常规处决路径并占用当天处决次数，按普通处决显示，不写维齐尔专属播报。",
     "第二局不会残留免死状态。"
   ],
   "acceptance": [
     "所有玩家都知道维齐尔的身份。",
     "维齐尔在白天不会死亡。",
-    "提名中有善良玩家投票时，可让被提名者立即被处决。",
+    "提名中有善良玩家投票时，说书人二次确认后可让被提名者立即被处决。",
+    "立即处决走常规处决路径并占用当天处决次数，按普通处决显示，不写维齐尔专属播报。",
     "第二局不会残留免死状态。"
   ]
 }

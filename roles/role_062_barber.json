@@ -92,7 +92,7 @@
     {
       "kind": "custom",
       "id": "demon_excluded",
-      "notes": "BOTC_BarberAskOpen 只允许选择非恶魔玩家，交换后同步身份与能力来源。"
+      "notes": "硬校验：BOTC_BarberSwap 先调 BOTC_BarberSwapAllowed(p, a, b, ra, rb)，除被唤醒的恶魔 p 本人外，另一方不能是真身恶魔（不能与另一名恶魔互换）；多恶魔场景由 BOTC_BarberOpen 提示说书人手动唤醒要交换的那只恶魔（单恶魔仍由 BOTC_FindDemon 自动），交换后同步身份与能力来源。"
     },
     {
       "kind": "custom",
@@ -109,6 +109,7 @@
       "BOTC_BarberDeath",
       "BOTC_BarberOpen",
       "BOTC_BarberSwap",
+      "BOTC_BarberSwapAllowed",
       "BOTC_BarberDecline",
       "BOTC_BarberAskOpen",
       "BOTC_ChangeRoleMsg"
@@ -124,12 +125,16 @@
   },
   "tests": [
     "理发师死亡当晚恶魔被唤醒，可选择两名非恶魔玩家交换角色。",
+    "若两名玩家里有另一名真身恶魔，BOTC_BarberSwapAllowed 拒绝交换并提示换人。",
+    "场上有多只存活恶魔时，理发师步骤不自动挑第一只，由说书人手动唤醒要交换的那只。",
     "恶魔可以放弃交换。",
     "交换后双方身份、阵营与能力来源同步更新。",
     "理发师中毒或醉酒时交换不生效。"
   ],
   "acceptance": [
     "理发师死亡当晚恶魔被唤醒，可选择两名非恶魔玩家交换角色。",
+    "若两名玩家里有另一名真身恶魔，BOTC_BarberSwapAllowed 拒绝交换并提示换人。",
+    "场上有多只存活恶魔时，理发师步骤不自动挑第一只，由说书人手动唤醒要交换的那只。",
     "恶魔可以放弃交换。",
     "交换后双方身份、阵营与能力来源同步更新。",
     "理发师中毒或醉酒时交换不生效。"
