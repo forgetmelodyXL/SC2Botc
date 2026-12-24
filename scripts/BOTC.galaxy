@@ -46068,13 +46068,20 @@ bool BOTC_ActorBlocksAlign (int q) {
 }
 
 // 入夜同步「善良醉酒」：戏子（改）在场时，除旅行者与相克角色外的善良玩家都醉酒；戏子本人不醉。
+//   【死亡不解除】（用户 2026-12-24，角色页原文）：「除旅行者和戏子（改）以外的善良玩家都会在
+//   整局游戏中醉酒」「即使你失去能力」；【提示标记】的移除时机是「戏子（改）离场时」。
+//   所以这里只按「在场且没有退出」找戏子座位，不再要求本人存活；本人死亡后 217 仍留在其他
+//   善良玩家身上，只有他退出游戏（离场）或身份被换走时才停止。
 void BOTC_ActorSync () {
     int q;
     int acSeat;
     bool acOn;
     acSeat = 0;
     for (q = 2; q <= 13; q += 1) {
-        if (g_seatOn[q] && !BOTC_SeatDead(q) && BOTC_HasAbility(q, 169)) {
+        if (!g_seatOn[q] || BOTC_TargetLeft(q)) {
+            continue;
+        }
+        if (BOTC_HasAbility(q, 169)) {
             acSeat = q;
             break;
         }
@@ -48928,7 +48935,7 @@ void BOTC_MarkDeadPlainCore (int q) {
     }
     BOTC_VillageSync();            // 【村夫】村夫死亡（离场）→ 撤掉他身上的「醉酒（村夫）」；仍有 ≥2 名则改放给另一名
     BOTC_BartenderSync();          // 【酒保】非处决死亡 → 立即撤掉「醉酒（酒保）」196（用户 2026-11-11）
-    BOTC_ActorSync();              // 【戏子（改）】死亡离场立即收回醉酒 token 217
+    BOTC_ActorSync();              // 【戏子（改）】死亡不解除全体善良醉酒（页面：整局游戏中醉酒，离场才移除）
     BOTC_GrimRender(g_teller);                // 立刻刷一次（用户 2026-09-20）
     BOTC_DeclareRender();              // 他那一格立刻换成【死后声称】（用户 2026-09-20）
     // 【退出 / 掉线 / 被踢出】（用户 2026-11-11）：只打蓝叉，不触发任何角色死亡技能
@@ -49280,7 +49287,7 @@ void BOTC_MarkDeathRowTokCore (int q, int row, int tok, bool pierce, bool forceA
     //   以前这里不刷，所以 token 面板里已经打上✓了、圆桌上却还是空的。
     BOTC_VillageSync();            // 【村夫】村夫死亡（离场）→ 撤掉他身上的「醉酒（村夫）」；仍有 ≥2 名则改放给另一名
     BOTC_BartenderSync();          // 【酒保】非处决死亡 → 立即撤掉「醉酒（酒保）」196（用户 2026-11-11）
-    BOTC_ActorSync();              // 【戏子（改）】夜间死亡标记落地后立即收回醉酒 token 217
+    BOTC_ActorSync();              // 【戏子（改）】夜间死亡不解除全体善良醉酒（页面：离场时才移除）
     BOTC_GrimRender(g_teller);
     BOTC_SkinSourceCheck();
 }
