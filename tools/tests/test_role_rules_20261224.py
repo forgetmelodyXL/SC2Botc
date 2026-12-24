@@ -140,6 +140,64 @@ class SlayerSpentTests(unittest.TestCase):
         self.assertNotIn("BOTC_LoseAbility(p, 12)", self.answer)
 
 
+class SummonerFailTests(unittest.TestCase):
+    """3 召唤师：召唤失败（含成功召唤前死亡）即判善良胜。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.waiting = function_body("BOTC_SummonerWaiting")
+        cls.fail_body = function_body("BOTC_SummonerFail")
+        cls.check = function_body("BOTC_CheckWin")
+        cls.raw = load_script()
+
+    def _scope(self, pending: bool, done: bool, dead: bool) -> dict:
+        seat_on = Array(14, "g_seatOn")
+        seat_on.set(5, True)
+        return {
+            "g_summonerPending": pending,
+            "g_summonerDone": done,
+            "g_seatOn": seat_on,
+            "g_teller": 2,
+            "seat_dead": dead,
+        }
+
+    def _funcs(self) -> dict:
+        return {
+            "BOTC_SeatDead": lambda q: self.scope["seat_dead"],
+            "BOTC_HasAbility": lambda q, role: role == 150 and self.scope["has"] ,
+        }
+
+    def _run_waiting(self, pending: bool, done: bool, dead: bool, has: bool) -> bool:
+        self.scope = self._scope(pending, done, dead)
+        self.scope["has"] = has
+        return bool(run_function_body(self.waiting, self.scope, self._funcs()))
+
+    def test_waiting_while_living_summoner_pending(self) -> None:
+        self.assertTrue(self._run_waiting(True, False, False, True))
+
+    def test_not_waiting_after_success(self) -> None:
+        self.assertFalse(self._run_waiting(True, True, False, True))
+
+    def test_not_waiting_after_summoner_death(self) -> None:
+        # 成功召唤前死亡 → 不再阻止「场上没有恶魔」的善良胜判定。
+        self.assertFalse(self._run_waiting(True, False, True, True))
+
+    def test_fail_goes_through_show_win(self) -> None:
+        # 结构断言：BOTC_SummonerFail 清掉待召唤状态后走统一胜负出口，并播报原因。
+        self.assertIn("g_summonerPending = false;", self.fail_body)
+        self.assertIn("BOTC_ShowWin(0,", self.fail_body)
+        self.assertIn('BOTC_ShowWin(0, "召唤师没能创造出恶魔，", "善良阵营获胜。")', self.raw)
+        self.assertLess(
+            self.fail_body.index("g_summonerPending = false;"),
+            self.fail_body.index("BOTC_ShowWin(0,"),
+        )
+
+    def test_checkwin_reports_summoner_reason(self) -> None:
+        # 结构断言：CheckWin 的「无恶魔」分支对未完成的召唤师使用专属文案。
+        self.assertIn("g_summonerPending && !g_summonerDone", self.check)
+        self.assertIn('BOTC_ShowWin(0, "召唤师没能创造出恶魔，", "善良阵营获胜。")', self.raw)
+
+
 class MayorRedirectRuleTests(unittest.TestCase):
     """1 镇长：替死目标必须今晚必死（既定规则，只补规格与文档，不改逻辑）。"""
 

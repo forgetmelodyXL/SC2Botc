@@ -73600,14 +73600,31 @@ int BOTC_SummonerSeat () {
 }
 
 bool BOTC_SummonerWaiting () {
-    return (g_summonerPending && !g_summonerDone);
+    int q;
+    if (!g_summonerPending || g_summonerDone) {
+        return false;
+    }
+    // 【成功召唤前死亡 / 离场 = 召唤失败】（用户 2026-12-24 定稿）：没有存活的召唤师能力时
+    //   不再阻止「场上没有恶魔」的善良胜判定，结论与 BOTC_SummonerFail 一致。
+    for (q = 2; q <= 13; q += 1) {
+        if (g_seatOn[q] && !BOTC_SeatDead(q) && BOTC_HasAbility(q, 150)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void BOTC_SummonerFail () {
     if (g_gameOver || !g_started) {
         return;
     }
-    BOTC_NoticeKeep(g_teller, "【召唤师】本次没有成功创造恶魔。按当前项目口径，不自动判定善良胜利；是否因失去能力、死亡或其他规则获胜，由说书人手动裁定。");
+    // 【召唤失败 = 善良胜】（用户 2026-12-24 定稿）：第三夜中毒 / 醉酒、或被圣洁之魂挡下而
+    //   没能创造恶魔时，直接判善良阵营获胜并播报原因；统一走 BOTC_ShowWin 这个唯一封盘出口
+    //   （毕业考试 18 等「只由说书人宣布胜负」的板照常被 ShowWin 拦下）。
+    g_summonerPending = false;
+    BOTC_PmStore(g_teller, "【召唤师】本次没有成功创造恶魔 → 判善良阵营获胜。");
+    BOTC_PubAnnounce("【说书人】：召唤师没能创造出恶魔，善良阵营获胜。");
+    BOTC_ShowWin(0, "召唤师没能创造出恶魔，", "善良阵营获胜。");
 }
 
 bool BOTC_SummonerLmCheck (int target, int role) {
@@ -90190,6 +90207,13 @@ void BOTC_CheckWin () {
         if (demonAlive == 0 && !BOTC_AtheistOn() && !BOTC_SummonerWaiting()) {
             if (g_isNight) {
                 BOTC_PmStore(g_teller, "【延迟结算】场上已无活着的恶魔 → 等到天亮公布死亡后再判胜负。");
+                return;
+            }
+            // 【召唤师没能创出恶魔】（用户 2026-12-24 定稿）：成功召唤前死亡 / 离场同样是召唤失败，
+            //   走这里时用召唤师的口径播报原因，不套「处决了所有恶魔」的文案。
+            if (g_summonerPending && !g_summonerDone) {
+                g_summonerPending = false;
+                BOTC_ShowWin(0, "召唤师没能创造出恶魔，", "善良阵营获胜。");
                 return;
             }
             BOTC_ShowWin(0, "镇民们找出并处决了所有恶魔！", "");
