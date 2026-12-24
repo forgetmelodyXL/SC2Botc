@@ -6377,6 +6377,16 @@ text BOTC_PutWord (text t, string word, color c) {
 //   ⚠【用户 2026-09-30】镇民身份与「镇民」关键词统一改成和外来者同款的天蓝 #00BFFF（原来是 #0000FF）。
 // 【类目颜色】（用户 2026-12-24）：前缀保形后，颜色不再靠「【信息】」这七个词本身判断，
 //   统一按类目取色，角色名 / 事件名做前缀时也照类目上色。
+// 【类别常量提前】SC2 编译器按文件顺序解析，常量必须先定义后使用；
+//   这组常量原来放在系统信息规范区块（BOTC_SysCatOfTag 之前），但下面这个函数要用，所以提前到这里。
+const int c_sysFlow = 0;
+const int c_sysInfo = 1;
+const int c_sysRemind = 2;
+const int c_sysInteract = 3;
+const int c_sysWarn = 4;
+const int c_sysResult = 5;
+const int c_sysAudit = 6;
+
 color BOTC_SysCatColor (int cat) {
     if (cat == c_sysFlow) { return Color(100, 149, 237); }
     if (cat == c_sysInfo) { return Color(0, 255, 0); }
@@ -8050,14 +8060,6 @@ int BOTC_NewList (int d, int w, int h, int x, int y) {
 // 正式开局后的系统信息统一规范：【类别】正文
 // 角色 / 能力 / 工具旧标签保留为“来源：”，语义旧标签直接合并。
 //--------------------------------------------------------------------------------------------------
-const int c_sysFlow = 0;
-const int c_sysInfo = 1;
-const int c_sysRemind = 2;
-const int c_sysInteract = 3;
-const int c_sysWarn = 4;
-const int c_sysResult = 5;
-const int c_sysAudit = 6;
-
 int BOTC_SysCatOfTag (string tag) {
     if (tag == "流程") { return c_sysFlow; }
     if (tag == "信息") { return c_sysInfo; }
@@ -42945,6 +42947,7 @@ void BOTC_RsApply (int p) {
     int cgUsed;
     int cgOther;
     int hermitAsk;
+    int cogKind;
     int minionN;
     bool typhonOn;
     int[64] roles;
