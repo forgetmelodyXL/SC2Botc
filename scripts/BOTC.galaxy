@@ -58858,7 +58858,9 @@ int BOTC_QinDist (int q, int dir) {
             continue;
         }
         d = d + 1;
-        if (BOTC_SeatTeam(c) >= 2) {
+        // 【当前阵营】（用户 2026-12-24）：按 BOTC_SeatAlign 判邪恶，含善良/邪恶 token、
+        //   提线木偶与逆臣转变等；与 BOTC_WudPickerEvil 同一口径。
+        if (BOTC_SeatAlign(c) >= 1) {
             return d;
         }
     }
@@ -58868,11 +58870,11 @@ int BOTC_QinDist (int q, int dir) {
 bool BOTC_QinAdjEvil (int q) {
     int c;
     c = BOTC_QinStep(q, -1);
-    if (g_seatOn[c] && g_who[c] >= 2 && BOTC_SeatTeam(c) >= 2) {
+    if (g_seatOn[c] && g_who[c] >= 2 && BOTC_SeatAlign(c) >= 1) {
         return true;
     }
     c = BOTC_QinStep(q, 1);
-    if (g_seatOn[c] && g_who[c] >= 2 && BOTC_SeatTeam(c) >= 2) {
+    if (g_seatOn[c] && g_who[c] >= 2 && BOTC_SeatAlign(c) >= 1) {
         return true;
     }
     return false;
