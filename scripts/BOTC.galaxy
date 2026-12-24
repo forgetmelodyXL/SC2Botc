@@ -3080,6 +3080,7 @@ int         g_boardTime;
 int         g_boardLastSec;
 int[13]     g_boardBtn;
 int[13]     g_boardPic;
+int[13]     g_boardSubtitle;     // 【剧本介绍副标题】剧本按钮下方一行说明（用户 2026-12-24）；空串时隐藏
 int         g_boardPageIdx;      // 选板页当前分类的页号（0 基；民间剧本 13 个槽位 → 2 页，2026-12-23 分页）
 int         g_boardPrevBtn;      // 【上一页】分页按钮（放在【换说书人】左边）
 int         g_boardNextBtn;      // 【下一页】分页按钮
@@ -91861,6 +91862,19 @@ string BOTC_BoardName (int b) {
     return "未定";                 // ⚠ 兜底 return 必须是这个非 void 函数的**最后一句**，新板子往上面加
 }
 
+// 【剧本介绍副标题】（用户 2026-12-24）：选板页剧本按钮下方的一行说明，按板名匹配，
+//   不按板号硬编码；未登记或板名为空 / 未定时返回空串，渲染端按空串隐藏控件。
+//   只做文本映射：不参与搜索、不参与板有效性判断、不带颜色标签、不做逐字显示。
+string BOTC_BoardSubtitle (string name) {
+    if (name == "毕业考试") { return "说书人考试，纯手动说书"; }
+    if (name == "信口雌黄") { return "科学怪人快速上手剧本"; }
+    if (name == "长夜险恶") { return "召唤师快速上手剧本"; }
+    if (name == "翻云覆雨") { return "隐士快速上手剧本"; }
+    if (name == "夜半狂欢") { return "娱乐剧本"; }
+    if (name == "横行霸道") { return "娱乐剧本"; }
+    return "";
+}
+
 string BOTC_BoardPic (int b) {
     if (b == 1) {
         return "botc_board_tb.dds";
@@ -92390,6 +92404,11 @@ void BOTC_BuildBoard () {
         DialogControlSetVisible(g_boardPic[i], PlayerGroupAll(), false);
         g_boardBtn[i] = BOTC_NewButton(g_boardDlg, 320, 80, x, 630, "板子");
         DialogControlSetVisible(g_boardBtn[i], PlayerGroupAll(), false);
+        // 【剧本介绍副标题】（用户 2026-12-24）：沿用原「玩家难度」那一行的位置与字号，一行显示
+        g_boardSubtitle[i] = BOTC_NewLabelC(g_boardDlg, 320, 22, x, 630, StringToText(""));
+        libNtve_gf_SetDialogItemStyle(g_boardSubtitle[i], "ModLeftSize16", PlayerGroupAll());
+        libNtve_gf_SetDialogItemAcceptMouse(g_boardSubtitle[i], false, PlayerGroupAll());
+        DialogControlSetVisible(g_boardSubtitle[i], PlayerGroupAll(), false);
     }
     //--------------------------------------------------------------------------------------------
     // 右边那块「本局设置（投票）」（用户 2026-09-17）：只有智能说书模式才显示
@@ -95367,6 +95386,7 @@ void BOTC_BoardRender () {
     int k;
     int v;
     string s;
+    string sub;
     // 【分页越界保护】（2026-12-23）：切分类 / 槽位数变化后先把页号钳回有效范围。
     if (g_boardPageIdx < 0) {
         g_boardPageIdx = 0;
@@ -95382,6 +95402,7 @@ void BOTC_BoardRender () {
         if (b == 0) {
             DialogControlSetVisible(g_boardBtn[i], PlayerGroupAll(), false);
             DialogControlSetVisible(g_boardPic[i], PlayerGroupAll(), false);
+            DialogControlSetVisible(g_boardSubtitle[i], PlayerGroupAll(), false);
         }
         else {
             if (b < 0) {
@@ -95393,6 +95414,7 @@ void BOTC_BoardRender () {
                     libNtve_gf_SetDialogItemText(g_boardBtn[i], StringToText("自定义剧本"), PlayerGroupAll());
                 }
                 libNtve_gf_SetDialogItemImage(g_boardPic[i], "botc_board_custom.dds", PlayerGroupAll());
+                DialogControlSetVisible(g_boardSubtitle[i], PlayerGroupAll(), false);
             }
             else {
                 v = 0;
@@ -95409,6 +95431,10 @@ void BOTC_BoardRender () {
                     libNtve_gf_SetDialogItemText(g_boardBtn[i], StringToText(s), PlayerGroupAll());
                 }
                 libNtve_gf_SetDialogItemImage(g_boardPic[i], BOTC_BoardPic(b), PlayerGroupAll());
+                // 【剧本介绍副标题】（用户 2026-12-24）：按板名取一行说明，空串直接隐藏控件
+                sub = BOTC_BoardSubtitle(s);
+                libNtve_gf_SetDialogItemText(g_boardSubtitle[i], StringToText(sub), PlayerGroupAll());
+                DialogControlSetVisible(g_boardSubtitle[i], PlayerGroupAll(), sub != "");
             }
             DialogControlSetVisible(g_boardBtn[i], PlayerGroupAll(), true);
             DialogControlSetVisible(g_boardPic[i], PlayerGroupAll(), true);
@@ -95419,10 +95445,12 @@ void BOTC_BoardRender () {
         if (i < 6) {
             DialogControlSetPosition(g_boardPic[i], PlayerGroupAll(), c_anchorTopLeft, 72 + (i * 310), 90);
             DialogControlSetPosition(g_boardBtn[i], PlayerGroupAll(), c_anchorTopLeft, 40 + (i * 310), 370);
+            DialogControlSetPosition(g_boardSubtitle[i], PlayerGroupAll(), c_anchorTopLeft, 40 + (i * 310), 452);
         }
         else {
             DialogControlSetPosition(g_boardPic[i], PlayerGroupAll(), c_anchorTopLeft, 72 + ((i - 6) * 310), 500);
             DialogControlSetPosition(g_boardBtn[i], PlayerGroupAll(), c_anchorTopLeft, 40 + ((i - 6) * 310), 780);
+            DialogControlSetPosition(g_boardSubtitle[i], PlayerGroupAll(), c_anchorTopLeft, 40 + ((i - 6) * 310), 862);
         }
     }
     // 分类按钮：当前所在分类用【】标出来
@@ -110757,6 +110785,7 @@ void BOTC_CustomShowEditor () {
     for (i = 0; i < 13; i += 1) {
         DialogControlSetVisible(g_boardBtn[i], PlayerGroupAll(), false);
         DialogControlSetVisible(g_boardPic[i], PlayerGroupAll(), false);
+        DialogControlSetVisible(g_boardSubtitle[i], PlayerGroupAll(), false);
     }
     DialogSetVisible(g_cDlg, PlayerGroupAll(), true);
 }
