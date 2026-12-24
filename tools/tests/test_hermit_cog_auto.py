@@ -35,6 +35,14 @@ TEAM_OF = {
     8: 1,      # 管家（外来者）
     14: 1,     # 酒鬼（外来者）
     38: 1,     # 疯子（外来者）
+    15: 1,     # 陌客（外来者）
+    16: 1,     # 圣徒（外来者）
+    61: 1,     # 心上人（外来者）
+    63: 1,     # 呆瓜（外来者）
+    82: 1,     # 落难少女（外来者）
+    101: 1,    # 异端分子（外来者）
+    137: 1,    # 瘟疫医生（外来者）
+    143: 1,    # 全员追忆占位（外来者，不得当能力来源）
     118: 0,    # 悟道者（镇民）
     174: 1,    # 隐士（外来者）
     111: 3,    # 堤丰之首（恶魔）
@@ -267,15 +275,27 @@ class HermitCogKindTests(unittest.TestCase):
         cls.kind_body = executable(function_body(cls.text, "BOTC_HermitCogKind", clean=False))
         cls.sync_body = executable(function_body(cls.text, "BOTC_HermitCogSync", clean=False))
 
-    def run_kind(self, board_roles: list[int], board: int = 21, roll: int = 1) -> int:
+    def run_kind(
+        self,
+        board_roles: list[int],
+        board: int = 21,
+        roll: int = 1,
+        calls: list[tuple[int, int]] | None = None,
+    ) -> int:
         board_obj = _Board(board, board_roles)
+
+        def dice(lo: int, hi: int) -> int:
+            if calls is not None:
+                calls.append((lo, hi))
+            return roll
+
         funcs = {
             "BOTC_BoardHasRole": board_obj.board_has_role,
-            "RandomInt": lambda lo, hi: roll,
+            "RandomInt": dice,
         }
         return run_function_body(self.kind_body, {"g_board": board}, funcs)
 
-    # ── 板 21：两者各 50% ────────────────────────────────────
+    # ── 板 21：两者各 50%（唯一会掷骰的剧本）──────────────────
     def test_board21_rolls_lunatic_cognition(self) -> None:
         self.assertEqual(self.run_kind([0, 14, 38, 174], roll=1), 5)
 
@@ -287,20 +307,55 @@ class HermitCogKindTests(unittest.TestCase):
         kinds = {self.run_kind([0, 14, 38, 174], roll=r) for r in (1, 2)}
         self.assertEqual(kinds, {4, 5})
 
-    def test_board21_single_cognitive_role_falls_back(self) -> None:
-        self.assertEqual(self.run_kind([0, 14, 174], roll=1), 4)
-        self.assertEqual(self.run_kind([0, 38, 174], roll=1), 5)
+    def test_board21_rolls_exactly_once(self) -> None:
+        calls: list[tuple[int, int]] = []
+        self.run_kind([0, 14, 38, 174], calls=calls)
+        self.assertEqual(calls, [(1, 2)], "板 21 只掷一次 1..2，不再叠加其它随机数")
 
-    # ── 其它剧本：优先级不变 ─────────────────────────────────
+    def test_board21_single_cognitive_role_falls_back(self) -> None:
+        # 板 21 只剩一种认知角色时也按剧本定，不掷骰
+        for roles, expected in (([0, 14, 174], 4), ([0, 38, 174], 5)):
+            with self.subTest(expected=expected):
+                calls: list[tuple[int, int]] = []
+                self.assertEqual(self.run_kind(roles, calls=calls), expected)
+                self.assertEqual(calls, [])
+
+    def test_board21_without_cognitive_role_does_not_roll(self) -> None:
+        calls: list[tuple[int, int]] = []
+        self.assertEqual(self.run_kind([0, 3, 174], board=21, calls=calls), -1)
+        self.assertEqual(calls, [])
+
+    # ── 其它剧本：不掷骰，按剧本里的酒鬼 / 疯子直接定 ─────────
     def test_other_boards_keep_drunk_priority(self) -> None:
-        for board in (7, 13, 15, 17, 20, 101):
+        for board in (1, 7, 13, 15, 17, 18, 20, 101, 150):
             with self.subTest(board=board):
-                self.assertEqual(self.run_kind([0, 14, 38, 174], board=board, roll=1), 4)
+                # 掷骰两端都不影响结果：非 21 号板一次随机数都不消耗
+                for roll in (1, 2):
+                    calls: list[tuple[int, int]] = []
+                    result = self.run_kind([0, 14, 38, 174], board=board, roll=roll, calls=calls)
+                    self.assertEqual(result, 4, "两者都在时仍按酒鬼优先")
+                    self.assertEqual(calls, [])
+
+    def test_other_boards_pick_the_only_cognitive_role(self) -> None:
+        for board in (1, 7, 13, 15, 17, 18, 20, 101, 150):
+            with self.subTest(board=board):
+                calls: list[tuple[int, int]] = []
+                self.assertEqual(self.run_kind([0, 14, 174], board=board, calls=calls), 4)
+                self.assertEqual(calls, [])
+                self.assertEqual(self.run_kind([0, 38, 174], board=board, calls=calls), 5)
+                self.assertEqual(calls, [])
 
     def test_no_cognitive_role_returns_minus_one(self) -> None:
         for board in (7, 21):
             with self.subTest(board=board):
                 self.assertEqual(self.run_kind([0, 3, 174], board=board), -1)
+
+    def test_roll_is_gated_on_board_21_only(self) -> None:
+        # 源码层兜底：RandomInt 只能出现在 g_board == 21 的分支里
+        body = self.kind_body
+        gate = body.index("g_board == 21")
+        self.assertLess(gate, body.index("RandomInt(1, 2)"), "掷骰必须排在板号判定之后")
+        self.assertEqual(body.count("RandomInt("), 1)
 
     # ── 随机配板路径真跑一遍：类型 50/50 一路传到认知卡与 179 ──
     def run_sync(self, board_roles: list[int], roll: int):
@@ -364,6 +419,104 @@ class HermitCogKindTests(unittest.TestCase):
         self.assertIn(14, roles)                                        # 酒鬼
         self.assertIn(38, roles)                                        # 疯子
         self.assertIn(174, roles)                                       # 隐士
+
+
+class HermitOutsiderAbilityTests(unittest.TestCase):
+    """隐士（174）获得当前剧本内全部外来者能力，带 179「是隐士」的玩家照样获得。
+
+    能力链路：BOTC_HasAbility() 里 `tr = BOTC_SeatTrueRole(q)` 读到 174 时，
+    对剧本内除 174 自身与 143..146 占位以外的每个外来者（team 1）返回真；
+    死亡后只剩「死后能力保留」(21) 与「死亡触发能力」(22) 两类。
+    BOTC_AbilityWorks() / BOTC_AbilitySeat() 都只是这层之上的包装。
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        body = function_body(cls.text, "BOTC_HasAbility", clean=False)
+        start = body.index("tr = BOTC_SeatTrueRole(q);")
+        end = body.index("// 【科学怪人（132）】")
+        cls.block = executable(body[start:end])
+        cls.seat_body = executable(function_body(cls.text, "BOTC_SeatTrueRole", clean=False))
+
+    def run_has(self, role: int, board_roles: list[int], true_role: int = 174,
+                dead: bool = False, cat21: bool = False, cat22: bool = False) -> bool:
+        cats = Array(184 * 31, "g_roleAbilCat")
+        cats.set((role * 31) + 21, cat21)
+        cats.set((role * 31) + 22, cat22)
+        board = _Board(7, board_roles)
+        scope = {"g_teller": 1, "q": 7, "g_roleAbilCat": cats, "tr": 0}
+        funcs = {
+            "BOTC_SeatTrueRole": lambda q: true_role,
+            "BOTC_RoleTeam": lambda r: TEAM_OF.get(r, -1),
+            "BOTC_BoardHasRole": board.board_has_role,
+            "BOTC_SeatDead": lambda q: dead,
+        }
+        return bool(run_function_body(self.block, scope, funcs, params=["role"], args=[role]))
+
+    # ── 剧本内每个外来者都拿到 ───────────────────────────────
+    def test_every_board_outsider_ability_is_granted(self) -> None:
+        board = [0, 15, 16, 61, 63, 82, 101, 137, 14]
+        for role in (15, 16, 61, 63, 82, 101, 137, 14):
+            with self.subTest(role=role):
+                self.assertTrue(self.run_has(role, board))
+
+    def test_board_outsider_missing_from_script_is_not_granted(self) -> None:
+        self.assertFalse(self.run_has(101, [0, 15, 174]))
+
+    def test_self_and_recall_placeholders_are_excluded(self) -> None:
+        # 174 由「tr == role」直接命中（他当然拥有自己的能力），不走「借别人的外来者能力」这一层
+        self.assertTrue(self.run_has(174, [0, 174, 15]))
+        self.assertIn("role != 174", self.block)
+        for role in (143, 144, 145, 146):
+            with self.subTest(role=role):
+                self.assertFalse(self.run_has(role, [0, 143, 144, 145, 146, 174]))
+
+    def test_non_outsider_roles_are_not_granted(self) -> None:
+        self.assertFalse(self.run_has(0, [0, 15, 174]))                  # 镇民
+        self.assertFalse(self.run_has(111, [0, 111, 15, 174]))           # 恶魔
+
+    def test_non_hermit_seat_does_not_gain_other_outsiders(self) -> None:
+        # 只有真身 174 的这一层放行：别的真身（例如镇民 0）拿不到别的外来者能力
+        self.assertFalse(self.run_has(15, [0, 15, 174], true_role=0))
+
+    # ── 死亡：只剩两类 ──────────────────────────────────────
+    def test_dead_hermit_keeps_only_retained_and_death_trigger_categories(self) -> None:
+        board = [0, 15, 101, 137, 174]
+        self.assertFalse(self.run_has(15, board, dead=True))             # 陌客有 21，另测
+        self.assertTrue(self.run_has(15, board, dead=True, cat21=True))
+        self.assertTrue(self.run_has(137, board, dead=True, cat22=True))
+        self.assertFalse(self.run_has(137, board, dead=True))            # 无类别时收回
+
+    # ── 179 认知 token 一路读到 174 ──────────────────────────
+    def test_cognition_token_reads_true_role_hermit(self) -> None:
+        # 走真实随机配板：魔典写「以为的角色」+ 179，BOTC_SeatTrueRole 必须读回 174
+        scope, funcs, _ = hermit_scope([0, 3, 14, 38, 174], board=21, roll=2)
+        sync_body = executable(function_body(self.text, "BOTC_HermitCogSync", clean=False))
+        self.assertTrue(run_function_body(sync_body, scope, funcs, params=["seat"], args=[7]))
+        self.assertNotEqual(scope["g_mark"].get((1 * 14) + 7), 175)      # 魔典写的是认知身份
+        self.assertEqual(
+            run_function_body(self.seat_body, scope, {}, params=["q"], args=[7]), 174
+        )
+
+    def test_all_four_entries_place_the_hermit_token(self) -> None:
+        # 四条入口都把真身钉成 174：认知 token 179 / 无认知时的 g_mark=175
+        sync = function_body(self.text, "BOTC_HermitCogSync", clean=False)
+        self.assertIn("g_tokOn[(((g_teller * 14) + seat) * 256) + 179] = true;", sync)
+        pick = function_body(self.text, "BOTC_PickChoose", clean=False)
+        confirm = pick.index("隐士只打「是隐士」token(179)")
+        self.assertIn("g_tokOn[base + 179] = true;", pick[confirm : confirm + 500])
+        hag = function_body(self.text, "BOTC_HagBelieve", clean=False)
+        self.assertIn("g_tokOn[(((g_teller * 14) + who) * 256) + 179] = true;", hag)
+        # 手动配板与随机配板共用 BOTC_CogPick / BOTC_HermitCogSync，没有第三条私有写入
+        self.assertIn("BOTC_CogPickOpen(hermitAsk, cogKind);", function_body(self.text, "BOTC_RsApply", clean=False))
+
+    def test_ability_wrappers_go_through_the_same_gate(self) -> None:
+        works = function_body(self.text, "BOTC_AbilityWorksCore", clean=False)
+        self.assertIn("BOTC_HasAbility(q, role)", works)
+        seat = function_body(self.text, "BOTC_AbilitySeat", clean=False)
+        self.assertIn("BOTC_AbilityWorks(q, role)", seat)
+
 
 class HermitCogWiringTests(unittest.TestCase):
     """两条发牌路径共用同一入口，且都排在玩家看到身份之前。"""
