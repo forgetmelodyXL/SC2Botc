@@ -64181,7 +64181,7 @@ void BOTC_MiDreamerSend () {
     g_miSeat = 0;
     g_miRole = -1;
 }
-// 【酿酒师预写信息】记录只保留当夜的一份结构化答案。
+// 【酿酒师预写信息】记录跨夜保留，直到目标角色下一次获取信息时消费。
 void BOTC_BrewerRecClear (int b) {
     if (b < 1 || b > 13) {
         return;
@@ -64221,7 +64221,7 @@ bool BOTC_BrewerRecUsable (int b, int q, int role) {
     if (b < 2 || b > 13 || q < 2 || q > 13) {
         return false;
     }
-    if (g_brewRecNight[b] != g_nightNum || g_nightNum <= 0) {
+    if (g_brewRecNight[b] <= 0) {
         return false;
     }
     if (g_brewRecRole[b] != role) {
@@ -64261,7 +64261,7 @@ void BOTC_BrewerOffer (int q, int panel) {
         return;
     }
     for (b = 2; b <= 13; b += 1) {
-        if (g_brewRecNight[b] != g_nightNum || g_brewRecRole[b] != role) {
+        if (g_brewRecNight[b] <= 0 || g_brewRecRole[b] != role) {
             continue;
         }
         if (!BOTC_BrewerRecUsable(b, q, role)) {
