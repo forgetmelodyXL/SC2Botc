@@ -7,7 +7,9 @@
   3. 生死无常不再要求麻脸巫婆在场，只看存活恶魔数；
   4. 麻脸巫婆与召唤师同夜共用一次判定、一轮面板（g_hagJudgeNight / g_hagNoDemonKill / g_hagPhase）；
   5. 首夜「发送不在场身份」面板：召唤师在场且无恶魔时接收对象改成召唤师，按钮文案按实际对象拼接；
-  6. 无召唤师（或场上已有恶魔）时保持原来的「发送给所有恶魔」。
+  6. 无召唤师（或场上已有恶魔）时保持原来的「发送给所有恶魔」；
+  7. 配板 / 发牌阶段不再播报召唤师「无初始恶魔」说明，胜负判断口径（`BOTC_SummonerWaiting()` /
+     `BOTC_SummonerFail()` / `BOTC_CheckWin()`）保持不变。
 
 行为用例在 galaxy_lite 里直接执行脚本真实函数体；接线用例做源码结构断言。
 """
@@ -707,24 +709,24 @@ class SummonerInitialSetupTests(unittest.TestCase):
         self.assertEqual(set_role.calls, [(TELLER, 5, 0), (7, 5, 0)])
         self.assertTrue(scope["g_summonerPending"])
         self.assertFalse(scope["g_summonerDone"])
-        self.assertEqual(len(notice.calls), 2)
+        # 【配板阶段不再播报「无初始恶魔」说明】（用户 2026-12-24）：只留配置调整那一条。
+        self.assertEqual(len(notice.calls), 1)
         self.assertIn("移除初始恶魔", notice.calls[0][1])
         self.assertIn("替换为镇民「洗衣妇」", notice.calls[0][1])
-        self.assertIn("当前没有初始恶魔", notice.calls[1][1])
 
     def test_no_demon_still_marks_waiting(self) -> None:
         scope, set_role, notice = self.run_setup(3, -1, [75, 0])
         self.assertEqual(set_role.calls, [])
         self.assertTrue(scope["g_summonerPending"])
         self.assertFalse(scope["g_summonerDone"])
-        self.assertEqual(len(notice.calls), 1)
-        self.assertIn("当前没有初始恶魔", notice.calls[0][1])
+        # 已经没有初始恶魔时不再给说书人写任何提示（配板 / 发牌阶段保持安静）。
+        self.assertEqual(notice.calls, [])
 
     def test_no_townsfolk_keeps_demon_and_warns(self) -> None:
         scope, set_role, notice = self.run_setup(3, 5, [75])
         self.assertEqual(set_role.calls, [], "没有镇民时不能改写恶魔位")
         self.assertTrue(scope["g_summonerPending"])
-        self.assertEqual(len(notice.calls), 2)
+        self.assertEqual(len(notice.calls), 1)
         self.assertIn("找不到可替换的镇民", notice.calls[0][1])
         self.assertIn("手动把恶魔位改成镇民", notice.calls[0][1])
 
@@ -739,6 +741,86 @@ class SummonerInitialSetupTests(unittest.TestCase):
         start = function_body("BOTC_StartCompCheck")
         self.assertIn("if (BOTC_SeatOfRole(150) >= 2 && demonN > 0) {", start)
         self.assertIn('"召唤师在场时开局不能有恶魔（当前 " + IntToString(demonN) + " 名）；"', start)
+
+
+class SummonerDealNoticeRemovedTests(unittest.TestCase):
+    """配板 / 发牌阶段不再播报召唤师「无初始恶魔」说明（用户 2026-12-24）。
+
+    锁定三件事：
+      1. 这条文案在脚本里彻底消失，配板 / 发牌入口（含手动配板与一键随机两条路径）都不得再写；
+      2. `BOTC_SummonerWaiting()` 仍只在「待召唤 + 有存活的召唤师能力」时拦住「无恶魔 → 善良胜」；
+      3. `BOTC_SummonerFail()` / `BOTC_CheckWin()` 的召唤失败判胜口径未被顺手改掉。
+    """
+
+    NOTICE_TEXTS = (
+        "当前没有初始恶魔",
+        "不会因为无恶魔直接判善良胜",
+    )
+
+    # 随机一键发牌 / 手动配板 / 确认发放的入口与共用子函数
+    DEAL_ENTRIES = (
+        "BOTC_SummonerInitialSetup",
+        "BOTC_SetupAdjustRun",
+        "BOTC_Deal",
+        "BOTC_RsApply",
+        "BOTC_ConfirmDeal",
+        "BOTC_CompFinalActual",
+    )
+
+    def test_notice_text_is_removed_from_script(self) -> None:
+        raw = raw_source()
+        for needle in self.NOTICE_TEXTS:
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, raw)
+
+    def test_deal_entries_stay_silent(self) -> None:
+        for name in self.DEAL_ENTRIES:
+            body = function_body(name)
+            for needle in self.NOTICE_TEXTS:
+                with self.subTest(function=name, needle=needle):
+                    self.assertNotIn(needle, body)
+
+    def run_waiting(self, pending: bool, done: bool, alive: bool, dead: bool) -> bool:
+        seat_on = Array(14, "g_seatOn")
+        for seat in range(2, 14):
+            seat_on.set(seat, True)
+        scope = {
+            "g_summonerPending": pending,
+            "g_summonerDone": done,
+            "g_seatOn": seat_on,
+        }
+        funcs = {
+            "BOTC_SeatDead": lambda seat: dead,
+            "BOTC_HasAbility": lambda seat, role: alive and seat == 3 and role == SUMMONER,
+        }
+        return bool(run_function_body(function_body("BOTC_SummonerWaiting"), scope, funcs))
+
+    def test_waiting_blocks_good_win_while_summoner_alive(self) -> None:
+        self.assertTrue(self.run_waiting(True, False, True, False))
+
+    def test_waiting_stops_after_summon_done(self) -> None:
+        self.assertFalse(self.run_waiting(True, True, True, False))
+
+    def test_waiting_stops_after_summoner_death_or_ability_loss(self) -> None:
+        # 召唤师成功召唤前死亡 → 有座位但已死；能力被拿走 → 没有任何存活召唤师能力。
+        self.assertFalse(self.run_waiting(True, False, True, True))
+        self.assertFalse(self.run_waiting(True, False, False, False))
+
+    def test_waiting_is_off_without_pending(self) -> None:
+        self.assertFalse(self.run_waiting(False, False, True, False))
+
+    def test_check_win_keeps_summoner_paths(self) -> None:
+        body = function_body("BOTC_CheckWin")
+        self.assertIn("!BOTC_SummonerWaiting()", body)
+        self.assertIn("if (g_summonerPending && !g_summonerDone) {", body)
+        self.assertIn('BOTC_ShowWin(0, "召唤师没能创造出恶魔，", "善良阵营获胜。");', body)
+        # 召唤师场景之外的「无恶魔 → 善良胜」兜底文案仍在
+        self.assertIn('"镇民们找出并处决了所有恶魔！"', body)
+
+    def test_summoner_fail_still_judges_good_win(self) -> None:
+        body = function_body("BOTC_SummonerFail")
+        self.assertIn("g_summonerPending = false;", body)
+        self.assertIn('BOTC_ShowWin(0, "召唤师没能创造出恶魔，", "善良阵营获胜。");', body)
 
 
 if __name__ == "__main__":
