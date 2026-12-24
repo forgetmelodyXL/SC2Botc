@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-25
+
+### 调整
+- 【称号 · 完美毕业】局中中途加入小提琴手（183）不再算「开启了传奇/奇遇」：新增 `BOTC_TitleMidJoinExempt()`，`BOTC_TitleLegacyPollute()` 只在对局进行中记账，并对 183 直接放行（中途加入与加入后取消都不打污染标记）；开局配板阶段仍由 `BOTC_TitleGameBegin()` 的 `g_titleLegacyN` 快照统计全部 team 4/5（含 183），所以开局就带 183 依旧不具备资格；177 天使 / 182 骗人精 / 178 革命者等其它传奇与奇遇局中打开仍算污染（开了又关也算），板 18 默认开启的 182 骗人精仍需开局前在【添加传奇角色】里关掉。封盘报告在 `g_fidUsed` 为真时于第 ③ 项提示「局中中途加入的小提琴手不计污染」。`tools/tests/test_title_perfect_graduation.py` 新增 8 条用例（开局带 183 计入快照、局中 183 免污染、局中其它传奇 / 奇遇仍打标记、开局前与已封盘不记账、免污染只放行 183），同步 [title-system-plan.md](docs/agents/title-system-plan.md)、`docs/agents/regression.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+
 ## 2026-12-24
 
 ### 新功能

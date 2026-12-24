@@ -345,6 +345,113 @@ class GradConditionTests(unittest.TestCase):
         self.assertFalse(self.check(rate5=5))
 
 
+class LegacyMidJoinExemptTests(unittest.TestCase):
+    """小提琴手（183）局中中途加入不计污染；开局配板阶段开启仍算（用户 2026-12-25）。"""
+
+    TEAMS = {183: 4, 177: 5, 182: 4, 178: 5, 173: 5}
+
+    def legacy_scope(self, on: dict[int, bool], **extra) -> dict:
+        arr = Array(184, "g_legacyOn")
+        for role, value in on.items():
+            arr.set(role, value)
+        scope = {"g_legacyOn": arr, "c_roleIdMax": 183}
+        scope.update(extra)
+        return scope
+
+    def legacy_funcs(self, scope: dict | None = None) -> dict:
+        funcs = {"BOTC_RoleTeam": lambda r: self.TEAMS.get(r, 0)}
+        funcs["BOTC_TitleIsLegacyTeam"] = lambda r: run_body(
+            "BOTC_TitleIsLegacyTeam", {}, funcs, ["r"], [r]
+        )
+        funcs["BOTC_TitleMidJoinExempt"] = lambda r: run_body(
+            "BOTC_TitleMidJoinExempt", {}, {}, ["r"], [r]
+        )
+        if scope is not None:
+            funcs["BOTC_TitleLegacyOnCount"] = lambda: run_body(
+                "BOTC_TitleLegacyOnCount", scope, funcs
+            )
+        return funcs
+
+    def pollute(self, role: int, wasOn: bool, started: bool = True,
+                game_over: bool = False, on: bool = True) -> dict:
+        scope = self.legacy_scope(
+            {role: on}, g_started=started, g_gameOver=game_over, g_titlePolluted=False
+        )
+        run_body("BOTC_TitleLegacyPollute", scope, self.legacy_funcs(), ["r", "wasOn"],
+                 [role, wasOn])
+        return scope
+
+    def begin(self, on: dict[int, bool]) -> dict:
+        """执行真实 BOTC_TitleGameBegin：拍开局快照。"""
+        scope = self.legacy_scope(
+            on,
+            g_board=18,
+            g_teller=1,
+            g_titleSwap=False,
+            g_titleQuit=False,
+            g_titleHumanN=0,
+            g_titleLegacyN=0,
+            g_titleRate5=0,
+            g_titlePolluted=False,
+            g_titleManualWin=False,
+            g_titleAliveFinal=0,
+            g_titleTellerPid=0,
+            g_titleBoardOk=False,
+            g_titleLive=False,
+        )
+        funcs = self.legacy_funcs(scope)
+        funcs["BOTC_TitleHumanSeatsOk"] = lambda: True
+        funcs["BOTC_TitleLegacyOnNames"] = lambda: "小提琴手（183）"
+        funcs["BOTC_PmStore"] = lambda p, s: scope.setdefault("pms", []).append((p, s))
+        run_body("BOTC_TitleGameBegin", scope, funcs)
+        return scope
+
+    def test_pre_game_fiddler_still_counts_as_pollution(self) -> None:
+        """开局配板阶段带 183：快照照样统计，本局不具备资格。"""
+        scope = self.begin({183: True})
+        self.assertEqual(scope["g_titleLegacyN"], 1)
+        self.assertTrue(scope["g_titleBoardOk"])
+        self.assertTrue(scope["g_titleLive"])
+        self.assertTrue(any("不具备称号资格" in s for _, s in scope.get("pms", [])))
+
+    def test_pre_game_snapshot_without_fiddler_is_clean(self) -> None:
+        scope = self.begin({})
+        self.assertEqual(scope["g_titleLegacyN"], 0)
+        self.assertFalse(any("不具备称号资格" in s for _, s in scope.get("pms", [])))
+
+    def test_mid_game_fiddler_not_polluted(self) -> None:
+        """局中中途加入 183（g_legacyOn[183] 已置 true）不再打污染标记。"""
+        scope = self.pollute(183, False)
+        self.assertFalse(scope["g_titlePolluted"])
+
+    def test_mid_game_other_legacy_still_polluted(self) -> None:
+        for role in (177, 182, 178, 173):
+            with self.subTest(role=role):
+                self.assertTrue(self.pollute(role, False)["g_titlePolluted"])
+
+    def test_mid_game_fiddler_off_again_keeps_clean(self) -> None:
+        """中途加入后取消（g_legacyOn 回到 false）同样不算污染。"""
+        self.assertFalse(self.pollute(183, False, on=False)["g_titlePolluted"])
+
+    def test_pollution_requires_started_game(self) -> None:
+        """开局前 / 已经封盘：不记账，交给开局快照裁定。"""
+        self.assertFalse(self.pollute(177, False, started=False)["g_titlePolluted"])
+        self.assertFalse(self.pollute(177, False, game_over=True)["g_titlePolluted"])
+
+    def test_mid_join_exempt_only_fiddler(self) -> None:
+        funcs = {}
+        for role in (183, 177, 182, 178):
+            got = run_body("BOTC_TitleMidJoinExempt", {}, funcs, ["r"], [role])
+            self.assertEqual(got, role == 183, role)
+
+    def test_finalize_notes_fiddler_exemption(self) -> None:
+        finalize = body("BOTC_TitleFinalize")
+        self.assertIn("g_fidUsed", finalize)
+        self.assertIn("小提琴手不计污染", finalize)
+        # 污染分支的其它传奇 / 奇遇口径不变
+        self.assertIn("开了又关也不合格", finalize)
+
+
 class AwardFlowTests(unittest.TestCase):
     """【重新开始】授予 / 重复获得 / 说书人已离开。"""
 

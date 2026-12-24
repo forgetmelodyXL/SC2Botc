@@ -5600,6 +5600,7 @@ void   BOTC_TitleBump (bank bk, int id);                  // 重复获得：只�
 string BOTC_TitlePrefixOf (int pid);                      // 公聊前缀（"完美毕业 " / ""），只给 boardOpen 用
 string BOTC_TitleCutName (string s);                      // 称号名截断到 4 个字（UTF-8 安全）
 void   BOTC_TitleLegacyPollute (int r, bool wasOn);        // 局中开启过传奇/奇遇 → 打污染标记
+bool   BOTC_TitleMidJoinExempt (int r);                    // 局中中途加入免污染角色（当前只有小提琴手 183）
 void   BOTC_TitleMarkLeave (int q);                       // 局中真人退出 / 被踢 → 整局作废
 void   BOTC_TitleGameBegin ();                            // 正式开局：拍条件快照 + 开局私聊提示
 void   BOTC_TitleFinalize ();                             // 封盘：取存活数、记录说书人、逐条私聊 6 项
@@ -115701,11 +115702,23 @@ string BOTC_TitleLegacyOnNames () {
     return s;
 }
 
+// 【局中免污染角色】（用户 2026-12-25）：只有小提琴手（183）在中途加入时不计称号污染。
+//   ⚠ 只豁免「正式开局后中途加入」这一种时机：开局配板阶段是否开启仍由
+//   BOTC_TitleGameBegin 的 g_titleLegacyN 快照统一裁定（BOTC_TitleLegacyOnCount 照样统计 183），
+//   所以开局就带 183 依旧拿不到称号；其它传奇 / 奇遇（177 天使、182 骗人精、178 革命者等）
+//   局中打开仍然算污染，开了又关也算。
+bool BOTC_TitleMidJoinExempt (int r) {
+    return (r == 183);
+}
+
 // 局中在【添加传奇角色】里打开过任一 team 4/5 → 打「已污染」标记（开了又关也算）。
 //   只在对局进行中记账：开局前开 / 关由 BOTC_TitleGameBegin 的快照统一裁定。
 void BOTC_TitleLegacyPollute (int r, bool wasOn) {
     if (!g_started || g_gameOver) {
         return;
+    }
+    if (BOTC_TitleMidJoinExempt(r)) {
+        return;                        // 局中中途加入小提琴手：不记污染，只看开局快照
     }
     if (wasOn) {
         return;
@@ -115816,7 +115829,12 @@ void BOTC_TitleFinalize () {
     }
     BOTC_PmStore(g_teller, s);
     if (g_titleLegacyN <= 0 && !g_titlePolluted) {
-        s = "③ 全程未开启传奇/奇遇：是";
+        if (g_fidUsed) {
+            s = "③ 全程未开启传奇/奇遇：是（局中中途加入的小提琴手不计污染）";
+        }
+        else {
+            s = "③ 全程未开启传奇/奇遇：是";
+        }
     }
     else if (g_titlePolluted) {
         s = "③ 全程未开启传奇/奇遇：否（局中在【添加传奇角色】里打开过，开了又关也不合格）";
