@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-25
+
+### 新功能
+- 【毕业考试（板 18）· 局内说书人工具全部禁用】本板「自动化交回说书人」再收紧一格：说书人工具面板里的按钮点下去不再执行任何功能，也不进入等待状态，只给说书人一句统一提示「本剧本不使用说书人工具，请手动处理。」。被禁用 = 面板入口【说书人工具】`g_specBtn` +【自定义文本】`g_specBtn1`、【玩家号 + 身份】`g_specBtn2`、【发送互认】`g_specRecogBtn`、【快捷发送互认】`g_specQuickBtn`、【赋予能力】`g_specGrantBtn`、【伪造魔典】`g_fakeOpenBtn`、【锁定胜负】`g_winAdminLockBtn`、【添加传奇/奇遇角色（可中途添加）】`g_specLegacyBtn`、【博学小助手】`g_scholarBtn`、【代理座位】`g_specProxyBtn`、【全体指认】`g_pointBtn`、【小提琴手】`g_fidBtn`，以及【发送特定信息】子模式的 `g_specInfoClear` / `g_specInfoOk` / `g_specRoleBtn[0..5]`。拦截只有一处：`BOTC_ClickDo()` 顶部（`BOTC_BrewerAskClick()` / `BOTC_ClickPanelShared()` / 提名阶段与自由两段分发之前）新增 `BOTC_ToolPanelBlocked(p, c)`，命中即 `return true`，所以提名阶段和夜间不会各漏一份，`BOTC_ClickPanelShared()` 里的【代理座位】也一并拦到；被判定的条件只有 `BOTC_BoardManualOnly()`（`g_board == 18`）与 `p == g_teller`。面板【关闭】`g_specClose` 保持可用（只收面板，拦掉会卡在桌上）；赛前右上角【添加传奇/奇遇角色】浮钮 `g_legBtn`（板 18 默认开启的 182 骗人精要在开局前从这里关掉）、选剧本页、手动配板 / 随机配板、【游戏正式开始】与【宣布胜负】面板都不受影响；【锁定胜负】之所以要拦，是它会把说书人的手动宣布一起锁死。【使用技能】不在这块面板里，但入口（说书人点自己那一格）原本已有板 18 闸门，只提示「无法使用技能」。工具派生的小面板没有第二个入口：赋予能力 / 发送互认 / 伪造魔典 / 博学小助手 / 传奇列表 / 全体指认 / 小提琴手的入口函数只从被拦的点击分发里调用。新增 `tools/tests/test_board18_no_teller_tools.py`（15 条：每个按钮都拦下且只提示一次、身份卡、【关闭】可用、非说书人无提示、其它 12 块板不受影响、点击不写状态、面板按钮清单与拦截表一致、拦截点排在各分发之前、工具入口无第二条点击入口、使用技能闸门仍在），同步 `docs/agents/graduation-exam-board-plan.md`、`docs/agents/ui-and-sessions.md`、`docs/agents/regression.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+
 ## 2026-12-24
 
 ### 新功能
