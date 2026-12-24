@@ -430,6 +430,28 @@ class DayConsultManualTests(unittest.TestCase):
         self.assertIn("白天咨询已不做自动化", text)
 
 
+class DjinnBoard21Tests(unittest.TestCase):
+    """9 灯神：保留板 21 默认传奇候选，补规格与板子文档。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.raw = load_script()
+        cls.spec = load_spec(176)
+
+    def test_board21_legacy_kept(self) -> None:
+        # 结构断言：BOTC_GrimInitData 仍把 176 登记为板 21 的传奇角色。
+        self.assertIn("g_boardLegacyN[21] = 1;", self.raw)
+        self.assertIn("g_boardLegacy[(21 * 8) + 0] = 176;", self.raw)
+
+    def test_spec_declares_board21_exception(self) -> None:
+        ids = {item.get("id") for item in self.spec.get("effects", [])}
+        self.assertIn("board21_default_legend", ids)
+
+    def test_board_doc_declares_rule(self) -> None:
+        text = (DOCS / "game-flow.md").read_text(encoding="utf-8")
+        self.assertIn("灯神在板 21 默认可作为传奇角色", text)
+
+
 class MayorRedirectRuleTests(unittest.TestCase):
     """1 镇长：替死目标必须今晚必死（既定规则，只补规格与文档，不改逻辑）。"""
 
