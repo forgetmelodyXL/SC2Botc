@@ -287,12 +287,47 @@ class HermitButtonWiringTests(unittest.TestCase):
     def test_target_dialog_opens_for_the_hermit_case(self) -> None:
         body = function_body("BOTC_BluffTgtNeed")
         self.assertIn("BOTC_BluffHermitBtnOn()", body)
-        text = function_body("BOTC_BluffSendBtnText")
-        self.assertIn("所有隐士", text)
 
     def test_prototypes_exist(self) -> None:
         self.assertIn("void   BOTC_BluffSendToAllHermits ();", self.text)
         self.assertIn("bool   BOTC_BluffHermitBtnOn ();", self.text)
+
+
+class BluffSendButtonTextTests(unittest.TestCase):
+    """面板右上角发送文案（2026-12-24）：多角色发放固定文案，单个接收对象才写角色名。"""
+
+    def text_for(self, need: bool, summoner: bool = False) -> str:
+        scope: dict = {}
+        funcs = {
+            "BOTC_BluffTgtNeed": lambda: need,
+            "BOTC_BluffSummonerMode": lambda: summoner,
+        }
+        return run_function_body(function_body("BOTC_BluffSendBtnText"), scope, funcs)
+
+    def test_multiple_targets_use_the_fixed_title(self) -> None:
+        self.assertEqual(self.text_for(True, False), "打开发送不在场角色面板")
+        self.assertEqual(self.text_for(True, True), "打开发送不在场角色面板")
+
+    def test_single_demon_target_keeps_the_role_name(self) -> None:
+        self.assertEqual(self.text_for(False, False), "发送给所有恶魔")
+
+    def test_single_summoner_target_keeps_the_role_name(self) -> None:
+        self.assertEqual(self.text_for(False, True), "发送给召唤师")
+
+    def test_text_never_joins_roles_into_a_list(self) -> None:
+        body = function_body("BOTC_BluffSendBtnText")
+        # 不能再把多个接收对象拼成一长串（会被按钮截成省略号）。
+        self.assertNotIn("、所有爪牙", body)
+        self.assertNotIn("、所有疯子", body)
+        self.assertNotIn("、所有隐士", body)
+        self.assertIn("BOTC_BluffTgtNeed()", body)
+
+    def test_button_is_wide_enough_for_the_fixed_title(self) -> None:
+        build = function_body("BOTC_BuildBluff")
+        self.assertIn(
+            'g_bluffSendAllBtn = BOTC_NewButton(g_bluffDlg, 240, 26, 147, 2, "发送给所有恶魔");',
+            build,
+        )
 
 
 if __name__ == "__main__":

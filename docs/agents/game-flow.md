@@ -204,6 +204,7 @@
 - 不在场身份的随机抽取由 `BOTC_BluffRoll()` 统一负责（恶魔 / 疯子 / 告密者、手动面板与首夜弹窗共用）：先抽 3 个不在场的镇民；不足时用不在场的外来者补齐；补完仍不足时剩余位置留空（`g_bluffPick` 写 0），绝不拿在场角色或本剧本角色池外的角色凑数，也不重复。候选必须同时通过 `BOTC_BluffRoleValid()` 与 `BOTC_RoleAllowedOnBoard()`，并排除黑名单（无神论者 83、酒鬼 14、疯子 38、悟道者 118、戏子（改）169、书生 152、国王 104）与认知偏差身份（自定义剧本 7 除外）。
 - 空位口径：`BOTC_BluffPickCount()` / `BOTC_BluffPickReady()` 统一判断「至少 1 个」，`BOTC_BluffRoleNames()` 只拼接有值的身份，`BOTC_BluffSlotWrite()` / `BOTC_BluffGiveTo()` 把 0 当空位显示空白并跳过，发送端（`BOTC_BluffSendAt()`、`BOTC_BluffSendToDemons()`、`BOTC_BluffSendToAllMinions()`、`BOTC_BluffSendToAllLunatics()`、`BOTC_BluffSendToAllHermits()`、`BOTC_SpecBluffSend()`、`BOTC_MBluffSend()`、`BOTC_BluffAskSend()`）一律只要求至少 1 个身份，剩余位置留空，不得把 0 号角色当成真实身份发出。
 - 【发放给所有隐士】（用户 2026-12-23）：目标弹窗 `g_bluffTgtDlg` 新增第 4 个按钮 `g_bluffTgtBtn[3]`「所有隐士」，只有 `BOTC_BluffHermitBtnOn()` 为真（剧本同时含疯子 38 与隐士 174，且场上有真身 174 的隐士）时由 `BOTC_BluffTgtOpen()` 显示，其余情况隐藏；点击走 `BOTC_BluffSendToAllHermits()`，按 `BOTC_SeatTrueRole(q) == 174` 收集目标（悟道者 / 提线木偶的假隐士不算），逐个 `BOTC_BluffGiveTo()` 发同一套 3 个不在场身份，文案、去重与「最新一份覆盖旧的」与其它目标完全一致。`BOTC_BluffTgtNeed()` 与 `BOTC_BluffSendBtnText()` 同步把这一项算进去。
+- 【多接收对象 · 固定文案】（用户 2026-12-24）：`BOTC_BluffSendBtnText()` 不再把接收对象拼成「发送给所有恶魔、所有爪牙、所有疯子、所有隐士」这种长串（240 宽以内的按钮会截成省略号）。`BOTC_BluffTgtNeed()` 为真（爪牙 / 疯子 / 隐士任一项出现，点它就是打开目标弹窗）时固定写「打开发送不在场角色面板」；只有一个接收对象时仍写该对象的名字（「发送给所有恶魔」/「发送给召唤师」）。按钮 `g_bluffSendAllBtn` 同步加宽到 240、左移到 x=147（右边缘仍 387，不压标题「不在场身份」）。
 
 ## 3. 昼夜、死亡与胜利
 

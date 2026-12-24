@@ -123700,26 +123700,18 @@ bool BOTC_BluffSummonerMode () {
 
 // 【首夜不在场身份 · 按钮文案】（用户 2026-12-23）：按本局实际接收对象拼文案，
 //   召唤师在场且无恶魔时写「召唤师」而不是「所有恶魔」；同时有疯子 / 告密者时一并列出。
+// 【多角色发放改固定文案】（用户 2026-12-24）：接收对象不止一个时不再把它们拼成一长串
+//   （「发送给所有恶魔、所有爪牙、所有疯子、所有隐士」会被 240 宽的按钮截成省略号），
+//   统一写「打开发送不在场角色面板」——点它就是打开目标选择弹窗；只有一个接收对象时
+//   仍写该对象的名字，让说书人一眼看出这一键会发给谁。
 string BOTC_BluffSendBtnText () {
-    string s;
-    s = "发送给";
+    if (BOTC_BluffTgtNeed()) {
+        return "打开发送不在场角色面板";
+    }
     if (BOTC_BluffSummonerMode()) {
-        s = s + "召唤师";
+        return "发送给召唤师";
     }
-    else {
-        s = s + "所有恶魔";
-    }
-    if (BOTC_BluffMinBtnOn()) {
-        s = s + "、所有爪牙";
-    }
-    if (BOTC_BluffLunBtnOn()) {
-        s = s + "、所有疯子";
-    }
-    // 【发放给所有隐士】（用户 2026-12-23）：疯子与隐士同剧本且隐士在场时一并列出。
-    if (BOTC_BluffHermitBtnOn()) {
-        s = s + "、所有隐士";
-    }
-    return s;
+    return "发送给所有恶魔";
 }
 
 // 【首夜不在场身份 · 说书人提醒】（用户 2026-12-11）：游戏正式进入第 1 夜时，
@@ -125100,7 +125092,10 @@ void BOTC_BuildBluff () {
     g_bluffRollBtn = BOTC_NewButton(g_bluffDlg, 175, 36, 14, 151, "随机 3 个");
     g_bluffSendBtn = BOTC_NewButton(g_bluffDlg, 175, 36, 207, 151, "发送");
     // 【发送给所有恶魔】（用户 2026-09-30）：面板右上角，一键发给所有恶魔（军团局省事）
-    g_bluffSendAllBtn = BOTC_NewButton(g_bluffDlg, 150, 26, 237, 2, "发送给所有恶魔");
+    // 【多角色文案不截断】（用户 2026-12-24）：多个接收对象时文案固定为「打开发送不在场角色面板」，
+    //   原来 150 宽会把拼出来的多角色列表截成省略号；按钮加宽到 240 并左移到 x=147，
+    //   右边缘仍是 387（面板宽 396），标题「不在场身份」只占左侧约 110，两者不重叠。
+    g_bluffSendAllBtn = BOTC_NewButton(g_bluffDlg, 240, 26, 147, 2, "发送给所有恶魔");
     // 【字体小一号】（用户 2026-09-30）：默认按钮字体太大，150 宽的按钮里「发送给所有恶魔」挤得慌；
     //   项目里能用的最小档就是 ModLeftSize16（14 那档当前依赖里没有，见记忆里那次乱码事故）
     libNtve_gf_SetDialogItemStyle(g_bluffSendAllBtn, "ModLeftSize16", PlayerGroupAll());

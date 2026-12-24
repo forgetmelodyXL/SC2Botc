@@ -468,6 +468,8 @@ class BluffSummonerModeTests(unittest.TestCase):
 
 
 class BluffSendButtonTextTests(unittest.TestCase):
+    """面板右上按钮文案（2026-12-24）：多接收对象固定文案，单个对象才写角色名。"""
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.body = function_body("BOTC_BluffSendBtnText")
@@ -476,9 +478,8 @@ class BluffSendButtonTextTests(unittest.TestCase):
         scope = {"g_teller": TELLER}
         funcs = {
             "BOTC_BluffSummonerMode": lambda: summoner,
-            "BOTC_BluffMinBtnOn": lambda: minion,
-            "BOTC_BluffLunBtnOn": lambda: lunatic,
-            "BOTC_BluffHermitBtnOn": lambda: hermit,
+            # 与真实 BOTC_BluffTgtNeed() 同口径：爪牙 / 疯子 / 隐士任一项出现就要先打开目标弹窗。
+            "BOTC_BluffTgtNeed": lambda: minion or lunatic or hermit,
         }
         return str(run_function_body(self.body, scope, funcs))
 
@@ -488,21 +489,19 @@ class BluffSendButtonTextTests(unittest.TestCase):
     def test_summoner_only(self) -> None:
         self.assertEqual(self.run_text(True, False, False), "发送给召唤师")
 
-    def test_summoner_with_lunatic_lists_both(self) -> None:
-        self.assertEqual(self.run_text(True, False, True), "发送给召唤师、所有疯子")
+    def test_summoner_with_lunatic_uses_the_fixed_title(self) -> None:
+        self.assertEqual(self.run_text(True, False, True), "打开发送不在场角色面板")
 
-    def test_summoner_with_minion_and_lunatic_lists_all(self) -> None:
-        self.assertEqual(self.run_text(True, True, True), "发送给召唤师、所有爪牙、所有疯子")
+    def test_summoner_with_minion_and_lunatic_uses_the_fixed_title(self) -> None:
+        self.assertEqual(self.run_text(True, True, True), "打开发送不在场角色面板")
 
-    def test_demons_with_lunatic_lists_both(self) -> None:
-        self.assertEqual(self.run_text(False, False, True), "发送给所有恶魔、所有疯子")
+    def test_demons_with_lunatic_uses_the_fixed_title(self) -> None:
+        self.assertEqual(self.run_text(False, False, True), "打开发送不在场角色面板")
 
-    def test_hermit_target_is_listed_last(self) -> None:
-        # 【发放给所有隐士】（用户 2026-12-23）：沿用追加顺序，隐士排在疯子之后。
-        self.assertEqual(
-            self.run_text(False, True, True, True),
-            "发送给所有恶魔、所有爪牙、所有疯子、所有隐士",
-        )
+    def test_hermit_target_also_uses_the_fixed_title(self) -> None:
+        # 【发放给所有隐士】（用户 2026-12-23）：隐士这一项同样算「多个接收对象」。
+        self.assertEqual(self.run_text(False, False, False, True), "打开发送不在场角色面板")
+        self.assertEqual(self.run_text(False, True, True, True), "打开发送不在场角色面板")
 
 
 class BluffSendRecipientTests(unittest.TestCase):
