@@ -281,6 +281,86 @@ class MutantExecutionTests(unittest.TestCase):
         self.assertIn("畸形秀演员（60）没有第二次处决入口", text)
 
 
+class BartenderManualTargetTests(unittest.TestCase):
+    """6 酒保：保留随机抽取，说书人可手动改 196 目标并同步展示。"""
+
+    TELLER = 2
+    BARTENDER = 5
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.sync = function_body("BOTC_BartenderSync")
+        cls.manual = function_body("BOTC_BartenderManualSeat")
+        cls.setup = function_body("BOTC_BartenderSetup")
+
+    def _index(self, seat: int) -> int:
+        return (((self.TELLER * 14) + seat) * 256) + 196
+
+    def _scope(self, drunk: int, manual_seats: list) -> dict:
+        tokens = Array(14 * 14 * 256, "g_tokOn")
+        for seat in manual_seats:
+            tokens.set(self._index(seat), True)
+        seat_on = Array(14, "g_seatOn")
+        seat_on.set(self.BARTENDER, True)
+        scope = {
+            "g_teller": self.TELLER,
+            "g_bartenderAsk": False,
+            "g_bartenderSeat": self.BARTENDER,
+            "g_bartenderDrunk": drunk,
+            "g_tokOn": tokens,
+            "g_seatOn": seat_on,
+            "g_deadKind": Array(14, "g_deadKind"),
+            "applied": [],
+            "cleared": [],
+            "notes": [],
+        }
+        return scope
+
+    def _funcs(self, scope: dict) -> dict:
+        neighbor = {self.BARTENDER: (4, 6)}
+        return {
+            "BOTC_BartenderNeighbor": lambda q, d: neighbor[q][0 if d < 0 else 1],
+            "BOTC_BartenderGoodNeighbor": lambda q: q in (4, 6),
+        }
+
+    def _run(self, manual_seats: list) -> dict:
+        scope = self._scope(4, manual_seats)
+        scope["manual"] = run_function_body(self.manual, scope, self._funcs(scope))
+        return scope
+
+    def test_manual_token_on_other_neighbor_becomes_target(self) -> None:
+        scope = self._run([6])
+        self.assertEqual(scope["manual"], 6)
+        self.assertTrue(scope["g_tokOn"].get(self._index(6)))
+
+    def test_removing_token_cancels_drunk_without_reroll(self) -> None:
+        # 结构断言：没有手动 196 时只清醉酒目标（g_bartenderDrunk = 0），不调 BOTC_BartenderClear 重抽。
+        scope = self._run([])
+        self.assertEqual(scope["manual"], 0)
+        self.assertIn("g_bartenderDrunk = 0;", self.sync)
+        no_manual = self.sync[self.sync.index("if (manual >= 2)"):]
+        self.assertNotIn("BOTC_BartenderClear", no_manual)
+
+    def test_token_on_illegal_seat_is_removed(self) -> None:
+        scope = self._run([4, 9])
+        self.assertEqual(scope["manual"], 4)
+        self.assertFalse(scope["g_tokOn"].get(self._index(9)))
+        self.assertTrue(scope["g_tokOn"].get(self._index(4)))
+
+    def test_extra_legal_token_is_removed(self) -> None:
+        scope = self._run([4, 6])
+        self.assertEqual(scope["manual"], 4)
+        self.assertFalse(scope["g_tokOn"].get(self._index(6)))
+
+    def test_sync_applies_manual_target(self) -> None:
+        self.assertIn("manual = BOTC_BartenderManualSeat();", self.sync)
+        self.assertIn("BOTC_BartenderApply(g_bartenderSeat, manual);", self.sync)
+
+    def test_random_int_kept_in_setup(self) -> None:
+        # 结构断言：随机抽取保留，不改 BOTC_BartenderSetup 的 RandomInt。
+        self.assertIn("RandomInt(1, 2)", self.setup)
+
+
 class MayorRedirectRuleTests(unittest.TestCase):
     """1 镇长：替死目标必须今晚必死（既定规则，只补规格与文档，不改逻辑）。"""
 

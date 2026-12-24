@@ -4945,6 +4945,7 @@ bool   BOTC_BrokerRedirect (int p);
 void   BOTC_BrokerClear (string why);
 void   BOTC_BartenderSetup ();
 void   BOTC_BartenderSync ();
+int    BOTC_BartenderManualSeat ();
 bool   BOTC_HeshangTryBlockSelection (int p, int role);
 bool   BOTC_HeshangTryBlockSeat (int src, int role, int target);
 void   BOTC_HeshangDawnClear ();
@@ -81726,7 +81727,40 @@ void BOTC_BartenderSetup () {
     else { BOTC_BartenderApply(p, cb); }
 }
 
+// 扫描魔典上的 196「醉酒（酒保）」：返回要采用的手动目标座位（0 = 没有），
+//   顺手撤掉不合法（非邻座 / 非善良非旅行者）和重复的 196。
+int BOTC_BartenderManualSeat () {
+    int i;
+    int manual;
+    int left;
+    int right;
+    manual = 0;
+    left = BOTC_BartenderNeighbor(g_bartenderSeat, -1);
+    right = BOTC_BartenderNeighbor(g_bartenderSeat, 1);
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_tokOn[(((g_teller * 14) + i) * 256) + 196]) {
+            continue;
+        }
+        if (i != left && i != right) {
+            g_tokOn[(((g_teller * 14) + i) * 256) + 196] = false;
+            continue;
+        }
+        if (!BOTC_BartenderGoodNeighbor(i)) {
+            g_tokOn[(((g_teller * 14) + i) * 256) + 196] = false;
+            continue;
+        }
+        if (manual == 0) {
+            manual = i;
+        }
+        else {
+            g_tokOn[(((g_teller * 14) + i) * 256) + 196] = false;
+        }
+    }
+    return manual;
+}
+
 void BOTC_BartenderSync () {
+    int manual;
     if (g_bartenderAsk || g_bartenderSeat < 2) {
         return;
     }
@@ -81747,16 +81781,23 @@ void BOTC_BartenderSync () {
         BOTC_BartenderClear();
         return;
     }
-    if (g_bartenderDrunk < 2 || g_bartenderDrunk > 13) {
-        BOTC_BartenderClear();
+    // 【说书人手动改目标】（用户 2026-12-24 定稿）：196 的实际位置以魔典为准，随机结果只在
+    //   BOTC_BartenderSetup 里抽一次；说书人把 196 挪到另一名合法邻座就按新的算，撤掉就取消醉酒。
+    manual = BOTC_BartenderManualSeat();
+    if (manual >= 2) {
+        if (manual != g_bartenderDrunk) {
+            BOTC_BartenderApply(g_bartenderSeat, manual);
+        }
+        else {
+            BOTC_GrimRender(g_teller);
+        }
         return;
     }
-    if (g_bartenderDrunk != BOTC_BartenderNeighbor(g_bartenderSeat, -1) && g_bartenderDrunk != BOTC_BartenderNeighbor(g_bartenderSeat, 1)) {
-        BOTC_BartenderClear();
-        return;
-    }
-    if (!BOTC_BartenderGoodNeighbor(g_bartenderDrunk)) {
-        BOTC_BartenderClear();
+    // 魔典上已经没有 196 → 说书人手动取消了醉酒：只清目标，保留酒保座位，方便之后手动点回去。
+    if (g_bartenderDrunk >= 2) {
+        g_bartenderDrunk = 0;
+        BOTC_PmStore(g_teller, BOTC_NameStr(g_bartenderSeat) + " 的醉酒目标已被手动移除，本次不再产生醉酒。");
+        BOTC_GrimRender(g_teller);
     }
 }
 

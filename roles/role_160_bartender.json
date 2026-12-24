@@ -46,7 +46,7 @@
       "name": "醉酒（酒保）",
       "short": "醉酒",
       "effect": "该玩家失去能力，属于持续醉酒状态。",
-      "place": "随机配板或手动配板完成后，从酒保左右最近的善良非旅行者中随机选择一名。",
+      "place": "随机配板或手动配板完成后，从酒保左右最近的善良非旅行者中随机选择一名；之后说书人可在 token 面板手动把 196 挪到另一名合法邻座或撤掉，BOTC_BartenderSync 以 196 的实际位置为准。",
       "remove": "酒保中毒、醉酒、失去能力或目标不再是合法邻座善良玩家时移除；酒保死亡不会移除。",
       "visibility": "storyteller",
       "icon": "botc_tk160.dds",
@@ -69,6 +69,11 @@
       "kind": "custom",
       "id": "alignment_change_clear",
       "notes": "被醉酒的玩家不再满足善良邻座条件时立即移除醉酒 token。"
+    },
+    {
+      "kind": "custom",
+      "id": "storyteller_manual_override",
+      "notes": "保留 BOTC_BartenderSetup 的随机抽取（RandomInt 不动），同时允许说书人在魔典 token 面板手动改目标：把 196 挪到另一名合法邻座就按新目标算，撤掉就取消醉酒；BOTC_BartenderSync 以 196 的实际位置为准，BOTC_BartenderManualSeat 会撤掉非邻座、非善良非旅行者或多出来的 196，手动结果与随机结果走同一条 BOTC_BartenderApply 展示与触发逻辑。"
     }
   ],
   "randomness": {
@@ -83,12 +88,15 @@
     "酒保死亡后醉酒 token 保留。",
     "酒保中毒、醉酒或失去能力后移除醉酒 token。",
     "目标转为邪恶后移除醉酒 token。",
+    "说书人把 196 手动挪到另一名合法邻座 → 醉酒目标跟着改，仍走酒保的触发与展示。",
+    "说书人手动撤掉 196 → 取消醉酒，不重新随机；放到非邻座或非善良座位会被静默撤掉。",
     "新玩家成为酒保时按新的相邻关系重新随机选择。"
   ],
   "implementation": {
     "required_functions": [
       "BOTC_BartenderSetup",
       "BOTC_BartenderSync",
+      "BOTC_BartenderManualSeat",
       "BOTC_BartenderClear",
       "BOTC_BartenderApply"
     ],
