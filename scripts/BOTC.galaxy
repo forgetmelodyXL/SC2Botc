@@ -81801,11 +81801,8 @@ void BOTC_BartenderSync () {
         return;
     }
     // 【处决死亡保留 / 其他死亡移除】（用户 2026-11-11）：详情页写的是「酒保因为非处决的原因
-    //   死亡或离场时移除」→ 死于处决时 196 不撤，其余死亡立即撤掉。
-    if (BOTC_SeatDead(g_bartenderSeat)) {
-        if (g_deadKind[g_bartenderSeat] == 3) {
-            return;
-        }
+    //   死亡或离场时移除」→ 死于处决时 196 不撤、能力继续生效，其余死亡立即撤掉。
+    if (BOTC_SeatDead(g_bartenderSeat) && g_deadKind[g_bartenderSeat] != 3) {
         BOTC_BartenderClear();
         return;
     }
