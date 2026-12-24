@@ -327,7 +327,7 @@
 
 - 角色只存在于传奇候选：`g_roleName[182] = "骗人精"`、`g_roleTeam[182] = 4`、`g_roleAlign[182] = 0`，`g_roleTag` / `g_roleTargets` / `g_roleAct` 均为 0；没有 `g_noAllFirst[182]` / `g_noAllOther[182]`，不进夜序、不唤醒、不弹能力面板、不参与 Rs 随机配板与全员追忆。
 - 能力文本与详情页取钟楼百科原文「每局游戏限一次，一名善良玩家可能会得知“有问题”的信息。」；`g_roleKey[182]` 与能力类别（18 能力效果干扰 / 26 限次能力）已登记，关键词沿用既有 `BOTC_KeyColor`，不得另写上色。token 229「失去能力（骗人精）」绑定 182，`g_tokIcon[229] = ""` 只显示文字，系统不自动放置、不参与限次判定。
-- 板子归属（合并后）：只挂在板 18「毕业考试」的传奇候选里并**默认开启**（`g_boardLegacyN[18] = 1` + `g_boardLegacy[(18 * 8) + 0] = 182`，`BOTC_LegacyApply()` 只在 `b != 18` 时把 `g_legacyOn[182]` 关回 false）；预设板 1–17 / 19–21 不列候选，板 101 不动；自定义剧本 7 的「传奇/奇遇」可勾选 182，选中后 `g_boardLegacy[7]` 有它但默认关闭，由说书人自行开启。创建自定义角色的图标选择入口不得列出 182（`BOTC_CIconCatalogBuild()` 显式 `r == 182` 跳过）。
+- 板子归属（合并后）：只挂在板 18「毕业考试」的传奇候选里并**默认开启**（`g_boardLegacyN[18] = 1` + `g_boardLegacy[(18 * 8) + 0] = 182`，`BOTC_LegacyApply()` 只在 `b != 18` 时把 `g_legacyOn[182]` 关回 false）；预设板 1–17 / 19–21 不列候选，板 101 不动；自定义剧本 7 的「传奇/奇遇」可勾选 182，选中后 `g_boardLegacy[7]` 有它但默认关闭，由说书人自行开启。创建自定义角色的图标选择入口不得列出 182（传奇/奇遇候选由 `BOTC_CIconLegendSourceRole()` 白名单生成，只有 130 / 176，182 不在白名单）。
 - token 可见性：`BOTC_TokHidden(229)` / `BOTC_IsHiddenTok(229)` 走 `BOTC_BoardLegacyHas(182) || BOTC_RoleInPlay(182)`；板 101 或自定义剧本未选 182 时不可见，剧本有 182 时可见，不得绕过剧本边界常驻。
 - 中途加入：`BOTC_RoleInScript(182)` 永远为假（182 不进 `g_boardRole`）；`BOTC_PickModeRoleAllowed()` 额外拦「team 4 且剧本外」；传奇角色面板 `BOTC_LegacyRowToggle()` 在 `g_started` 后点 182 直接提示拒绝；巫婆 `role > 174`、召唤师 team 3 两道旧边界仍然挡住 182。改身份 / 赋予能力 / 巫婆 / 哲学家 / 召唤师都不得把 182 变成座位身份或让其能力生效。
 - 容量：15 个 `g_tip*` / `g_tipAbility*` 数组为 184（`0..183`），`g_roleKey` 为 184，`g_roleAbilCat` 为 `5704`（`184 × 31`），`BOTC_AbilCatMark` 放宽到 `183`；`tools/botc.cmd role index --check`、`role audit --all` 与 `tools/tests/test_fibbin_182.py` 覆盖（容量断言按最新脚本索引推导）。
@@ -342,6 +342,17 @@
 - 讨论与表决：选定后公聊宣布两人比赛（不宣布角色），进入 2 分钟讨论（`g_tFid`）；讨论期间 `BOTC_DeclareRender()` / `BOTC_DeclareOpen()` / `BOTC_DeclareClick()` 都按 `g_fidStage == 3` 拒绝，所有声称 / 猜测按钮收起；到点自动进入 10 秒表决（`g_tVote` + `g_fidVote`），全体在座玩家含死者可点两名参赛者之一，可改选、每人只计一票，不消耗死人票、不写 `g_vote`、不受管家 / 报丧女妖等投票权重影响。
 - 结算：得票高者所属阵营获胜，平票（含双方 0 票）邪恶胜；只走 `BOTC_ShowWin()`，可被异端分子（101）与戏子（改）（169）对调，不得写 `g_manualWin`；票数与逐人明细只私聊说书人并写投票日志。成功结算后 `g_fidUsed = true`；选人取消、参赛者离场作废不消耗次数；新一局由 `BOTC_FiddlerReset()` 清零。
 - 自动化回归：`tools/tests/test_fiddler_183.py` 覆盖元数据、详情页、图标、板子/中途白名单、取消撤销、2 分钟讨论禁声称、自动进入 10 秒表决、平票邪恶胜、统一胜负出口与换局清理。
+
+### 自定义传奇 / 奇遇图标白名单（2026-12-24）
+
+- 候选：`BOTC_CIconCatalogBuild()` 的传奇 / 奇遇两类只从 `BOTC_CIconLegendSourceRole()` 取，固定
+  130 私货商人 + 176 灯神；不再扫描 0..178 后逐个排除，新增传奇 / 奇遇（182、183、184…）默认不进候选。
+- 共用：图标选择弹窗 `BOTC_CIconPickOpen()` / `BOTC_CIconPickRender()` 与配板「强制入场角色」
+  `BOTC_CForcePickRender()` 都重建同一份 `BOTC_CIconCatalogBuild()`；只改白名单即可同时生效。
+- 匹配：`BOTC_CRoleIconMatchTeam()` 对 team 4/5 只认白名单，旧存档里 88/89/113/173/175/177/178 等
+  基底在读档 / 切阵营时回落到默认 130；镇民 / 外来者 / 爪牙 / 恶魔仍只用 0..3 类图标。
+- 自动化：`tools/tests/test_custom_icon_whitelist.py` 锁住「候选只有 130 / 176、新角色默认不进、
+  两个入口共用一份表」；`test_legend_miracle_merge.py` 与 `test_fibbin_182.py` 同步。
 
 ### 无神论者（83）
 
