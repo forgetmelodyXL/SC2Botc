@@ -3701,7 +3701,6 @@ void   BOTC_LogViewBtnRender (int p); // 【看某玩家 · 按钮】把当前�
 // 【复盘】（用户 2026-11-11）：结算后在日志里查看本局完整记录
 void   BOTC_RpClear ();
 void   BOTC_RpCapture ();
-bool   BOTC_RpDayRole (int r);
 void   BOTC_ChatShow (int p, string s);
 void   BOTC_ChatShowAll (string s);
 void   BOTC_ChatRender (int p);
@@ -8604,13 +8603,10 @@ void BOTC_RpCapture () {
     g_rpNameOk = true;
 }
 
-// 白天咨询说书人的角色（渔夫 / 博学者 / 艺术家 / 失忆者）
-bool BOTC_RpDayRole (int r) {
-    if (r == 79 || r == 54 || r == 57 || r == 73) {
-        return true;
-    }
-    return false;
-}
+// 白天咨询说书人的角色（渔夫 / 博学者 / 艺术家 / 失忆者）不再做任何自动化：
+//   这四类都由玩家白天私聊说书人发动，说书人手动裁断；原 BOTC_RpDayRole 已移除。
+//   token 69「失去能力（艺术家）」/ 100「失去能力（渔夫）」只作为借能力用掉的通用记账槽保留，
+//   白天咨询不再发放或消耗它们。
 
 
 void BOTC_LogRender (int p) {

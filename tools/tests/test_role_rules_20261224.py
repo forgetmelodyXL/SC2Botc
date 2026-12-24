@@ -396,6 +396,40 @@ class BarberDemonSwapTests(unittest.TestCase):
         self.assertLess(self.open.index("cnt > 1"), self.open.index("g_barberFrom = dm;"))
 
 
+class DayConsultManualTests(unittest.TestCase):
+    """8 博学者 / 渔夫 / 艺术家：白天私聊说书人手动裁断，清理自动化与死代码。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.raw = load_script()
+        cls.names = [match.group(1) for match in FUNCTION_DEF.finditer(clean_source())]
+
+    def test_dead_day_role_helper_removed(self) -> None:
+        # 允许注释里说明「原 BOTC_RpDayRole 已移除」，但不得再有定义或调用。
+        self.assertNotRegex(self.raw, r"BOTC_RpDayRole\s*\(")
+        self.assertNotIn("BOTC_RpDayRole", self.names)
+
+    def test_specs_do_not_require_automation(self) -> None:
+        for index in (54, 57, 79):
+            spec = load_spec(index)
+            self.assertEqual(spec["implementation"]["required_functions"], [], f"{index} 仍有自动化函数依赖")
+            notes = " ".join(item.get("notes", "") for item in spec.get("effects", []))
+            self.assertIn("说书人手动裁断", notes, f"{index} 未写明手动裁断")
+            self.assertIn("不发 token", notes, f"{index} 未写明不发 token")
+
+    def test_fisherman_and_artist_tokens_are_bookkeeping_only(self) -> None:
+        # token 69 / 100 仍被借能力清理名单引用，只能保留为记账槽，不能再写「请求后放置」。
+        for index in (57, 79):
+            spec = load_spec(index)
+            self.assertTrue(spec["tokens"])
+            for token in spec["tokens"]:
+                self.assertIn("白天咨询不发 token", token["place"])
+
+    def test_game_flow_documents_manual_mode(self) -> None:
+        text = (DOCS / "game-flow.md").read_text(encoding="utf-8")
+        self.assertIn("白天咨询已不做自动化", text)
+
+
 class MayorRedirectRuleTests(unittest.TestCase):
     """1 镇长：替死目标必须今晚必死（既定规则，只补规格与文档，不改逻辑）。"""
 
