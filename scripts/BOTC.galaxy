@@ -85023,6 +85023,8 @@ void BOTC_NightSkillReset () {
     // 【公主（179）】「没有死亡」由天亮播报队列末尾统一撤掉
     g_lycanBy = 0;                     // 【半兽人×陌客/间谍】待判定目标每夜清空
     g_lycanTgt = 0;
+    // 【狸猫（170）】目标只算选择的那一夜：某夜没选人时不能沿用上一夜目标误触发交换。
+    for (i = 2; i <= 13; i += 1) { g_limaoTarget[i] = 0; }
     g_kingAnnounced = 0;               // 【国王（104）】「谁是国王」发过的标记：每夜重新放开
     g_nightImp = 0;
     g_nightImpFrom = 0;
