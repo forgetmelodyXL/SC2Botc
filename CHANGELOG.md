@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-25
+
+### 新功能
+- 【称号系统 P1 · 称号切换入口】称号切换放进现有【玩家配置】面板下半部分（说明行 `g_jrTitleLbl` + 最多 17 颗按钮 `g_jrTitleBtn` / `g_jrTitleBtnId`，面板高度 470 → 550、底部【积分商店】/【关闭（保存）】下移到 y=494），**不新增称号面板、不加选剧本页独立按钮**。列表第一项固定「不显示称号」，其后按 `title/t0..t15` 槽位顺序只列**自己已获得**的称号（`BOTC_TitleCountOf() > 0`），按钮文案加 `> ` 标记当前项，说明行显示「当前「称号名」」/「当前不显示」；没有称号的玩家整块隐藏。内容全部来自 `BOTC_TitleName()` 与 `title` 段，上限 `c_titleMenuMax = 17`（1 + 16 槽），未来新增称号不需要改 UI。归属：按钮按物理玩家各建一份、只对本人可见，点击者 `p` 就是写盘账号，说书人没有代改别人的入口，说书人自己的称号也在自己那份面板里改。点一下立即 `BOTC_TitleSetSel()` → `BOTC_AcctSeal()` → `BankSave()`，再 `g_chatVer += 1` 并按 P0 路径对本人聊天窗 `BOTC_ChatRender(p)`，选剧本页公聊前缀当场生效，不必重开面板或重进地图。存储新增 `title/sel`（0 = 不显示；**缺 key 的老档按第一个已获得称号回退**；失效 id 按不显示处理；负数按 0 读），**不并入** `acct` 14 键校验和，`tools/bank_audit.py` 的 `KNOWN_KEYS["title"]` 已登记 `sel`。与 P0 显示口径一致：只在 `g_boardOpen` 生效，局中（取名 / 准备 / 对局 / 结算）整块隐藏，万一收到点击 `BOTC_TitlePick()` 拒绝并提示「称号只能在选剧本页切换，进入剧本后不能修改。」。新增 `tools/tests/test_title_menu_p1.py`（35 条：有 / 无称号、切到不显示、写档与刷新、老档缺字段回退、说书人不能改他人、局中不可用、列表随称号数量扩展、审计 `sel`、接线与不写死称号名），同步 [title-system-plan.md](docs/agents/title-system-plan.md)、`docs/agents/ui-and-sessions.md`、`docs/agents/regression.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+
 ## 2026-12-24
 
 ### 新功能
