@@ -2299,14 +2299,14 @@ class CultVoteTests(unittest.TestCase):
         self.assertNotIn("g_cultVote", source)
 
         agreed_start = source.index("bool BOTC_CultAllAgreed () {")
-        agreed_end = source.index("void BOTC_CultRender () {", agreed_start)
+        agreed_end = source.index("void BOTC_CultEnd (bool timeout) {", agreed_start)
         self.assertIn("g_vote[i] != 1", source[agreed_start:agreed_end])
 
-        render_start = source.index("void BOTC_CultRender () {")
-        render_end = source.index("void BOTC_CultEnd (bool timeout) {", render_start)
-        render = source[render_start:render_end]
-        self.assertIn("g_vote[i] == 1", render)
-        self.assertNotIn("g_cultVote", render)
+        # 【旧教派提议面板已删除】（2026-12-24）：票数显示与同意判断合并进
+        #   BOTC_CultAllAgreed / BOTC_CultEnd，结算仍读同一张 g_vote；
+        #   独立刷那面板文字的 BOTC_CultRender 不再存在。
+        self.assertNotIn("BOTC_CultRender", source)
+        self.assertIn("ok = BOTC_CultAllAgreed();", source[agreed_end:])
 
     def test_all_agreed_triggers_win(self) -> None:
         source = self._source()

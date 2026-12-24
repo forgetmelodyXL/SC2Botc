@@ -31,7 +31,7 @@
 - 酿酒师预写信息：`BOTC_BrewerSubmit()`、`BOTC_BrewerOffer()`、`BOTC_BrewerRecApply()`、`BOTC_BrewerAskClick()`、`BOTC_BrewerWakeClose()`、`BOTC_BrewerRecClear()`、`BOTC_BrewerRecResetAll()`。
 - 书生：`BOTC_PedantWakeSeat()`、`BOTC_PedantOpen()`、`BOTC_PedantResolve()`、`BOTC_PedantDawnClear()`。
 - 狐媚娘：`BOTC_VixenChoose()`、`BOTC_VixenSync()`、`BOTC_VixenExecPending()`、`BOTC_VixenNightStep()`、`BOTC_VixenClear()`。
-- 饕餮：`BOTC_BuildTaotie()`、`BOTC_TaotieOpen()`、`BOTC_TaotieToggle()`、`BOTC_TaotieSubmit()`、`BOTC_TaotieNone()`、`BOTC_TaotieClear()`。
+- 饕餮：`BOTC_BuildTaotie()`、`BOTC_TaotieOpen()`、`BOTC_TaotieToggle()`、`BOTC_TaotieSubmit()`、`BOTC_TaotieNone()`、`BOTC_TaotieClear()`；三键与麻脸巫婆【全部阻止】由 `BOTC_ClickPanelShared()` 分发，后者动作为 `BOTC_HagAllClick()`。
 - 提名：`BOTC_NomOpen()`、`BOTC_NomClose()`、`BOTC_NomPick()`、`BOTC_NomTally()`、`BOTC_NomFreeFunc()`、`BOTC_NomSelfFunc()`、`BOTC_NomFullNotice()`、`BOTC_PhaseSet()`。
 - 小提琴手（183）中途加入与比赛：`BOTC_FiddlerStart()`、`BOTC_FiddlerCancel()`、`BOTC_FiddlerDemonPick()`、`BOTC_FiddlerFoePick()`、`BOTC_FiddlerVoteStart()`、`BOTC_FiddlerPick()`、`BOTC_FiddlerVoteEnd()`、`BOTC_FiddlerReset()`、`BOTC_FiddlerTimer_Func()`、`BOTC_LegMidRole()`。
 - 存档：`BOTC_BankInit()`、`BOTC_MyBank()`、`BOTC_BankEnsure()`、`BOTC_StatsSnapTake()`、`BOTC_StatsRecord()`、`BOTC_StatsRender()`、`BOTC_StatsSaveTick()`、`BOTC_StatsSaveFlush()`。
