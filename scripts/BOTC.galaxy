@@ -3539,6 +3539,24 @@ bool[14]    g_swapOwnShown;    // 【换位前】各玩家自己那一格原本�
 //   撤掉 token、改回一致阵营、取消正式开始或换局都会清掉，绝不残留到下一局。
 bool[14]    g_alignFlipPend;
 string[1001] g_roleName;
+//--------------------------------------------------------------------------------------------------
+// 【自定义角色名 · 关键词上色】（用户 2026-12-24）
+//   自定义角色名是运行时从 Bank / 自定义剧本读出来的，不能写进 BOTC_KeyColor 的静态表。
+//   这里维护一份「自定义角色名 → 阵营」候选缓存，只在角色库 / 剧本 / 名字 / 阵营变化时重建；
+//   聊天、日志、提示渲染只读缓存，不重新扫描 301..500，更不会重复追加。
+//   · 内置优先：同名、或自定义名被某个内置关键词包含时，该自定义名不参与（内置词更长 / 同名）。
+//   · 长词优先：候选按名字长度从长到短排列，避免内置短词或短自定义名把长名字切坏。
+//   · 渲染顺序：BOTC_KeyColor 先给候选占位（@@KCn@@），跑完静态表后再换成阵营色，
+//     所以「疯子助手二号」这类包含内置词的长名字不会被「疯子」先吃掉。
+//--------------------------------------------------------------------------------------------------
+const int   c_kwCustomCap  = 256;      // 候选上限（301..500 共 200 个自定义角色）
+string[256] g_kwName;                  // 候选：自定义角色名（长词在前）
+int[256]    g_kwTeam;                  // 候选：所属阵营（取色走 BOTC_TeamColor）
+int         g_kwN;                     // 候选条数（0 = 没有自定义角色，渲染零开销）
+string[340] g_kwBuiltinWord;           // 内置关键词快照：用于「内置优先」判定
+int[340]    g_kwBuiltinLen;            // 上面每个词的长度
+int         g_kwBuiltinN;
+bool        g_kwBuiltinOk;             // 快照只建一次
 string[256]  g_tokName;
 string[256]  g_tokShort;
 string[256]  g_tokIcon;         // 这个 token 用哪张图（空 = 没有图，只显示文字）
@@ -6343,6 +6361,201 @@ string BOTC_TeamHex (int team) {
     return BOTC_HexByte(v / 65536) + BOTC_HexByte((v / 256) % 256) + BOTC_HexByte(v % 256);
 }
 
+//--------------------------------------------------------------------------------------------------
+// 【自定义角色关键词 · 内置词快照】
+//   快照只收「内置角色名 0..300 + 非角色关键词」，用来判断同名的自定义角色该不该让位。
+//   非角色关键词必须与 BOTC_KeyColor / BOTC_SysTagColor 里的静态词逐条对齐；
+//   新增静态关键词时同步补一行，否则短自定义名可能把新关键词切坏。
+//   只建一次；之后即便角色库重读也不会重复追加。
+//--------------------------------------------------------------------------------------------------
+int BOTC_KwBuiltinAdd (int n, string w) {
+    g_kwBuiltinWord[n] = w;
+    g_kwBuiltinLen[n] = StringLength(w);
+    return n + 1;
+}
+
+void BOTC_KwBuiltinCapture () {
+    int r;
+    int n;
+    string nm;
+    if (g_kwBuiltinOk) {
+        return;
+    }
+    n = 0;
+    for (r = 0; r <= c_roleBuiltinMax; r += 1) {
+        nm = g_roleName[r];
+        if (nm == "") {
+            continue;
+        }
+        n = BOTC_KwBuiltinAdd(n, nm);
+    }
+    // 阵营词
+    n = BOTC_KwBuiltinAdd(n, "镇民");
+    n = BOTC_KwBuiltinAdd(n, "外来者");
+    n = BOTC_KwBuiltinAdd(n, "爪牙");
+    n = BOTC_KwBuiltinAdd(n, "恶魔");
+    // 状态 / 结果词
+    n = BOTC_KwBuiltinAdd(n, "中毒");
+    n = BOTC_KwBuiltinAdd(n, "善良");
+    n = BOTC_KwBuiltinAdd(n, "邪恶");
+    n = BOTC_KwBuiltinAdd(n, "【限】");
+    n = BOTC_KwBuiltinAdd(n, "大限将至");
+    n = BOTC_KwBuiltinAdd(n, "醉酒");
+    n = BOTC_KwBuiltinAdd(n, "处决");
+    n = BOTC_KwBuiltinAdd(n, "反刍");
+    n = BOTC_KwBuiltinAdd(n, "起死回生");
+    n = BOTC_KwBuiltinAdd(n, "复活");
+    n = BOTC_KwBuiltinAdd(n, "不会死亡");
+    n = BOTC_KwBuiltinAdd(n, "离开了小镇");
+    n = BOTC_KwBuiltinAdd(n, "疯狂");
+    n = BOTC_KwBuiltinAdd(n, "角色变化");
+    n = BOTC_KwBuiltinAdd(n, "信息错误");
+    n = BOTC_KwBuiltinAdd(n, "恐惧蔓延了");
+    n = BOTC_KwBuiltinAdd(n, "活尸");
+    n = BOTC_KwBuiltinAdd(n, "保存成功");
+    // 系统标签（BOTC_SysTagColor）
+    n = BOTC_KwBuiltinAdd(n, "【流程】");
+    n = BOTC_KwBuiltinAdd(n, "【信息】");
+    n = BOTC_KwBuiltinAdd(n, "【提醒】");
+    n = BOTC_KwBuiltinAdd(n, "【交互】");
+    n = BOTC_KwBuiltinAdd(n, "【警告】");
+    n = BOTC_KwBuiltinAdd(n, "【结果】");
+    n = BOTC_KwBuiltinAdd(n, "【审计】");
+    g_kwBuiltinN = n;
+    g_kwBuiltinOk = true;
+}
+
+// 内置优先：同名，或自定义名被更长的内置词包含 → 内置赢，自定义名不参与。
+bool BOTC_KwBuiltinWins (string nm) {
+    int i;
+    int len;
+    len = StringLength(nm);
+    BOTC_KwBuiltinCapture();
+    for (i = 0; i < g_kwBuiltinN; i += 1) {
+        if (g_kwBuiltinLen[i] < len) {
+            continue;
+        }
+        if (StringFind(g_kwBuiltinWord[i], nm, true) >= 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 同名自定义角色只保留角色 ID 更小的那个（301 优先），避免同一名字两套颜色。
+bool BOTC_KwNameUsed (string nm, int n) {
+    int i;
+    for (i = 0; i < n; i += 1) {
+        if (g_kwName[i] == nm) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 【标签安全】（用户 2026-12-24）：关键词上色靠整段替换，若自定义名完全由
+//   `<c val="RRGGBB">` / `</c>` 用到的字符（c / v / a / l / 空格 / = / 引号 / 十六进制数字）组成，
+//   替换会命中颜色标签本身，把标签拆坏（例如角色名叫「c」或「val」）。
+//   这类名字不参与关键词上色；含 < > " 的名字同样跳过（插入标签会破坏文案）。
+//   只要出现一个标签字符集以外的字符（中文、英文单词等）就判安全。
+bool BOTC_KwMarkupSafe (string nm) {
+    int i;
+    int len;
+    bool safe;
+    string ch;
+    len = StringLength(nm);
+    safe = false;
+    for (i = 1; i <= len; i += 1) {
+        ch = StringSub(nm, i, i);
+        if (ch == "<" || ch == ">" || ch == "\"") {
+            return false;
+        }
+        if (StringFind("cvalCVAL0123456789ABCDEF/= @", ch, true) < 0) {
+            safe = true;
+        }
+    }
+    return safe;
+}
+
+// 重建候选：角色库读档 / 切换剧本 / 改名 / 删除 / 改阵营后调用。
+//   ⚠ 每次都从 0 开始重新收集并清空尾部，所以重复加载不会重复追加。
+void BOTC_KwCustomRebuild () {
+    int r;
+    int i;
+    int j;
+    int n;
+    int len;
+    int holdTeam;
+    string nm;
+    string hold;
+    n = 0;
+    for (r = c_roleCustomMin; r <= c_roleCustomMax; r += 1) {
+        nm = g_roleName[r];
+        if (nm == "") {
+            continue;
+        }
+        if (BOTC_KwNameUsed(nm, n)) {
+            continue;
+        }
+        if (!BOTC_KwMarkupSafe(nm)) {
+            continue;
+        }
+        if (BOTC_KwBuiltinWins(nm)) {
+            continue;
+        }
+        g_kwName[n] = nm;
+        g_kwTeam[n] = g_roleTeam[r];
+        n = n + 1;
+    }
+    // 长词优先（插入排序；等长保持角色 ID 顺序，结果稳定）
+    for (i = 1; i < n; i += 1) {
+        hold = g_kwName[i];
+        holdTeam = g_kwTeam[i];
+        len = StringLength(hold);
+        j = i - 1;
+        while (j >= 0 && StringLength(g_kwName[j]) < len) {
+            g_kwName[j + 1] = g_kwName[j];
+            g_kwTeam[j + 1] = g_kwTeam[j];
+            j = j - 1;
+        }
+        g_kwName[j + 1] = hold;
+        g_kwTeam[j + 1] = holdTeam;
+    }
+    // 清掉多余槽位：删角色 / 改名后旧名字不会残留。
+    for (i = n; i < c_kwCustomCap; i += 1) {
+        g_kwName[i] = "";
+        g_kwTeam[i] = 0;
+    }
+    g_kwN = n;
+}
+
+// 候选的占位符：先换成标记，跑完静态关键词表后再换回彩色名字。
+string BOTC_KwToken (int i) {
+    return "@@KC" + IntToString(i) + "@@";
+}
+
+text BOTC_KwCustomMark (text t) {
+    int i;
+    if (g_kwN <= 0) {
+        return t;
+    }
+    for (i = 0; i < g_kwN; i += 1) {
+        t = TextReplaceWord(t, StringToText(g_kwName[i]), StringToText(BOTC_KwToken(i)), c_stringReplaceAll, true);
+    }
+    return t;
+}
+
+text BOTC_KwCustomPaint (text t) {
+    int i;
+    if (g_kwN <= 0) {
+        return t;
+    }
+    for (i = 0; i < g_kwN; i += 1) {
+        t = TextReplaceWord(t, StringToText(BOTC_KwToken(i)), TextWithColor(StringToText(g_kwName[i]), BOTC_TeamColor(g_kwTeam[i])), c_stringReplaceAll, true);
+    }
+    return t;
+}
+
 text BOTC_SysTagColor (text t) {
     t = BOTC_PutWord(t, "【流程】", Color(100, 149, 237));
     t = BOTC_PutWord(t, "【信息】", Color(0, 255, 0));
@@ -6355,6 +6568,9 @@ text BOTC_SysTagColor (text t) {
 }
 
 text BOTC_KeyColor (text t) {
+    // 【自定义角色名先占位】（用户 2026-12-24）：候选已按长词优先排好，先换成 @@KCn@@，
+    //   等静态表跑完再换成阵营色，避免内置短词把长名字切坏；没有自定义角色时这里直接返回。
+    t = BOTC_KwCustomMark(t);
     t = BOTC_SysTagColor(t);
     // 七个分类词
     t = BOTC_PutWord(t, "小恶魔", BOTC_TeamColor(3));
@@ -6586,6 +6802,8 @@ text BOTC_KeyColor (text t) {
     t = BOTC_PutWord(t, "骗人精", BOTC_TeamColor(4));     // 182 传奇（金）
     t = BOTC_PutWord(t, "小提琴手", BOTC_TeamColor(4));   // 183 传奇（金）
     t = BOTC_PutWord(t, "【限】", BOTC_TeamColor(2));
+    // 【自定义角色名回收】（用户 2026-12-24）：占位符 → 所属阵营色；没有候选时直接返回。
+    t = BOTC_KwCustomPaint(t);
     return t;
 }
 
@@ -111479,6 +111697,9 @@ void BOTC_CMgrCaptureEdits () {
             g_cRoleTip3[g_cMgrSel] = s;
         }
     }
+    // 【改名后重建关键词候选】（用户 2026-12-24）：改名 / 改能力文本后，聊天里的旧名字不再上色，
+    //   新名字按当前阵营色生效。
+    BOTC_KwCustomRebuild();
 }
 
 void BOTC_CMgrEditRefresh () {
@@ -112153,6 +112374,8 @@ void BOTC_CMgrNew () {
     if (g_cMgrLastTeam == 4 || g_cMgrLastTeam == 5) {
         g_cRoleTip[r] = "（请说书人填写本局自定义规则内容）";
     }
+    // 【新建后重建关键词候选】（用户 2026-12-24）：新角色名立刻按阵营色上色。
+    BOTC_KwCustomRebuild();
     BOTC_CMgrEditRefresh();
     BOTC_CMgrRender();
 }
@@ -112184,6 +112407,8 @@ void BOTC_CMgrDelete () {
         BankKeyRemove(bk, sec, "no" + IntToString(r));
     }
     g_cMgrSel = -1;
+    // 【删除后重建关键词候选】（用户 2026-12-24）：被删掉的名字立即退出关键词表。
+    BOTC_KwCustomRebuild();
     BOTC_CRolesSaveBank();
     BOTC_CustomOrdBuild();
     BOTC_CMgrEditRefresh();
@@ -112355,6 +112580,9 @@ void BOTC_CRolesLoadBank () {
         g_cForceCount[r] = 0;
     }
     if (!BankKeyExists(bk, sec, "n")) {
+        // 【关键词候选同步清空】（用户 2026-12-24）：角色库为空时也要重建，避免上一个说书人
+        //   或上一次读档留下的自定义名字继续上色。
+        BOTC_KwCustomRebuild();
         return;
     }
     for (idx = 0; idx < 200; idx += 1) {
@@ -112512,6 +112740,9 @@ void BOTC_CRolesLoadBank () {
     }
     // 【夜序键层重建】（用户 2026-12-20）：角色库读完后按当前剧本的插入表重建有效夜序键。
     BOTC_CustomOrdBuild();
+    // 【关键词候选重建】（用户 2026-12-24）：自定义角色名 / 阵营以角色库为准，读档后重建一次，
+    //   聊天、日志、提示按阵营色上色；重复读档只覆盖候选，不会重复追加。
+    BOTC_KwCustomRebuild();
     if (migrated) {
         BOTC_CRolesSaveBank();
     }
@@ -113594,6 +113825,8 @@ bool BOTC_CMgrClick (int p, int c) {
             if (!BOTC_CRoleIconMatchTeam(tm, g_cRoleIcon[g_cMgrSel])) {
                 g_cRoleIcon[g_cMgrSel] = BOTC_CRoleDefaultIcon(tm);
             }
+            // 【改阵营后重建关键词候选】（用户 2026-12-24）：同一个名字立刻换到新阵营色。
+            BOTC_KwCustomRebuild();
             BOTC_CMgrRender();
             // 【切阵营后刷新能力定义块显隐】（用户 2026-12-12）：镇民/爪牙才显示整个块。
             BOTC_CMgrDefEditRefresh();
@@ -115109,6 +115342,8 @@ void BOTC_CustomLoadBank (bool talk) {
         else {
             BOTC_PmStore(g_teller, "【自定义板 " + IntToString(g_customSlot) + "】没找到存档 → 这次是空面板。");
         }
+        // 【切换剧本后同步关键词候选】（用户 2026-12-24）：即使没读到角色，也按当前角色库重建一次。
+        BOTC_KwCustomRebuild();
         return;
     }
     g_customBankOk = true;
@@ -115129,6 +115364,8 @@ void BOTC_CustomLoadBank (bool talk) {
             // 【存档·诊断】那两条调试提示已删（用户 2026-10-07）：只留下面这一行。
             BOTC_PmStore(g_teller, "【自定义板 " + IntToString(g_customSlot) + "】已读回存档：" + IntToString(n) + " 个角色。");
     }
+    // 【切换剧本 / 读档后重建关键词候选】（用户 2026-12-24）：自定义角色名按最新角色库上色。
+    BOTC_KwCustomRebuild();
 }
 
 // 【自定义剧本完整性检查】（用户 2026-12-13）：
