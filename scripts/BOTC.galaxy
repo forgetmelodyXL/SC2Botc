@@ -22223,6 +22223,40 @@ string BOTC_CogTokenPlaceErr () {
         }
     }
     if (names != "") { err = err + "「是悟道者」的认知身份必须是外来者（" + names + "）；"; }
+    // ⑦ 认知互斥（用户 2026-12-24）：悟道者（118）本身是镇民，⑤ 的阵营检查挡不住下面三种嵌套。
+    //   酒鬼 / 提线木偶不能以为自己是悟道者；悟道者不能以为自己是酒鬼 / 疯子，
+    //   也不能以为自己是「剧本含酒鬼 / 疯子时的隐士 174」。
+    //   手改状态 / 旧存档走不到 BOTC_PickCogAllowed 的，由这里在【游戏正式开始】拦住。
+    names = "";
+    for (i = 0; i < g_seatN; i += 1) {
+        q = g_seatList[i];
+        if (!g_tokOn[(((g_teller * 14) + q) * 256) + 8] && !g_tokOn[(((g_teller * 14) + q) * 256) + 118]) { continue; }
+        if (g_mark[(g_teller * 14) + q] - 1 != 118) { continue; }
+        if (names != "") { names = names + ","; }
+        names = names + BOTC_NameStr(q);
+    }
+    if (names != "") { err = err + "「是酒鬼」/「是提线木偶」不能以为自己是悟道者（" + names + "）；"; }
+    names = "";
+    for (i = 0; i < g_seatN; i += 1) {
+        q = g_seatList[i];
+        if (!g_tokOn[(((g_teller * 14) + q) * 256) + 140]) { continue; }
+        r = g_mark[(g_teller * 14) + q] - 1;
+        if (r != 14 && r != 38) { continue; }
+        if (names != "") { names = names + ","; }
+        names = names + BOTC_NameStr(q);
+    }
+    if (names != "") { err = err + "「是悟道者」不能以为自己是酒鬼 / 疯子（" + names + "）；"; }
+    names = "";
+    if (!BOTC_WudaoCogHermitOk()) {
+        for (i = 0; i < g_seatN; i += 1) {
+            q = g_seatList[i];
+            if (!g_tokOn[(((g_teller * 14) + q) * 256) + 140]) { continue; }
+            if (g_mark[(g_teller * 14) + q] - 1 != 174) { continue; }
+            if (names != "") { names = names + ","; }
+            names = names + BOTC_NameStr(q);
+        }
+    }
+    if (names != "") { err = err + "剧本含酒鬼 / 疯子时，「是悟道者」不能以为自己是隐士（" + names + "）；"; }
     return err;
 }
 
@@ -41271,6 +41305,17 @@ bool BOTC_PickCogAllowed (int k, int r, int seat) {
     if (!BOTC_RoleIdValid(r)) {
         return false;
     }
+    // 【悟道者（118）· 认知互斥】（用户 2026-12-24）：118 是镇民，光靠下面的阵营过滤挡不住 ----
+    //   酒鬼(0) / 提线木偶(3) 都不能以为自己是悟道者（自我认知覆盖不能再叠一层认知覆盖）；
+    //   悟道者(2) 也不能以为自己是酒鬼(14) / 疯子(38)，或「剧本含酒鬼 / 疯子时的隐士 174」
+    //   （这时隐士自己已带认知偏差，见 BOTC_WudaoCogHermitOk）。
+    //   这两条是互斥口径、不是阵营限制，所以放在 BOTC_BoardHasCustomRole 放行之前统一拦。
+    if ((k == 0 || k == 3) && r == 118) {
+        return false;
+    }
+    if (k == 2 && r == 174 && !BOTC_WudaoCogHermitOk()) {
+        return false;
+    }
     // 【含自定义角色 · 取消阵营限制】（用户 2026-12-13，2026-12-14 修订）：
     //   当前剧本含任意数量自定义角色（301..500）时，「是酒鬼/是疯子/是悟道者/是提线木偶」
     //   不再限制只能打在特定阵营上，说书人可自由放置在任意角色上。但下面的重复检查仍生效。
@@ -50724,7 +50769,14 @@ int BOTC_SeatTrueRole (int q) {
     //   【悟道者以为自己隐士】（用户 2026-12-20）：剧本不含酒鬼 / 疯子时，174 可以当悟道者的
     //   假外来者身份（g_mark = 174 +「是悟道者」140）；这一格真身是 118，不能按 g_mark 读回 174。
     //   提线木偶（118）的那一份已在上面按「是提线木偶」读掉。
-    if (g_mark[(g_teller * 14) + q] - 1 == 174 && !g_tokOn[(((g_teller * 14) + q) * 256) + 140]) {
+    //   【哲学家借到悟道者】（用户 2026-12-24）：哲学家选「以为自己是隐士」时只有「是哲学家」70、
+    //   没有「是悟道者」140（打了就会被读成 118 并连带获得变身能力），这一格真身是哲学家，
+    //   不能按 g_mark = 174 读回隐士，否则 BOTC_HasAbility(174) 会给他全部外来者能力。
+    //   判据是「70 + 借用记录 119（= 悟道者 118 + 1）」：哲学家通过模式 8 正常借到隐士本身时
+    //   借用记录是 175，那一条能力是真借来的，仍要按 174 读回真隐士。
+    //   带 70 的悟道者认知座位交给下面的「是哲学家」分支读回 56。
+    if (g_mark[(g_teller * 14) + q] - 1 == 174 && !g_tokOn[(((g_teller * 14) + q) * 256) + 140]
+            && !(g_tokOn[(((g_teller * 14) + q) * 256) + 70] && g_philoRoleBy[q] == 119)) {
         return 174;
     }
     // 【是酒鬼(8) 排其次】（用户 2026-10-13）：「是酒鬼」只可能是真酒鬼 ----
@@ -56443,17 +56495,30 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     if (mode == 3) {
         return BOTC_CanDeathClaimRole(r, BOTC_PosOf(p));
     }
-    if (mode == 9 && g_philoKind == 118) {
-        return (r != 14 && r != 38);
-    }
-    if (mode == 16 && g_cerenRole == 118) {
-        return (r != 14 && r != 38);
+    // 【认知皮黑名单 · 借用酒鬼 / 疯子 / 悟道者】（用户 2026-12-24）：
+    //   哲学家（模式 9）与麻脸巫婆（模式 16）借到这三类认知偏差时，「他以为自己是」的候选
+    //   与随机配板的认知皮口径一致：酒鬼 14 / 疯子 38 / 提线木偶 93 / 悟道者 118 都不能当（不再嵌套认知覆盖）；
+    //   悟道者这一份还要排除「剧本含酒鬼 / 疯子时的隐士 174」（隐士自己已带认知偏差）。
+    if ((mode == 9 && (g_philoKind == 14 || g_philoKind == 38 || g_philoKind == 118))
+            || (mode == 16 && (g_cerenRole == 14 || g_cerenRole == 38 || g_cerenRole == 118))) {
+        if (r == 14 || r == 38 || r == 93 || r == 118) {
+            return false;
+        }
+        if (r == 174 && !BOTC_WudaoCogHermitOk()
+                && ((mode == 9 && g_philoKind == 118) || (mode == 16 && g_cerenRole == 118))) {
+            return false;
+        }
     }
     // 【悟道者（118）· 首夜「以为的外来者」】（用户 2026-11-12）：只能是当前剧本里
     //   酒鬼 / 疯子以外的外来者，并且优先要求未出场；整张板子都没有未出场的外来者时
     //   只放开不在场限制，不放开剧本限制，避免面板无格可点或补出剧本外圣徒。
     if (mode == 26) {
         if (!BOTC_RoleOnBoard(r) || r == 14 || r == 38) {
+            return false;
+        }
+        // 【隐士 174】（用户 2026-12-24）：剧本含酒鬼 / 疯子时隐士自己已带认知偏差，
+        //   不能再当悟道者「以为自己是」的外来者；与随机发牌 / 手动配板同一口径。
+        if (r == 174 && !BOTC_WudaoCogHermitOk()) {
             return false;
         }
         if (BOTC_RoleTeam(r) != 1) {
@@ -80313,6 +80378,11 @@ void BOTC_WudOutsiderPick (int role) {
     if (t < 2 || t > 13 || (role < 0 || role > 174) || !BOTC_RoleOnBoard(role) || BOTC_RoleTeam(role) != 1 || role == 14 || role == 38) {
         return;
     }
+    // 【隐士 174 · 认知互斥】（用户 2026-12-24）：剧本含酒鬼 / 疯子时不能再把隐士当成悟道者的假外来者身份。
+    //   BOTC_PickModeRoleAllowed 的模式 26 已经把这一格藏掉，这里兜面板越权 / 外部直接调用。
+    if (role == 174 && !BOTC_WudaoCogHermitOk()) {
+        return;
+    }
     BOTC_SetSeatRole(g_teller, t, role);
     BOTC_SetSeatRole(g_who[t], t, role);
     g_tokOn[(((g_teller * 14) + t) * 256) + 140] = true;
@@ -86592,6 +86662,13 @@ void BOTC_HagBelieve (int role) {
     who = g_hagWho;
     kind = g_cerenRole;
     if (who < 2 || who > 13 || (role < 0 || role > 174)) {
+        return;
+    }
+    // 【悟道者（118）· 认知互斥】（用户 2026-12-24）：模式 16 的候选已经藏掉 14 / 38，
+    //   这里再兜一层面板越权 / 外部直接调用 —— 悟道者不能以为自己是酒鬼 / 疯子。
+    //   放在任何身份改写之前返回，避免只做完「旧身份离场」就中断，留下半套状态。
+    if (kind == 118 && (role == 14 || role == 38)) {
+        BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 的认知身份不能是「" + g_roleName[role] + "」（悟道者不能以为自己是酒鬼 / 疯子），本次不作改动。");
         return;
     }
     oldA = BOTC_SeatAlign(who);
@@ -117170,6 +117247,12 @@ int BOTC_MarionetteFakeRole (int self) {
             if (r == 174 && !BOTC_WudaoCogHermitOk()) {
                 continue;
             }
+            // 【悟道者 118 / 失忆者 73】（用户 2026-12-24）：与主池 BOTC_BiasRoleTier 同口径 ----
+            //   两张牌都是镇民，主池本来就排除，兜底放宽到镇民时同样不能当木偶的「以为的身份」，
+            //   否则会出现「提线木偶以为自己是悟道者」的认知嵌套。
+            if (r == 118 || r == 73) {
+                continue;
+            }
             if (BOTC_RoleTeam(r) != team) {
                 continue;
             }
@@ -119633,8 +119716,42 @@ void BOTC_Deal () {
                 g_scrRole[tc + ei] = -1;
             }
         }
-        if (g_scrRole[tc + ei] == 118) {
-            g_scrRole[tc + ei] = -1;                   // 认知覆盖互斥：没有可用身份时保留真身
+        // 【酒鬼 · 认知皮不能是悟道者（118）】（用户 2026-12-24 修订）：酒鬼是外来者，
+        //   悟道者是镇民，阵营过滤挡不住这张牌。原实现把这一格直接置 -1，结果这名酒鬼没有认知身份；
+        //   改成在剧本内镇民里重新抽一张：撤回上一张 118 的本局占用，重抽沿用上面的口径
+        //   （不重复占用、无神论者仍按 5%），并排除 118 本身，不再抽到被禁角色。
+        while (g_scrRole[tc + ei] == 118) {
+            g_scrUsed[118] = false;
+            candN = 0;
+            pick = -1;
+            for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
+                r = g_boardRole[(g_board * 256) + i];
+                if (!BOTC_RoleIdValid(r)) {
+                    continue;
+                }
+                if (BOTC_RoleTeam(r) != 0 || r == 118) {
+                    continue;
+                }
+                if (g_scrUsed[r] && !(g_athDeal && !BOTC_DealRoleSingleton(r))) {
+                    continue;
+                }
+                if (r == 83 && !BOTC_DealAtheistKeep(5)) {
+                    continue;
+                }
+                candN = candN + 1;
+                if (RandomInt(1, candN) == 1) {
+                    pick = r;
+                }
+            }
+            if (pick < 0) {
+                pick = BOTC_PickBoardLastResort(0, 118);
+            }
+            if (pick < 0) {
+                g_scrRole[tc + ei] = -1;               // 剧本里连别的镇民都没有：只能保留真身
+                break;
+            }
+            g_scrRole[tc + ei] = pick;
+            g_scrUsed[pick] = true;
         }
     }
     // 【军团局 · 酒鬼赏金猎人】（用户 2026-11-10）：8 / 9 名军团时极低概率的酒鬼认知
