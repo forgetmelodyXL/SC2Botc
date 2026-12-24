@@ -5096,6 +5096,7 @@ string BOTC_BoardPic (int b);
 bool   BOTC_BoardManualWakeOnly ();
 bool   BOTC_BoardManualOnly ();
 void   BOTC_BoardManualNotice (int seat, int kind, string what);
+bool   BOTC_ToolPanelBlocked (int p, int c);
 string BOTC_BoardLightName ();
 void   BOTC_BuildBoard ();
 void   BOTC_PmVisRender ();
@@ -13653,6 +13654,12 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         return true;
     }
     if (p < 1 || p > 13) {
+        return true;
+    }
+    // 【毕业考试（18）· 局内说书人工具统一拦截】（用户 2026-12-25）：本板把说书人工具面板里的按钮
+    //   在这一处全部拦下（见 BOTC_ToolPanelBlocked），不执行原功能、不进入等待状态，只回一条提示。
+    //   放在所有分段之前：提名阶段与自由 / 夜晚两条分支不再各写一份，也不会漏掉别的入口。
+    if (BOTC_ToolPanelBlocked(p, c)) {
         return true;
     }
     // 酿酒师预写信息询问必须先于原信息面板按钮分发，避免误触原答案或收回唤醒。
@@ -93527,6 +93534,50 @@ void BOTC_BoardManualNotice (int seat, int kind, string what) {
     }
     g_manualHint[(seat * 14) + kind] = true;
     BOTC_PmStore(g_teller, "【毕业考试】" + what + "：本剧本不自动处理，请你自己在私聊 / 公聊里手动结算。");
+}
+
+// 【毕业考试（18）· 局内说书人工具全部禁用】（用户 2026-12-25）：本板不走任何自动说书，
+//   说书人工具面板里的按钮点下去一律不执行、不进入等待状态，只回一条统一提示。
+//   拦的是「局内」按钮：【说书人工具】入口 / 自定义文本 / 玩家号 + 身份 / 发送互认 / 快捷发送互认 /
+//   赋予能力 / 伪造魔典 / 锁定胜负 / 添加传奇或奇遇（可中途添加）/ 博学小助手 / 代理座位 /
+//   全体指认 / 小提琴手，以及【发送特定信息】子模式里的身份卡、【清空全部】、【发送给他】。
+//   **面板的【关闭】与赛前的【添加传奇/奇遇角色】浮钮不在其中**：
+//   前者只是收面板，后者是开局前的赛前设置（板 18 的骗人精要在开局前从这里关掉）。
+//   选剧本、手动配板与【游戏正式开始】属于另外的面板，也不经过这里。
+//   只按当前板号判定：换板由 BOTC_BoardFinish() 改写 g_board，新局由 BOTC_GrimInitData() 清零。
+bool BOTC_ToolPanelBlocked (int p, int c) {
+    bool hit;
+    int q;
+    if (!BOTC_BoardManualOnly()) {
+        return false;
+    }
+    if (p != g_teller || c <= 0) {
+        return false;
+    }
+    hit = false;
+    if (c == g_specBtn) { hit = true; }           // 魔典上的【说书人工具】入口
+    if (c == g_specBtn1) { hit = true; }          // 自定义文本
+    if (c == g_specBtn2) { hit = true; }          // 玩家号 + 身份
+    if (c == g_specRecogBtn) { hit = true; }      // 发送互认
+    if (c == g_specQuickBtn) { hit = true; }      // 快捷发送互认
+    if (c == g_specGrantBtn) { hit = true; }      // 赋予能力
+    if (c == g_fakeOpenBtn) { hit = true; }       // 伪造魔典
+    if (c == g_winAdminLockBtn) { hit = true; }   // 锁定胜负（会把手动宣布一起锁死）
+    if (c == g_specLegacyBtn) { hit = true; }     // 添加传奇 / 奇遇（可中途添加）
+    if (c == g_scholarBtn) { hit = true; }        // 博学小助手
+    if (c == g_specProxyBtn) { hit = true; }      // 代理座位（测试类）
+    if (c == g_pointBtn) { hit = true; }          // 全体指认
+    if (c == g_fidBtn) { hit = true; }            // 小提琴手
+    if (c == g_specInfoClear) { hit = true; }     // 发送特定信息 · 清空全部
+    if (c == g_specInfoOk) { hit = true; }        // 发送特定信息 · 发送给他
+    for (q = 0; q < 6; q += 1) {
+        if (c == g_specRoleBtn[q]) { hit = true; }  // 发送特定信息 · 身份卡
+    }
+    if (!hit) {
+        return false;
+    }
+    BOTC_NoticeKeep(g_teller, "本剧本不使用说书人工具，请手动处理。");
+    return true;
 }
 
 
