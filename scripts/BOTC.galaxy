@@ -941,12 +941,14 @@ const int    c_pvH = 1000;
 const int    c_pvOffX = 0;
 const int    c_pvOffY = -20;
 int         g_jinxCount;
-int[160]    g_jinxA;
-int[160]    g_jinxB;
-int[160]    g_jinxOwner;      // 相克词条归属的传奇角色（-1 = 普通 A × B；176 = 灯神名下的剧本级规则）
-string[160] g_jinxText;       // 相克规则：标题 = A × B，正文第 1 行（2026-10-10：何方教众那批加到最前面）
-string[160] g_jinxText2;      // 相克规则：正文第 2 行（离线切好，避免运行时对中文串取子串）
-string[160] g_jinxText3;      // 相克规则：正文第 3 行
+// 【相克表容量】（2026-12-24）：157 → 211 条（合并 1 条重复 + 补 55 条：暴乱 / 戏子（改）/
+//   梼杌 / 姑获鸟 / 公主的缺失相克），容量统一放到 256，三个 int 表与三个 string 表必须同长。
+int[256]    g_jinxA;
+int[256]    g_jinxB;
+int[256]    g_jinxOwner;      // 相克词条归属的传奇角色（-1 = 普通 A × B；176 = 灯神名下的剧本级规则）
+string[256] g_jinxText;       // 相克规则：标题 = A × B，正文第 1 行（2026-10-10：何方教众那批加到最前面）
+string[256] g_jinxText2;      // 相克规则：正文第 2 行（离线切好，避免运行时对中文串取子串）
+string[256] g_jinxText3;      // 相克规则：正文第 3 行
 // 【静态文本上色缓存】（用户 2026-12-02）：角色能力表 / 名词页 / 相克页的文字是固定的，
 //   BOTC_KeyColor 每次要跑 196 次全文替换；缓存后同一条只上色一次，快速翻页不再堆积开销。
 text[184]   g_tipAbilityC;     // 角色能力表：上色后的能力文本
@@ -956,11 +958,11 @@ text[8]     g_glossBody1C;
 text[8]     g_glossBody2C;
 text[8]     g_glossBody3C;
 bool[8]     g_glossCDone;
-text[160]   g_jinxTitleC;      // 相克页：标题 / 三行正文
-text[160]   g_jinxBody1C;
-text[160]   g_jinxBody2C;
-text[160]   g_jinxBody3C;
-bool[160]   g_jinxCDone;
+text[256]   g_jinxTitleC;      // 相克页：标题 / 三行正文
+text[256]   g_jinxBody1C;
+text[256]   g_jinxBody2C;
+text[256]   g_jinxBody3C;
+bool[256]   g_jinxCDone;
 // 说书人的「聊天时段」按钮（自由 / 公聊 / 私聊 循环切换）
 int         g_chatBtnDlg;
 int         g_chatBtn;
@@ -1861,6 +1863,10 @@ int         g_promClose;
 bool        g_execUsedToday;
 bool        g_taowuExecAsk;
 int         g_taowuExecTarget;
+// 【相克 · 梼杌 × 理发师 / 舞蛇人】（2026-12-24）：换角（理发师 / 舞蛇人交换身份）时，
+//   因梼杌失去能力的爪牙「依然失去能力」但不立即死亡；只有梼杌真的被换成别的角色
+//   （帽匠 / 麻脸巫婆 / 工程师 / 说书人改身份）才让这些爪牙立即死亡。交换期间置真。
+bool        g_taowuSwapKeep;
 // 【姑获鸟（168）】（用户 2026-11-27）：处决触发的「获得爪牙能力」。
 // 【姑获鸟（168）】（用户 2026-12-07 改）：token 216「获得能力」不再全局限一次，
 //   按座位跟着能力者走：多只姑获鸟各自挂自己的 216，死亡/离场时统一清，复活后可再触发。
@@ -34691,9 +34697,9 @@ g_boardRole[(12 * 256) + 22] = 111;
     g_boardLegacy[(17 * 8) + g_boardLegacyN[17]] = 175; g_boardLegacyN[17] += 1;
     g_boardLegacy[(19 * 8) + g_boardLegacyN[19]] = 175; g_boardLegacyN[19] += 1;
     g_boardLegacy[(21 * 8) + g_boardLegacyN[21]] = 175; g_boardLegacyN[21] += 1;
-    g_jinxCount = 157;
+    g_jinxCount = 211;
     // 【相克归属】（2026-12-23）：默认 -1 = 普通 A × B；176 = 灯神名下的剧本级词条（灯神不参与配对）。
-    for (i = 0; i < 160; i += 1) {
+    for (i = 0; i < 256; i += 1) {
         g_jinxOwner[i] = -1;
     }
     g_jinxA[0] = 103;  g_jinxB[0] = 94;
@@ -35321,14 +35327,247 @@ g_boardRole[(12 * 256) + 22] = 111;
     g_jinxText[154] = "灯神 · 隐士 × 疯子：当隐士以为自己是镇民时（通过酒鬼能力），";
     g_jinxText2[154] = "他拥有的疯子能力部分仅保留「恶魔知道你是疯子以及你在每个夜晚选择了哪些玩家」。";
     g_jinxText3[154] = "";
+    // 【合并重复词条】（2026-12-24）：原 155 / 156 是同一句「隐士 × 通用规则」的两版，
+    //   灯神开局会连播两条几乎一样的公告；现在合并成 155 一条（第二行补上「阵营发生变化」那半句）。
     g_jinxA[155] = 174;  g_jinxB[155] = -1;  g_jinxOwner[155] = 176;
     g_jinxText[155] = "灯神 · 隐士 × 通用规则：说书人可以在游戏过程中利用隐士能力欺骗隐士本人";
-    g_jinxText2[155] = "从镇民转变为恶魔，或者反过来。";
+    g_jinxText2[155] = "从镇民转变为恶魔，或者反过来，并且可以欺骗该名玩家阵营发生了变化。";
     g_jinxText3[155] = "";
-    g_jinxA[156] = 174;  g_jinxB[156] = -1;  g_jinxOwner[156] = 176;
-    g_jinxText[156] = "灯神 · 隐士 × 通用规则：说书人可以在游戏过程中利用隐士能力欺骗隐士本人";
-    g_jinxText2[156] = "从镇民转变为恶魔，或者反过来。并且说书人可以欺骗该名玩家阵营发生了变化。";
+    // 【相克补全】（2026-12-24）：按钟楼百科角色页「相克规则」小节补齐 56 对（去重后 55 条）缺失词条，
+    //   来源逐条记在 roles/role_181_riot.json / role_169_actor.json / role_167_taowu.json /
+    //   role_168_guhuoniao.json / role_179_princess.json 的 jinxes 与 docs/agents/regression.md。
+    //   原版戏子 / 打更人 / 巡察 尚未接入 g_roleName，暂不建条目。
+    // ---- 暴乱（181）· 15 条：拦截逻辑已在 BOTC_RiotNominationJinx / BOTC_RiotGrandchildJinx /
+    //      BOTC_RiotMayorAsk / BOTC_KingConditionOK / BOTC_RiotAtheistAsk / BOTC_RiotSpecialSync /
+    //      BOTC_LimaoSwap / BOTC_ActorJinx 里实现，这里只补面板词条 ----
+    g_jinxA[156] = 181;  g_jinxB[156] = 25;
+    g_jinxText[156] = "暴乱 × 驱魔人：如果暴乱提名并处决了驱魔人上个夜晚选择的那名玩家，";
+    g_jinxText2[156] = "善良阵营获胜。";
     g_jinxText3[156] = "";
+    g_jinxA[157] = 181;  g_jinxB[157] = 80;
+    g_jinxText[157] = "暴乱 × 农夫：每个夜晚*，暴乱要选择一名存活的善良玩家（与之前的每个夜晚不同）：";
+    g_jinxText2[157] = "如果农夫被选择，他的能力生效但不会死亡，触发后农夫失去能力。";
+    g_jinxText3[157] = "";
+    g_jinxA[158] = 181;  g_jinxB[158] = 22;
+    g_jinxText[158] = "暴乱 × 祖母：如果暴乱在场，孙子死于处决，邪恶阵营获胜。";
+    g_jinxText2[158] = "";
+    g_jinxText3[158] = "";
+    g_jinxA[159] = 181;  g_jinxB[159] = 26;
+    g_jinxText[159] = "暴乱 × 旅店老板：如果暴乱提名并处决了旅店老板上个夜晚保护的其中一名玩家，";
+    g_jinxText2[159] = "善良阵营获胜。";
+    g_jinxText3[159] = "";
+    g_jinxA[160] = 181;  g_jinxB[160] = 12;
+    g_jinxText[160] = "暴乱 × 镇长：镇长可以停止暴乱的提名链；如果他这样做且场上只有一名暴乱存活，";
+    g_jinxText2[160] = "善良阵营获胜，否则邪恶阵营获胜。";
+    g_jinxText3[160] = "";
+    g_jinxA[161] = 181;  g_jinxB[161] = 7;
+    g_jinxText[161] = "暴乱 × 僧侣：如果暴乱提名并处决了僧侣上个夜晚保护的那名玩家，善良阵营获胜。";
+    g_jinxText2[161] = "";
+    g_jinxText3[161] = "";
+    g_jinxA[162] = 181;  g_jinxB[162] = 8;
+    g_jinxText[162] = "暴乱 × 守鸦人：每个夜晚*，暴乱要选择一名存活的善良玩家（与之前的每个夜晚不同）：";
+    g_jinxText2[162] = "如果守鸦人被选择，他的能力生效但不会死亡，触发后守鸦人失去能力。";
+    g_jinxText3[162] = "";
+    g_jinxA[163] = 181;  g_jinxB[163] = 59;
+    g_jinxText[163] = "暴乱 × 贤者：每个夜晚*，暴乱要选择一名存活的善良玩家（与之前的每个夜晚不同）：";
+    g_jinxText2[163] = "如果贤者被选择，他的能力生效但不会死亡，触发后贤者失去能力。";
+    g_jinxText3[163] = "";
+    g_jinxA[164] = 181;  g_jinxB[164] = 11;
+    g_jinxText[164] = "暴乱 × 士兵：如果暴乱提名并处决了士兵，善良阵营获胜。";
+    g_jinxText2[164] = "";
+    g_jinxText3[164] = "";
+    g_jinxA[165] = 181;  g_jinxB[165] = 104;
+    g_jinxText[165] = "暴乱 × 国王：如果暴乱在场，当至少一名玩家死亡时，国王每晚得知一个存活角色。";
+    g_jinxText2[165] = "";
+    g_jinxText3[165] = "";
+    g_jinxA[166] = 181;  g_jinxB[166] = 131;
+    g_jinxText[166] = "暴乱 × 报丧女妖：每个夜晚*，暴乱要选择一名存活的善良玩家（与之前的每个夜晚不同）：";
+    g_jinxText2[166] = "如果报丧女妖被选择，他死亡且能力生效。";
+    g_jinxText3[166] = "";
+    g_jinxA[167] = 181;  g_jinxB[167] = 83;
+    g_jinxText[167] = "暴乱 × 无神论者：在暴乱的提名链中，如果说书人被提名，玩家进行投票；";
+    g_jinxText2[167] = "如果说书人「即将被处决」，游戏结束，否则说书人重新发起提名。";
+    g_jinxText3[167] = "";
+    g_jinxA[168] = 181;  g_jinxB[168] = 161;
+    g_jinxText[168] = "暴乱 × 和尚：如果暴乱提名并处决了与和尚邻近的其中一名存活玩家，善良阵营获胜。";
+    g_jinxText2[168] = "";
+    g_jinxText3[168] = "";
+    g_jinxA[169] = 181;  g_jinxB[169] = 170;
+    g_jinxText[169] = "暴乱 × 狸猫：每个夜晚*，暴乱要选择一名存活的善良玩家（与之前的每个夜晚不同）：";
+    g_jinxText2[169] = "如果「太子」被选择，他会与狸猫交换角色但不会死亡。";
+    g_jinxText3[169] = "";
+    g_jinxA[170] = 181;  g_jinxB[170] = 169;
+    g_jinxText[170] = "暴乱 × 戏子（改）：互为克星，同一时间只能有其中一个在场。";
+    g_jinxText2[170] = "";
+    g_jinxText3[170] = "";
+    // ---- 戏子（改）（169）· 21 条：互斥走 BOTC_ActorJinxRole / Conflict，醉酒免疫走
+    //      BOTC_ActorDrunkImmune，求死走 BOTC_DWAllowed，胜负不反转走 g_actorNoSwap，
+    //      麻脸巫婆限制走 BOTC_HagApply / BOTC_HagApplyReal ----
+    g_jinxA[171] = 169;  g_jinxB[171] = 18;
+    g_jinxText[171] = "戏子（改） × 间谍：互为克星，同一时间只能有其中一个在场。";
+    g_jinxText2[171] = "";
+    g_jinxText3[171] = "";
+    g_jinxA[172] = 169;  g_jinxB[172] = 64;
+    g_jinxText[172] = "戏子（改） × 镜像双子：互为克星，同一时间只能有其中一个在场。";
+    g_jinxText2[172] = "";
+    g_jinxText3[172] = "";
+    g_jinxA[173] = 169;  g_jinxB[173] = 75;
+    g_jinxText[173] = "戏子（改） × 寡妇：互为克星，同一时间只能有其中一个在场。";
+    g_jinxText2[173] = "";
+    g_jinxText3[173] = "";
+    g_jinxA[174] = 169;  g_jinxB[174] = 180;
+    g_jinxText[174] = "戏子（改） × 亡魂：互为克星，同一时间只能有其中一个在场。";
+    g_jinxText2[174] = "";
+    g_jinxText3[174] = "";
+    g_jinxA[175] = 169;  g_jinxB[175] = 150;
+    g_jinxText[175] = "戏子（改） × 召唤师：互为克星，同一时间只能有其中一个在场。";
+    g_jinxText2[175] = "";
+    g_jinxText3[175] = "";
+    g_jinxA[176] = 169;  g_jinxB[176] = 94;
+    g_jinxText[176] = "戏子（改） × 军团：戏子（改）在剧本中时，军团可以在任意时候向说书人示意「想要死亡」；";
+    g_jinxText2[176] = "说书人当晚一同唤醒所有军团，并询问他们是否要一同死亡。";
+    g_jinxText3[176] = "";
+    g_jinxA[177] = 169;  g_jinxB[177] = 127;
+    g_jinxText[177] = "戏子（改） × 利维坦：戏子（改）在剧本中时，利维坦可以在任意时候示意「想要死亡」；";
+    g_jinxText2[177] = "说书人会在当晚杀死这名玩家。";
+    g_jinxText3[177] = "";
+    g_jinxA[178] = 169;  g_jinxB[178] = 44;
+    g_jinxText[178] = "戏子（改） × 普卡：戏子（改）在剧本中时，普卡可以在任意时候示意「想要死亡」；";
+    g_jinxText2[178] = "说书人会在当晚杀死这名玩家。";
+    g_jinxText3[178] = "";
+    g_jinxA[179] = 169;  g_jinxB[179] = 43;
+    g_jinxText[179] = "戏子（改） × 僵怖：戏子（改）在剧本中时，僵怖可以在任意时候示意「想要死亡」；";
+    g_jinxText2[179] = "无论僵怖是否触发过假死，当晚都会变为死亡状态。";
+    g_jinxText3[179] = "";
+    g_jinxA[180] = 169;  g_jinxB[180] = 133;
+    g_jinxText[180] = "戏子（改） × 牙噶巴卜：戏子（改）在剧本中时，牙噶巴卜可以在任意时候示意「想要死亡」；";
+    g_jinxText2[180] = "说书人会在当晚杀死这名玩家。";
+    g_jinxText3[180] = "";
+    g_jinxA[181] = 169;  g_jinxB[181] = 67;
+    g_jinxText[181] = "戏子（改） × 麻脸巫婆：麻脸巫婆无法创造戏子（改），";
+    g_jinxText2[181] = "她创造的邪恶玩家也无法获得戏子（改）的能力（含借用与赋予）。";
+    g_jinxText3[181] = "";
+    g_jinxA[182] = 169;  g_jinxB[182] = 99;
+    g_jinxText[182] = "戏子（改） × 哥布林：戏子（改）无法反转由哥布林能力产生的胜负结果。";
+    g_jinxText2[182] = "";
+    g_jinxText3[182] = "";
+    g_jinxA[183] = 169;  g_jinxB[183] = 102;
+    g_jinxText[183] = "戏子（改） × 恐惧之灵：戏子（改）无法反转由恐惧之灵能力产生的胜负结果。";
+    g_jinxText2[183] = "";
+    g_jinxText3[183] = "";
+    g_jinxA[184] = 169;  g_jinxB[184] = 83;
+    g_jinxText[184] = "戏子（改） × 无神论者：戏子（改）无法反转处决说书人导致的胜负结果，";
+    g_jinxText2[184] = "无神论者不会因为戏子（改）的能力醉酒。";
+    g_jinxText3[184] = "";
+    g_jinxA[185] = 169;  g_jinxB[185] = 38;
+    g_jinxText[185] = "戏子（改） × 疯子：疯子不会因为戏子（改）参与互认，也不会因为戏子（改）醉酒。";
+    g_jinxText2[185] = "";
+    g_jinxText3[185] = "";
+    g_jinxA[186] = 169;  g_jinxB[186] = 104;
+    g_jinxText[186] = "戏子（改） × 国王：国王不会因为戏子（改）的能力醉酒。";
+    g_jinxText2[186] = "";
+    g_jinxText3[186] = "";
+    g_jinxA[187] = 169;  g_jinxB[187] = 92;
+    g_jinxText[187] = "戏子（改） × 告密者：告密者不会因为戏子（改）的能力醉酒。";
+    g_jinxText2[187] = "";
+    g_jinxText3[187] = "";
+    g_jinxA[188] = 169;  g_jinxB[188] = 82;
+    g_jinxText[188] = "戏子（改） × 落难少女：落难少女不会因为戏子（改）的能力醉酒。";
+    g_jinxText2[188] = "";
+    g_jinxText3[188] = "";
+    g_jinxA[189] = 169;  g_jinxB[189] = 152;
+    g_jinxText[189] = "戏子（改） × 书生：书生不会因为戏子（改）的能力醉酒。";
+    g_jinxText2[189] = "";
+    g_jinxText3[189] = "";
+    g_jinxA[190] = 169;  g_jinxB[190] = 162;
+    g_jinxText[190] = "戏子（改） × 蛊雕：互为克星，同一时间只能有其中一个在场。";
+    g_jinxText2[190] = "";
+    g_jinxText3[190] = "";
+    // ---- 梼杌（167）· 10 条：能力判断 / 处决 / 换角拦截已在 BOTC_TaowuCanSacrifice、
+    //      BOTC_TaowuExecAsk、BOTC_TaowuExecPick、BOTC_SetSeatRole 的 oldR == 167 分支实现 ----
+    g_jinxA[191] = 167;  g_jinxB[191] = 19;
+    g_jinxText[191] = "梼杌 × 红唇女郎：红唇女郎在梼杌的能力判断中被当作「不具有能力」。";
+    g_jinxText2[191] = "";
+    g_jinxText3[191] = "";
+    g_jinxA[192] = 167;  g_jinxB[192] = 64;
+    g_jinxText[192] = "梼杌 × 镜像双子：镜像双子在梼杌的能力判断中被当作「不具有能力」。";
+    g_jinxText2[192] = "";
+    g_jinxText3[192] = "";
+    g_jinxA[193] = 167;  g_jinxB[193] = 42;
+    g_jinxText[193] = "梼杌 × 主谋：主谋在梼杌的能力判断中被当作「不具有能力」。";
+    g_jinxText2[193] = "";
+    g_jinxText3[193] = "";
+    g_jinxA[194] = 167;  g_jinxB[194] = 140;
+    g_jinxText[194] = "梼杌 × 街头风琴手：当梼杌被处决时，如果街头风琴手具有能力，";
+    g_jinxText2[194] = "说书人会宣布「无人被处决」。";
+    g_jinxText3[194] = "";
+    g_jinxA[195] = 167;  g_jinxB[195] = 93;
+    g_jinxText[195] = "梼杌 × 提线木偶：梼杌不会得知谁是提线木偶；梼杌使提线木偶失去能力后，";
+    g_jinxText2[195] = "会得知对应的木偶是谁，但木偶仍然以为自己是善良角色。";
+    g_jinxText3[195] = "";
+    g_jinxA[196] = 167;  g_jinxB[196] = 120;
+    g_jinxText[196] = "梼杌 × 帽匠：如果梼杌变成了其他角色，因为梼杌而失去能力的爪牙会立即死亡。";
+    g_jinxText2[196] = "";
+    g_jinxText3[196] = "";
+    g_jinxA[197] = 167;  g_jinxB[197] = 67;
+    g_jinxText[197] = "梼杌 × 麻脸巫婆：如果梼杌变成了其他角色，因为梼杌而失去能力的爪牙会立即死亡。";
+    g_jinxText2[197] = "";
+    g_jinxText3[197] = "";
+    g_jinxA[198] = 167;  g_jinxB[198] = 78;
+    g_jinxText[198] = "梼杌 × 工程师：如果梼杌变成了其他角色，因为梼杌而失去能力的爪牙会立即死亡。";
+    g_jinxText2[198] = "";
+    g_jinxText3[198] = "";
+    g_jinxA[199] = 167;  g_jinxB[199] = 49;
+    g_jinxText[199] = "梼杌 × 舞蛇人：如果梼杌的角色发生了交换，";
+    g_jinxText2[199] = "因为梼杌失去能力的爪牙依然失去能力。";
+    g_jinxText3[199] = "";
+    g_jinxA[200] = 167;  g_jinxB[200] = 62;
+    g_jinxText[200] = "梼杌 × 理发师：如果梼杌的角色发生了交换，";
+    g_jinxText2[200] = "因为梼杌失去能力的爪牙依然失去能力。";
+    g_jinxText3[200] = "";
+    // ---- 姑获鸟（168）· 8 条：不能获得的爪牙 / 亡魂保留走 BOTC_GuhuoRoleAllowed / BOTC_GuhuoExecCheck，
+    //      驱魔人额外唤醒走 BOTC_GuhuoNightCheck，死亡保留主谋走 BOTC_CheckWin 的相克分支 ----
+    g_jinxA[201] = 168;  g_jinxB[201] = 25;
+    g_jinxText[201] = "姑获鸟 × 驱魔人：已获得爪牙能力的姑获鸟被驱魔人选中时，仍会因获得的爪牙能力被唤醒。";
+    g_jinxText2[201] = "";
+    g_jinxText3[201] = "";
+    g_jinxA[202] = 168;  g_jinxB[202] = 42;
+    g_jinxText[202] = "姑获鸟 × 主谋：如果姑获鸟死亡，已经获得主谋能力的姑获鸟仍然保留主谋的能力。";
+    g_jinxText2[202] = "";
+    g_jinxText3[202] = "";
+    g_jinxA[203] = 168;  g_jinxB[203] = 64;
+    g_jinxText[203] = "姑获鸟 × 镜像双子：如果姑获鸟获得了镜像双子的能力，新的对立双子会知道「姑获鸟在场」，";
+    g_jinxText2[203] = "但不会知道姑获鸟是谁。";
+    g_jinxText3[203] = "";
+    g_jinxA[204] = 168;  g_jinxB[204] = 99;
+    g_jinxText[204] = "姑获鸟 × 哥布林：姑获鸟不能获得哥布林的能力。";
+    g_jinxText2[204] = "";
+    g_jinxText3[204] = "";
+    g_jinxA[205] = 168;  g_jinxB[205] = 93;
+    g_jinxText[205] = "姑获鸟 × 提线木偶：姑获鸟不能获得提线木偶的能力。";
+    g_jinxText2[205] = "";
+    g_jinxText3[205] = "";
+    g_jinxA[206] = 168;  g_jinxB[206] = 141;
+    g_jinxText[206] = "姑获鸟 × 维齐尔：姑获鸟不能获得维齐尔的能力。";
+    g_jinxText2[206] = "";
+    g_jinxText3[206] = "";
+    g_jinxA[207] = 168;  g_jinxB[207] = 150;
+    g_jinxText[207] = "姑获鸟 × 召唤师：第三个夜晚之后，如果让姑获鸟获得召唤师的能力，";
+    g_jinxText2[207] = "改为获得一个不在场的爪牙能力。";
+    g_jinxText3[207] = "";
+    g_jinxA[208] = 168;  g_jinxB[208] = 180;
+    g_jinxText[208] = "姑获鸟 × 亡魂：如果姑获鸟本应获得亡魂的能力，改为亡魂保留能力。";
+    g_jinxText2[208] = "";
+    g_jinxText3[208] = "";
+    // ---- 公主（179）· 2 条 ----
+    g_jinxA[209] = 179;  g_jinxB[209] = 74;
+    g_jinxText[209] = "公主 × 食人族：如果食人族提名并处决了公主且公主因此死亡，当晚恶魔不会造成死亡。";
+    g_jinxText2[209] = "";
+    g_jinxText3[209] = "";
+    g_jinxA[210] = 179;  g_jinxB[210] = 87;
+    g_jinxText[210] = "公主 × 哈迪寂亚：如果公主在首个白天提名并处决了一名玩家，";
+    g_jinxText2[210] = "没有人会因为哈迪寂亚而死亡（此条仅作说明）。";
+    g_jinxText3[210] = "";
     for (i = 1; i <= 13; i += 1) {
         g_noOpen[i] = false;
     }
@@ -44747,7 +44986,7 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
             g_halfOriginal = 0;
         }
         // 【相克 · 梼杌换角】（INDEX 189/190/191）：梼杌变成其他角色时，因梼杌而失去能力的爪牙立即死亡。
-        if (oldR == 167 && roleIdx != 167) {
+        if (oldR == 167 && roleIdx != 167 && !g_taowuSwapKeep) {
             for (i = 2; i <= 13; i += 1) {
                 if (!g_seatOn[i] || BOTC_SeatDead(i)) { continue; }
                 if (g_tokOn[(((g_teller * 14) + i) * 256) + 177]) {
@@ -45768,6 +46007,11 @@ bool BOTC_TaowuCanSacrifice (int q) {
             continue;
         }
         r = BOTC_SeatTrueRole(i);
+        // 【相克 · 梼杌 × 红唇女郎 / 镜像双子 / 主谋】（2026-12-24）：这三个爪牙在梼杌的
+        //   「具有能力」判断里一律当作「不具有能力」，不能用来替梼杌挡死。
+        if (r == 19 || r == 64 || r == 42) {
+            continue;
+        }
         if (r >= 0 && r <= 172 && BOTC_HasAbility(i, r) && BOTC_AbilityWorks(i, r)) {
             return true;
         }
@@ -45800,6 +46044,10 @@ void BOTC_TaowuExecPick (int q) {
         return;
     }
     r = BOTC_SeatTrueRole(q);
+    if (r == 19 || r == 64 || r == 42) {
+        BOTC_NoticeKeep(g_teller, "【梼杌】红唇女郎 / 镜像双子 / 主谋在梼杌的能力判断中不具有能力，请选择其他爪牙。");
+        return;
+    }
     if ((r < 0 || r > 174) || !BOTC_HasAbility(q, r) || !BOTC_AbilityWorks(q, r)) {
         BOTC_NoticeKeep(g_teller, "【梼杌】这名玩家不是存活且具有能力的爪牙，请重新选择。");
         return;
@@ -45936,6 +46184,14 @@ void BOTC_GuhuoPick (int role) {
     }
     BOTC_GrimRender(g_teller);
     BOTC_PmStore(g_teller, "【姑获鸟】" + BOTC_NameStr(seat) + " 获得「" + g_roleName[role] + "」能力：夜晚会在这只爪牙原本被唤醒的时机额外被唤醒（仍是姑获鸟）。已在死者 " + BOTC_NameStr(dead) + " 身上记「获得能力」标记。未向玩家公开。");
+    // 【相克 · 姑获鸟 × 镜像双子】（2026-12-24）：新对立双子只知道「姑获鸟在场」，不知道是谁。
+    if (role == 64) {
+        BOTC_PmStore(g_teller, "【姑获鸟×镜像双子】请私下告知新的对立双子：姑获鸟在场（不要说是谁）。");
+    }
+    // 【相克 · 姑获鸟 × 召唤师】（2026-12-24）：第三个夜晚之后改为获得一个不在场的爪牙能力。
+    if (role == 150 && g_nightNum >= 3) {
+        BOTC_PmStore(g_teller, "【姑获鸟×召唤师】已是第三个夜晚之后：本次改为获得一个不在场的爪牙能力，请用【赋予能力】改发。");
+    }
 }
 
 void BOTC_GuhuoAbort (int p) {
@@ -45986,10 +46242,12 @@ void BOTC_LimaoSwap (int a, int b) {
     if (rb == 30 && g_profUsed[b]) {
         profKeptUsed = true;
     }
+    g_taowuSwapKeep = true;         // 相克：梼杌 × 理发师 / 舞蛇人 —— 换角不触发爪牙立即死亡
     BOTC_SetSeatRole(g_teller, a, rb);
     BOTC_SetSeatRole(g_who[a], a, rb);
     BOTC_SetSeatRole(g_teller, b, ra);
     BOTC_SetSeatRole(g_who[b], b, ra);
+    g_taowuSwapKeep = false;
     if (profKeptUsed) {
         // 交换后新教授（坐在原来的狸猫位置）标记为已使用。
         if (ra == 30) { g_profUsed[b] = true; }
@@ -71286,8 +71544,10 @@ void BOTC_BarberSwap (int p, int a, int b) {
     cogB = BOTC_CogTokOf(rb);
     cardA = g_mark[(g_teller * 14) + a] - 1;
     cardB = g_mark[(g_teller * 14) + b] - 1;
+    g_taowuSwapKeep = true;         // 相克：梼杌 × 理发师 —— 换角不触发爪牙立即死亡
     BOTC_SetSeatRole(g_teller, a, rb);
     BOTC_SetSeatRole(g_teller, b, ra);
+    g_taowuSwapKeep = false;
     if (cogB >= 0) {
         BOTC_PutCogCover(a, cardB, cogB);
     }
@@ -84663,10 +84923,12 @@ if (r == 49) {
                 //   两人阵营一样时（比如邪恶的舞蛇人换邪恶的恶魔）等于没换，谁都不动。
                 alP = BOTC_SeatAlign(p);
                 alT = BOTC_SeatAlign(t);
+                g_taowuSwapKeep = true;     // 相克：梼杌 × 舞蛇人 —— 换角不触发爪牙立即死亡
                 BOTC_SetSeatRole(g_teller, p, nr);
                 BOTC_SetSeatRole(g_who[p], p, nr);
                 BOTC_SetSeatRole(g_teller, t, nrP);
                 BOTC_SetSeatRole(g_who[t], t, nrP);
+                g_taowuSwapKeep = false;
                 // 【认知覆盖整包跟着换】（用户 2026-10-19）
                 if (cogT >= 0) {
                     BOTC_PutCogCover(p, cardT, cogT);
