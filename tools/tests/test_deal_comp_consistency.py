@@ -4,9 +4,11 @@
   · 设置调整（堤丰之首爪牙数 / 邻座重排 / 无神论纯善良 / 巡山人→落难少女 /
     唱诗男孩→国王 / 气球驾驶员×提线木偶 / 卡扎力 / 召唤师 / 隐士名额）只保留一份实现，
     随机一键发牌与手动配板【随机选择】都走 BOTC_CompPlanBuild / BOTC_SetupAdjustRun；
-  · 提示一律按最终结果播报：夹断、上限、未生效都要说清楚，不允许先播随机值再播调整值；
+  · 提示只播实际生效的调整：夹断、上限、未生效都要说清楚，不允许先播随机值再播调整值；
+    配比汇总只留收尾后的「【配比】实际发放」一条，不再播「【配比】最终」；
   · 军团局配比不被后面的 maxOc 重算覆盖；外来者兜底走统一抽取；自定义 +N 爪牙不被发座覆盖；
-  · 提线木偶移动时交换两格真实身份；早退回滚魔典并给「本次发牌未完成」。
+  · 提线木偶移动时交换两格真实身份；早退回滚魔典并给「本次发牌未完成」；
+  · 毕业考试（18）纯手动：手动配板链路一条配比提示都不播，其它剧本口径不变。
 
 行为用例直接执行 scripts/BOTC.galaxy 的真实函数体（galaxy_lite），接线用原文断言锁定。
 """
@@ -86,7 +88,7 @@ class _PlanEnv:
         self.scope = {name: 0 for name in CP_INPUTS}
         self.scope.update({
             "g_cpOc": 0, "g_cpTc": 0, "g_cpMc": 0, "g_cpGoodSeats": 0,
-            "g_cpOutCapped": False, "g_cpMsg": "", "g_cpFinal": "",
+            "g_cpOutCapped": False, "g_cpMsg": "",
             "g_cpMsgHead": True,
         })
         for key, value in inputs.items():
@@ -96,6 +98,7 @@ class _PlanEnv:
             "IntToString": str,
             "BOTC_PmStore": self._store,
             "BOTC_CompPlanNote": self._note,
+            "BOTC_BoardManualOnly": lambda: False,
         }
 
     def _note(self, text) -> None:
@@ -154,7 +157,7 @@ class CompPlanBehaviourTests(unittest.TestCase):
         self.assertEqual(out["g_cpOc"], out["g_cpGoodSeats"])
         self.assertIn("男爵在场", out["g_cpMsg"])
         self.assertIn("气球驾驶员在场", out["g_cpMsg"])
-        self.assertIn("外来者 4 名、镇民 0 名", out["g_cpFinal"])
+        self.assertEqual(out["g_cpOc"] + out["g_cpTc"], out["g_cpGoodSeats"])
 
     def test_oc_clamped_by_physical_seats_is_announced(self) -> None:
         out = self.plan(5, g_cpBaseOc=0, g_cpBaseTc=3, g_cpBaseMc=1,
@@ -194,19 +197,39 @@ class CompPlanBehaviourTests(unittest.TestCase):
         self.assertEqual(out["g_cpMc"], 3)
         self.assertEqual(out["g_cpGoodSeats"], 6)
 
-    def test_final_line_is_the_authoritative_last_message(self) -> None:
+    def test_flush_only_announces_applied_adjustments(self) -> None:
         out = self.plan(9, g_cpBaseOc=2, g_cpBaseTc=5, g_cpBaseMc=1,
                         g_cpBaron=True, g_cpOutPool=3)
-        self.assertIn("外来者 3 名、镇民 4 名、爪牙 1 名、恶魔 1 名", out["g_cpFinal"])
+        self.assertEqual(out["g_cpOc"], 3)
+        self.assertEqual(out["g_cpTc"], 4)
         env = _PlanEnv()
         env.scope.update(out)
         run_function_body(self.flush, env.scope, env.funcs, params=["who"], args=[2])
         texts = [text for _, text in env.stored]
-        self.assertEqual(len(texts), 2)
-        self.assertTrue(texts[-1].startswith("【配比】最终："))
-        self.assertIn("外来者 3 名、镇民 4 名", texts[-1])
-        # 先播的调整行里不再出现「随机为 N 名」这种会被后续覆盖的数字
-        self.assertNotIn("随机为", texts[0])
+        # 收尾链路只剩「实际生效的设置调整」一条；配比汇总交给 BOTC_CompFinalActual 的「实际发放」
+        self.assertEqual(len(texts), 1)
+        self.assertTrue(texts[0].startswith("【配比】男爵在场"))
+        self.assertIn("当前剧本可分配的外来者不足：4 → 3", texts[0])
+        self.assertNotIn("最终", texts[0])
+        self.assertNotIn("实际发放", texts[0])
+
+    def test_flush_stays_silent_without_adjustments(self) -> None:
+        out = self.plan(9, g_cpBaseOc=2, g_cpBaseTc=5, g_cpBaseMc=1)
+        env = _PlanEnv()
+        env.scope.update(out)
+        run_function_body(self.flush, env.scope, env.funcs, params=["who"], args=[2])
+        self.assertEqual(env.stored, [])
+
+    def test_manual_only_board_suppresses_ratio_notices(self) -> None:
+        # 毕业考试（18）禁随机配板、纯手动：夹断提示与汇总一条都不播
+        out = self.plan(9, g_cpBaseOc=2, g_cpBaseTc=5, g_cpBaseMc=1,
+                        g_cpBaron=True, g_cpOutPool=1)
+        self.assertIn("当前剧本可分配的外来者不足", out["g_cpMsg"])
+        env = _PlanEnv()
+        env.scope.update(out)
+        env.funcs["BOTC_BoardManualOnly"] = lambda: True
+        run_function_body(self.flush, env.scope, env.funcs, params=["who"], args=[2])
+        self.assertEqual(env.stored, [])
 
 
 class TyphonSeatBlockTests(unittest.TestCase):
@@ -311,16 +334,21 @@ class SharedWiringTests(unittest.TestCase):
         self.assertIn("g_rsQuota[3] = 0;", self.quota)
         self.assertNotIn("maxOc", self.quota)
 
-    def test_manual_random_announces_final_and_shortfall(self) -> None:
+    def test_manual_random_announces_adjustments_and_shortfall(self) -> None:
         self.assertIn("BOTC_CompPlanFlush(g_teller);", self.random)
         self.assertIn("剧本里只能选出", self.text)
         self.assertLess(self.random.index("BOTC_RsRandomSyncOutsiders();"),
                         self.random.index("BOTC_CompPlanFlush(g_teller);"))
 
-    def test_deal_announces_final_value_once(self) -> None:
+    def test_deal_announces_adjustments_once(self) -> None:
         self.assertEqual(self.deal.count("BOTC_CompPlanFlush(g_teller);"), 1)
         self.assertLess(self.deal.index("BOTC_CompPlanBuild(n);"),
                         self.deal.index("BOTC_CompPlanFlush(g_teller);"))
+
+    def test_no_final_composition_line_anywhere(self) -> None:
+        # 随机一键发牌与手动配板的收尾都只留「【配比】实际发放」一条汇总
+        self.assertNotIn("【配比】最终", self.text)
+        self.assertEqual(self.text.count("【配比】实际发放"), 1)
 
     def test_typhon_block_is_shared_by_both_paths(self) -> None:
         self.assertEqual(self.text.count("void BOTC_CompTyphonBlock (int evilN) {"), 1)
@@ -401,9 +429,15 @@ class SharedWiringTests(unittest.TestCase):
             "BOTC_RoleTeam": lambda r: {5: 0, 15: 1, 20: 2, 68: 3}.get(r, -1),
             "IntToString": str,
             "BOTC_PmStore": lambda who, text: stored.append(text),
+            "BOTC_BoardManualOnly": lambda: False,
         }
         run_function_body(body, env.scope, funcs, params=["who"], args=[2])
         self.assertIn("外来者 1 名、镇民 1 名、爪牙 1 名、恶魔 1 名", stored[-1])
+        # 毕业考试（18）纯手动：实际发放这一条同样不播
+        funcs["BOTC_BoardManualOnly"] = lambda: True
+        stored.clear()
+        run_function_body(body, env.scope, funcs, params=["who"], args=[2])
+        self.assertEqual(stored, [])
 
     def test_marionette_move_swaps_real_roles(self) -> None:
         move = function_body(self.text, "BOTC_MarionetteMove")

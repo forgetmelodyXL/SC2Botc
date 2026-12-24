@@ -2767,7 +2767,7 @@ bool        g_sentSeeded;     // 【哨兵（88）】这一局的 -1 / 0 / +1 �
 int         g_sentAdjust;     // 哨兵这局掷到的配比：-1 / 0 / +1（只在他被加进本局时生效）
 // 【设置调整 · 两条路径共用配比计算】（用户 2026-12-24）：随机一键发牌与手动配板【随机选择】
 //   只走 BOTC_CompPlanBuild 这一份。输入用 g_cp* 全局，输出 g_cpOc / g_cpTc / g_cpMc，
-//   提示先攒进 g_cpMsg（已应用的调整）与 g_cpFinal（最终值），由 BOTC_CompPlanFlush 统一播报。
+//   提示先攒进 g_cpMsg（已应用的调整），由 BOTC_CompPlanFlush 统一播报。
 int         g_cpBaseTc;       // 输入：基础镇民数
 int         g_cpBaseOc;       // 输入：基础外来者数
 int         g_cpBaseMc;       // 输入：基础爪牙数（堤丰 +1 由 g_cpTyphon 处理）
@@ -2795,7 +2795,6 @@ int         g_cpMc;           // 输出：最终爪牙数
 int         g_cpGoodSeats;    // 输出：善良座位总数（= 镇民 + 外来者）
 bool        g_cpOutCapped;    // 输出：外来者名额是否被剧本池夹断
 string      g_cpMsg;          // 已应用的设置调整（空 = 没有调整）
-string      g_cpFinal;        // 最终配比文案（最后播）
 bool        g_cpMsgHead;      // 拼接首条标志
 int         g_gfCell;         // 教父在身份网格里的格子号（-1 = 这个板子里没有教父）
 int         g_spyP;           // 正在看「说书人魔典」的间谍座位（0 = 没人在看）
@@ -42753,8 +42752,9 @@ void BOTC_RsRandom (int p) {
         }
     }
     BOTC_RsRender(p);
-    // 【最终配比播报与抽不满提示】（用户 2026-12-24）：配置调整一律按最终值播报；
+    // 【配比调整播报与抽不满提示】（用户 2026-12-24）：只播实际生效的设置调整；
     //   剧本池不够导致某一类抽不满时立刻说清楚，不再等到【发给座位】才报数量不符。
+    //   配比汇总不在这里播，收尾后由 BOTC_CompFinalActual 统一播「实际发放」。
     BOTC_RsQuotaUpdate();
     BOTC_CompPlanFlush(g_teller);
     for (i = 0; i <= 3; i += 1) {
@@ -42991,7 +42991,8 @@ void BOTC_RsApply (int p) {
     //   按当前勾选重新播报一次，不能因为清空而丢掉本次配板信息。
     BOTC_PmDealClear(g_teller);
     BOTC_RsAdjReport(g_teller);
-    // 【最终配比播报】（用户 2026-12-24）：下发前按当前勾选重算一次，并按最终值播报。
+    // 【配比调整播报】（用户 2026-12-24）：下发前按当前勾选重算一次，只播实际生效的设置调整；
+    //   配比汇总由收尾后的 BOTC_CompFinalActual 播「实际发放」。
     BOTC_RsQuotaUpdate();
     BOTC_CompPlanFlush(g_teller);
     BOTC_GrimRelayout();
@@ -120249,8 +120250,9 @@ bool BOTC_HermitCogImpaired (int q) {
 // 【设置调整 · 两条路径共用实现】（用户 2026-12-24 审计收口）
 //   随机一键发牌（BOTC_Deal）与手动配板的【随机选择】（BOTC_RsRandom / BOTC_RsApply）只走这一份：
 //   · 名额：BOTC_CompPlanBuild() 先加总全部设置修正，再按座位上限 / 剧本池上限收敛；
-//   · 提示：BOTC_CompPlanFlush() 只播**最终值**，夹断 / 未生效 / 上限都写明，
+//   · 提示：BOTC_CompPlanFlush() 只播**实际生效**的设置调整，夹断 / 未生效 / 上限都写明，
 //     不再出现「某角色在场」但实际没发出，也不先播随机值再播调整值；
+//     配比汇总只在收尾后由 BOTC_CompFinalActual() 播「实际发放」一条；
 //   · 设置调整：BOTC_SetupAdjustRun() 统一做无神论纯善良、巡山人→落难少女、唱诗男孩→国王、
 //     气球驾驶员×提线木偶、卡扎力、召唤师、隐士认知、提线木偶邻座、赏金猎人转邪恶。
 // ==================================================================================================
@@ -120282,7 +120284,6 @@ void BOTC_CompPlanReset () {
     g_cpGoodSeats = 0;
     g_cpOutCapped = false;
     g_cpMsg = "";
-    g_cpFinal = "";
     g_cpMsgHead = true;
 }
 
@@ -120299,7 +120300,7 @@ void BOTC_CompPlanNote (string s) {
     }
 }
 
-// 单一入口：输入 g_cp*，输出 g_cpOc / g_cpTc / g_cpMc / g_cpGoodSeats / g_cpMsg / g_cpFinal。
+// 单一入口：输入 g_cp*，输出 g_cpOc / g_cpTc / g_cpMc / g_cpGoodSeats / g_cpMsg。
 void BOTC_CompPlanBuild (int n) {
     int oc;
     int mc;
@@ -120434,31 +120435,26 @@ void BOTC_CompPlanBuild (int n) {
     if (g_cpTc < 0) {
         g_cpTc = 0;
     }
-    if (g_cpAth) {
-        g_cpFinal = "外来者 " + IntToString(oc) + " 名、镇民 " + IntToString(g_cpTc) + " 名、爪牙 0 名、恶魔 0 名";
-    }
-    else if (g_cpLegion > 0) {
-        g_cpFinal = "军团 " + IntToString(g_cpLegion) + " 名、外来者 " + IntToString(oc) + " 名、镇民 " + IntToString(g_cpTc) + " 名";
-    }
-    else {
-        g_cpFinal = "外来者 " + IntToString(oc) + " 名、镇民 " + IntToString(g_cpTc) + " 名、爪牙 " + IntToString(mc) + " 名、恶魔 1 名";
-    }
 }
 
-// 只播最终结果：先播「实际生效的设置调整」，再播按设置算出的最终配比，
-//   最后在两条路径的收尾之后由 BOTC_CompFinalActual 播「实际发放」，三者口径一致。
+// 只播「实际生效的设置调整」；配比汇总统一由收尾后的 BOTC_CompFinalActual 播「实际发放」，
+//   不再额外播一条「最终」，避免同一组数量先后播两遍。
+//   毕业考试（18）禁随机配板、纯手动，配比提示对说书人没有意义，本板整条链路静默。
 void BOTC_CompPlanFlush (int who) {
     if (who < 1 || who > 13) {
+        return;
+    }
+    if (BOTC_BoardManualOnly()) {
         return;
     }
     if (!g_cpMsgHead) {
         BOTC_PmStore(who, "【配比】" + g_cpMsg + "。");
     }
-    BOTC_PmStore(who, "【配比】最终：" + g_cpFinal + "。");
 }
 
 // 【实际发放播报】（用户 2026-12-24）：按座位上的真身重新数一遍阵营，
 //   巡山人 / 唱诗男孩 / 卡扎力 / 召唤师 / 赏金猎人等收尾改动之后，这一条才是玩家看到的牌面。
+//   毕业考试（18）纯手动，不播配比汇总。
 void BOTC_CompFinalActual (int who) {
     int i;
     int r;
@@ -120469,6 +120465,9 @@ void BOTC_CompFinalActual (int who) {
     int dmN;
 
     if (who < 1 || who > 13) {
+        return;
+    }
+    if (BOTC_BoardManualOnly()) {
         return;
     }
     tcN = 0;
