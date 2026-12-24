@@ -178,6 +178,7 @@ class DeathChoiceEndTests(unittest.TestCase):
             "g_dcSt": Array(14, "g_dcSt"),
             "g_dcRole": Array(14, "g_dcRole"),
             "g_dcSec": Array(14, "g_dcSec"),
+            "g_dcCog": Array(14, "g_dcCog"),
             "g_skillPicking": Array(14, "g_skillPicking"),
             "g_dcRiotSeat": riot_seat,
             "g_klutzWaitSeat": 5,
@@ -216,7 +217,7 @@ class DeathChoiceWiringTests(unittest.TestCase):
         for name, role in (("BOTC_MoonChildCheck", 36), ("BOTC_KlutzCheck", 63)):
             with self.subTest(name=name):
                 body = _Source.body(name, raw=True)
-                self.assertIn(f"BOTC_DeathChoiceStart(q, {role}, srcRole);", body)
+                self.assertIn(f"BOTC_DeathChoiceStart(q, {role}, srcRole, false);", body)
                 self.assertIn(f"BOTC_HasAbility(q, {role})", body)
                 self.assertNotIn(f"BOTC_AbilityWorks(q, {role})", body)
 

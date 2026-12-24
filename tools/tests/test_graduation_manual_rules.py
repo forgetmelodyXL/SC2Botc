@@ -257,7 +257,7 @@ class DeathTriggerRuleTests(unittest.TestCase):
     """② 死亡触发能力：只提醒说书人，不弹面板、不自动结算。"""
 
     CASES = [
-        ("BOTC_DeathChoiceStart", ["q", "role", "srcRole"], [5, 36, -1], "死亡触发选择"),
+        ("BOTC_DeathChoiceStart", ["q", "role", "srcRole", "cog"], [5, 36, -1, False], "死亡触发选择"),
         ("BOTC_SweetDeath", ["q"], [5], "【心上人】"),
         ("BOTC_BarberDeath", ["q"], [5], "【理发师】"),
         ("BOTC_HatDeath", ["q"], [5], "【帽匠】"),
@@ -311,6 +311,7 @@ class DeathTriggerRuleTests(unittest.TestCase):
             "g_dcOn": Array(14, "g_dcOn"),
             "g_dcSt": Array(14, "g_dcSt"),
             "g_dcRole": Array(14, "g_dcRole"),
+            "g_dcCog": Array(14, "g_dcCog"),
             "g_dcSec": Array(14, "g_dcSec"),
             "g_klutzWaitSeat": 0,
             "g_skillPicking": Array(14, "g_skillPicking"),
@@ -335,7 +336,7 @@ class DeathTriggerRuleTests(unittest.TestCase):
             "BOTC_RoleNameSafe": lambda r: "月之子",
             "BOTC_NameStr": lambda q: "玩家",
         }
-        run_body("BOTC_DeathChoiceStart", scope, funcs, ["q", "role", "srcRole"], [5, 36, -1])
+        run_body("BOTC_DeathChoiceStart", scope, funcs, ["q", "role", "srcRole", "cog"], [5, 36, -1, False])
         self.assertEqual(opened, [5], "其它剧本照常弹死亡选择面板")
         self.assertTrue(scope["g_dcOn"].get(5))
 

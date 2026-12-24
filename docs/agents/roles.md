@@ -79,6 +79,7 @@
   `BOTC_DeathChoiceStart()` 自动弹出技能面板，普通死亡 60 秒、暴乱第三天的被提名致死 3 秒；
   超时关面板转说书人点座位代选（`BOTC_DeathChoiceTimeout()` / `BOTC_DeathChoiceStConfirm()`）。
   中毒 / 醉酒照常弹窗与走流程，只在结算层判本次选择无效，不得静默跳过。
+  认知偏差（悟道者 118 / 提线木偶 93）的认知身份是 36 / 63 时也走同一条弹窗：`BOTC_CogDeathCheck()` → `BOTC_DeathChoiceStart(..., true)`，由 `BOTC_CogDeathPick()` 只留痕，不判胜负、不击杀、不打标记；认知身份现读 `BOTC_BelievedRole()`，不另建存储。
 
 ## 6. 新角色接入清单
 
