@@ -19,6 +19,9 @@
 - 新增 `tools/tests/test_graduation_quiet_board.py`（14 条：kind 11 不再播、入夜提醒整局一次且重开重置、板 18 不自动打 token 且零播报、非 18 照旧、首夜不在场身份提醒只在板 18 停发而发放逻辑未关闭），并同步 `docs/agents/graduation-exam-board-plan.md`、`docs/agents/regression.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
 - 【毕业考试（18）· 死亡触发提醒停发】本板不再往说书人私聊逐条播「【毕业考试】【角色名】【座位】玩家名的死亡触发能力（触发类型）：本剧本不自动处理，请你自己在私聊 / 公聊里手动结算。」：帽匠、报丧女妖、瘟疫医生、罂粟种植者、农夫、月之子 / 呆瓜死亡选择、贤者、心上人、理发师九个死亡触发入口的 `BOTC_BoardManualNotice()` 调用整批删除，本板死亡触发全静默；`BOTC_BoardManualOnly()` 早退保持不变，仍不弹面板、不自动结算、不公屏播报，由说书人手动处理。其它剧本（含自定义剧本改全手动）行为不变，仍走原自动化与原有角色播报。提醒去重表 `g_manualHint` 现只剩白天声称（9 / 10）、手动宣布胜负（11）、说书人座位（12）在用。`tools/tests/test_graduation_manual_rules.py` 改为断言板 18 九个入口零播报且闸门先于自动化、非 18 剧本照常弹面板并保留「【心上人】」等原提示（35 条）。同步 `docs/agents/graduation-exam-board-plan.md`、`docs/agents/regression.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
 
+### 调整
+- 【称号 · 完美毕业】局中中途加入小提琴手（183）不再算「开启了传奇/奇遇」：新增 `BOTC_TitleMidJoinExempt()`，`BOTC_TitleLegacyPollute()` 只在对局进行中记账，并对 183 直接放行（中途加入与加入后取消都不打污染标记）；开局配板阶段仍由 `BOTC_TitleGameBegin()` 的 `g_titleLegacyN` 快照统计全部 team 4/5（含 183），所以开局就带 183 依旧不具备资格；177 天使 / 182 骗人精 / 178 革命者等其它传奇与奇遇局中打开仍算污染（开了又关也算），板 18 默认开启的 182 骗人精仍需开局前在【添加传奇角色】里关掉。封盘报告在 `g_fidUsed` 为真时于第 ③ 项提示「局中中途加入的小提琴手不计污染」。`tools/tests/test_title_perfect_graduation.py` 新增 8 条用例（开局带 183 计入快照、局中 183 免污染、局中其它传奇 / 奇遇仍打标记、开局前与已封盘不记账、免污染只放行 183），同步 [title-system-plan.md](docs/agents/title-system-plan.md)、`docs/agents/regression.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+
 ## 2026-12-24
 
 ### 新功能

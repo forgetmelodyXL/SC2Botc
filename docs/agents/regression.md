@@ -744,8 +744,10 @@
   整块隐藏，收到点击也只提示「称号只能在选剧本页切换」，不得能点但没反馈。
 - 判定（缺一不可）：① 板号 = 18；② 局内 12 名玩家全部是真人（`BOTC_SeatHasHuman()`，无机器人 / 空位）；
   ③ 开局 `g_legacyOn` 里没有任何 team 4/5（板 18 默认开启的 182 骗人精算「开启了传奇」，必须开局前在
-  【添加传奇角色】里关掉；不得改板 18 的 `g_boardLegacy` 数据），且局中只要在 `BOTC_LegacyRowToggle()`
-  打开过任一 team 4/5 就打「已污染」（开了又关也判不合格）；④ `g_dayNum >= 3`；
+  【添加传奇角色】里关掉；不得改板 18 的 `g_boardLegacy` 数据；开局就带小提琴手 183 同样算），
+  且局中只要在 `BOTC_LegacyRowToggle()` 打开过任一 team 4/5 就打「已污染」（开了又关也判不合格）；
+  唯一例外是局中**中途加入**的小提琴手（183），由 `BOTC_TitleMidJoinExempt()` 免污染，
+  开启 / 取消都不影响称号；④ `g_dayNum >= 3`；
   ⑤ 封盘那一刻 `BOTC_AliveCountTrue() <= 3`（隐蔽死亡算死、僵怖假死按活算）；⑥ 说书人**手动**宣布
   善良或邪恶阵营胜利（平局不算）。
 - 手动胜利必须在 `BOTC_WinAdminClick()` 的点击回调里记 `g_titleManualWin`：`BOTC_ShowWin()` 返回后

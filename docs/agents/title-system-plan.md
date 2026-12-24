@@ -53,13 +53,21 @@ title/sel      当前显示的称号 id（0 = 不显示称号；缺 key = 老档
 | --- | --- |
 | 板号 = 18 | 开局快照 `g_titleBoardOk`（`BOTC_TitleGameBegin()`） |
 | 12 名真实玩家 | `BOTC_TitleHumanSeatsOk()`：座位 2..13 全部 `g_seatOn` 且 `BOTC_SeatHasHuman()` |
-| 全程无传奇 / 奇遇 | 开局快照 `g_titleLegacyN`（`g_legacyOn` 里 team 4/5 数量）；局中 `BOTC_LegacyRowToggle()` 打开过就 `g_titlePolluted` |
+| 全程无传奇 / 奇遇 | 开局快照 `g_titleLegacyN`（`g_legacyOn` 里 team 4/5 数量，含 183）；局中 `BOTC_LegacyRowToggle()` 打开过就 `g_titlePolluted`，但 `BOTC_TitleMidJoinExempt()` 放行的小提琴手（183）不计污染 |
 | 天数 ≥ 3 | 授予时读 `g_dayNum` |
 | 封盘存活 ≤ 3 | `BOTC_TitleFinalize()` 里取一次 `BOTC_AliveCountTrue()` 存 `g_titleAliveFinal` |
 | 手动宣布善良 / 邪恶胜 | `BOTC_WinAdminClick()` 点击回调置 `g_titleManualWin`（平局不置） |
 | ≥ 6 人各打 5 分 | `BOTC_RateSubmit()` 写盘成功后累计 `g_titleRate5`（只认 `g_titleTellerPid`） |
 | 无真人退出 / 换说书人 | `BOTC_TitleMarkLeave()` / `g_titleSwap`，任一为真即整局作废 |
 
+- 两种时机分开判定（用户 2026-12-25）：
+  - **开局配板阶段**：只认 `BOTC_TitleGameBegin()` 的快照 `g_titleLegacyN`，
+    `BOTC_TitleLegacyOnCount()` 统计全部 team 4/5（含 183、含板 18 默认开启的 182），
+    所以开局就带小提琴手同样拿不到称号。
+  - **局中中途加入**：`BOTC_TitleLegacyPollute()` 只在对局进行中记账；
+    `BOTC_TitleMidJoinExempt(r)` 目前只对 183 返回真（免污染，开了又关也免），
+    177 天使 / 182 骗人精 / 178 革命者等其它传奇与奇遇局中打开仍算污染。
+  - 开局前开 / 关（含 182 默认开启后手动关掉）不经过污染记账，只由开局快照裁定。
 - 板 18 默认开启的 182 骗人精算「开启了传奇」：不改 `g_boardLegacy` 数据，由说书人在【添加传奇角色】
   里关掉；选板页点板 18 时给一条提示，正式开局时若仍开启再私聊说书人一条。
 - 判定主体是纯函数 `BOTC_TitleGradOk()`（单测直接执行条件矩阵），
@@ -88,6 +96,8 @@ title/sel      当前显示的称号 id（0 = 不显示称号；缺 key = 老档
 - 称号名截断（4 个汉字、ASCII、混排、空串）；
 - 重复获得不公告、首次公告、说书人已离开不发放；
 - 流程接线（点击回调记手动胜、封盘报告、重开授予、污染 / 退出 / 换说书人标记、重置）。
+- 小提琴手局中免污染：开局带 183 仍计入快照、局中 183 不打标记、局中其它传奇 / 奇遇仍打标记、
+  开局前与已封盘不记账、`BOTC_TitleMidJoinExempt()` 只放行 183。
 
 `tools/tests/test_title_menu_p1.py`（P1 切换入口，35 条）：
 
