@@ -138,8 +138,10 @@ class FanyunDjinnJinxTests(unittest.TestCase):
         cls.text = SCRIPT.read_bytes().decode("utf-8-sig")
 
     def test_count_and_entries(self) -> None:
-        self.assertIn("g_jinxCount = 157;", self.text)
-        for i in (153, 154, 155, 156):
+        # 2026-12-24：157 → 211（合并灯神 · 隐士重复条目 + 补 55 条缺失相克），
+        # 归属灯神的词条仍是 153–155 三条。
+        self.assertIn("g_jinxCount = 211;", self.text)
+        for i in (153, 154, 155):
             self.assertIn(f"g_jinxA[{i}] = 174;", self.text)
             self.assertIn(f"g_jinxOwner[{i}] = 176;", self.text)
             for field in ("g_jinxText", "g_jinxText2", "g_jinxText3"):
@@ -147,7 +149,8 @@ class FanyunDjinnJinxTests(unittest.TestCase):
         self.assertIn("g_jinxB[153] = 14;", self.text)
         self.assertIn("g_jinxB[154] = 38;", self.text)
         self.assertIn("g_jinxB[155] = -1;", self.text)
-        self.assertIn("g_jinxB[156] = -1;", self.text)
+        # 重复的「隐士 × 通用规则」第二版已删，156 起是补进来的新条目。
+        self.assertNotIn("g_jinxOwner[156] = 176;", self.text)
 
     def test_djinn_never_paired(self) -> None:
         for field in ("g_jinxA", "g_jinxB"):
@@ -176,7 +179,8 @@ class FanyunDjinnJinxTests(unittest.TestCase):
         self.assertIn("隐士要么以为自己是镇民（通过酒鬼能力）", self.text)
         self.assertIn("仅保留「恶魔知道你是疯子以及你在每个夜晚选择了哪些玩家」", self.text)
         self.assertIn("欺骗隐士本人", self.text)
-        self.assertIn("从镇民转变为恶魔，或者反过来。", self.text)
+        # 2026-12-24 合并 155 / 156：同一句通用规则只留一条，两句原本分属两版的内容都在这一条里。
+        self.assertIn("从镇民转变为恶魔，或者反过来，并且可以欺骗该名玩家阵营发生了变化。", self.text)
         self.assertIn("欺骗该名玩家阵营发生了变化", self.text)
 
 
