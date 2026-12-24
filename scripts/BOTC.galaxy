@@ -73197,6 +73197,10 @@ int BOTC_MagicianSeatNow () {
     if (m < 2 || m > 13) {
         return 0;
     }
+    // 【能力层】（用户 2026-12-24）：中毒 / 醉酒 / 失去能力时，魔术师不再影响恶魔与爪牙的互认信息。
+    if (!BOTC_AbilityWorks(m, 136)) {
+        return 0;
+    }
     if (BOTC_SeatDead(m)) {
         return 0;
     }
