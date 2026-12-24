@@ -50,6 +50,8 @@ HANDLES = {
     "g_alsaCancel": 242,
     "g_mezeAskYes": 281,
     "g_mezeAskNo": 282,
+    "g_vizierAskYes": 291,
+    "g_vizierAskNo": 292,
     "g_specProxyBtn": 272,
 }
 ALSA_TYPE_BASE = 251
@@ -101,6 +103,7 @@ class SharedPanelHarness:
             "BOTC_AlsaahirCancel",
             "BOTC_AlsaahirTypeClick",
             "BOTC_MezeAnswer",
+            "BOTC_VizierAskAnswer",
             "BOTC_TestProxyArm",
         ):
             self.funcs[name] = self._recorder(name)

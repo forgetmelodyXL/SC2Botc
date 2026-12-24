@@ -83,6 +83,8 @@ class JudgeClickTests(unittest.TestCase):
             "g_slayX": 204,
             "g_alsaOk": 211,
             "g_alsaCancel": 212,
+            "g_vizierAskYes": 231,
+            "g_vizierAskNo": 232,
             "g_specProxyBtn": 222,
         }
         handled = run_function_body(

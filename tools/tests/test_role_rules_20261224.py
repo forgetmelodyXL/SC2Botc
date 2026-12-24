@@ -497,6 +497,29 @@ class RevolutionaryTimeoutTests(unittest.TestCase):
         self.assertIn("超时默认同意", self.spec["text"])
 
 
+class WraithSpecTextTests(unittest.TestCase):
+    """12 亡魂：规格按脚本口径回写，清掉「睁眼」表述，脚本不改。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.spec = load_spec(180)
+        cls.raw = load_script()
+
+    def test_spec_has_no_open_eyes_wording(self) -> None:
+        text = json.dumps(self.spec, ensure_ascii=False)
+        for word in ("睁眼", "闭眼", "开关眼"):
+            self.assertNotIn(word, text)
+
+    def test_spec_text_matches_code_semantics(self) -> None:
+        self.assertIn("你能看到并分享夜晚发生的事情", self.spec["text"])
+        self.assertIn("今晚能否参与", self.spec["text"])
+
+    def test_script_untouched_by_this_item(self) -> None:
+        # 本轮明确「脚本不改」：这里只确认脚本仍是原有的 180 能力文案入口。
+        self.assertIn("g_tipAbility[180]", self.raw)
+        self.assertIn("BOTC_WraithSeesTonight", self.raw)
+
+
 class MayorRedirectRuleTests(unittest.TestCase):
     """1 镇长：替死目标必须今晚必死（既定规则，只补规格与文档，不改逻辑）。"""
 
