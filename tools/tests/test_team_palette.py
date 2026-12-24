@@ -7,8 +7,8 @@
 g_tipLine 是静态 string 表，色号写死在字符串里、无法参数化，所以由本测试锁定：
   · 只允许调色板色号，或已登记的固定关键词色 / 正文强调色；
   · 角色名和阵营关键词的颜色必须与角色阵营一致。
-历史遗留：有 20 个邪恶角色名在部分详情页正文里被写成天蓝（既有文案配色问题），
-本次只收口颜色来源、不改文案，逐个登记在 LEGACY_TIPLINE_BLUE_EVIL 里；
+历史遗留的 20 个邪恶角色名曾在部分详情页正文里被写成天蓝（爪牙 / 恶魔本该橙 / 红），
+现已按阵营色修正，名单留在 FIXED_TIPLINE_BLUE_EVIL_ROLES 里逐条断言必须为所属阵营色；
 新增的错色、新色号都会让测试失败。
 """
 
@@ -62,9 +62,9 @@ TEAM_WORDS = {
 # g_tipLine 静态正文里允许出现的非阵营色号（关键词色 + 正文强调色 EB4646）
 TIPLINE_EXTRA_HEX = {"800080", "1E90FF", "8B0000", "EB4646"}
 
-# 历史遗留：这些邪恶角色名在部分详情页正文里被写成天蓝，属于既有文案配色问题，
-# 不在本次「颜色来源收口」的改动范围内（改它们等于改文案）。
-LEGACY_TIPLINE_BLUE_EVIL = {
+# 已修正的历史错色：这 20 个邪恶角色名原来在部分详情页正文里被写成天蓝，
+# 现在必须与所属阵营色一致（爪牙 #FF4500 / 恶魔 #FF0000），不再作为例外放过。
+FIXED_TIPLINE_BLUE_EVIL_ROLES = {
     "主谋",
     "亡骨魔",
     "僵怖",
@@ -383,10 +383,23 @@ class StaticTipLineTests(unittest.TestCase):
             if expected_team is None:
                 continue
             if hex_value != to_hex(self.colors[expected_team]):
-                if word in LEGACY_TIPLINE_BLUE_EVIL and hex_value == to_hex(self.colors[TEAM_TOWN]):
-                    continue
                 wrong.append((word, hex_value))
         self.assertEqual(wrong, [])
+
+    def test_formerly_blue_evil_roles_use_team_color(self) -> None:
+        # 这 20 个邪恶角色名曾在详情页正文里写成天蓝，现在逐条断言取所属阵营色
+        used: dict[str, set[str]] = {}
+        for word, hex_value in self.pairs:
+            if word in FIXED_TIPLINE_BLUE_EVIL_ROLES:
+                used.setdefault(word, set()).add(hex_value)
+        self.assertEqual(FIXED_TIPLINE_BLUE_EVIL_ROLES - set(used), set(), "正文缺少这些角色名")
+        self.assertEqual(FIXED_TIPLINE_BLUE_EVIL_ROLES - set(self.roles), set(), "角色表缺少这些角色")
+        wrong = {
+            word: sorted(hexes)
+            for word, hexes in used.items()
+            if hexes != {to_hex(self.colors[self.roles[word]])}
+        }
+        self.assertEqual(wrong, {})
 
     def test_palette_colors_still_present(self) -> None:
         used = {hex_value for _, hex_value in self.pairs}
