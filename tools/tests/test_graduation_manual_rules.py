@@ -2,8 +2,9 @@
 
 用户口径（只对板 18 生效，其它剧本行为不变）：
     ① 自动唤醒与手动唤醒按钮都禁用，两条提醒都让说书人改用【发起私聊】；
-    ② 所有角色死亡触发能力与白天声称的**自动化**都关掉（不弹判定 / 输入面板、不自动结算），
-       但声称入口本身保留（2026-12-25 放开）：存活与死后都能点，选中身份只发一条公开声明；
+    ② 所有角色死亡触发能力与白天声称的**自动化**都关掉（不弹判定 / 输入面板、不自动结算）；
+       声称入口本身保留（2026-12-25 放开）：存活与死后都能点，选中身份只发一条公开声明；
+       死亡触发能力自 2026-12-25 起连说书人私聊提醒也不发（全静默、仍由说书人手动结算）；
     ③ 锁定自动胜负结算，胜负必须由说书人手动宣布；
     ④ 点说书人座位只提示「无法使用技能」，不允许用该座位发动技能；
     ⑤ 夜间发到私聊频道的夜序提醒不再发给说书人。
@@ -115,13 +116,13 @@ class ManualSwitchTests(unittest.TestCase):
             "BOTC_PmStore": lambda p, text: sent.append((p, text)),
         }
         for _ in range(3):
-            run_body("BOTC_BoardManualNotice", scope, funcs, ["seat", "kind", "what"], [5, 3, "【帽匠】测试"])
+            run_body("BOTC_BoardManualNotice", scope, funcs, ["seat", "kind", "what"], [5, 9, "玩家 点了【声称/猜测】"])
         self.assertEqual(len(sent), 1, sent)
         self.assertEqual(sent[0][0], 1)
         self.assertIn("【毕业考试】", sent[0][1])
         self.assertIn("手动结算", sent[0][1])
         # 换一个类别 = 另一条提醒
-        run_body("BOTC_BoardManualNotice", scope, funcs, ["seat", "kind", "what"], [5, 4, "【帽匠】测试"])
+        run_body("BOTC_BoardManualNotice", scope, funcs, ["seat", "kind", "what"], [5, 10, "玩家 点了【死后声称】"])
         self.assertEqual(len(sent), 2, sent)
 
     def test_notice_helper_silent_on_other_boards(self) -> None:
@@ -255,39 +256,40 @@ class WakeRuleTests(unittest.TestCase):
 
 
 class DeathTriggerRuleTests(unittest.TestCase):
-    """② 死亡触发能力：只提醒说书人，不弹面板、不自动结算。"""
+    """② 死亡触发能力：板 18 全静默且仍手动；其它剧本照常自动处理。"""
 
     CASES = [
-        ("BOTC_DeathChoiceStart", ["q", "role", "srcRole", "cog"], [5, 36, -1, False], "死亡触发选择"),
-        ("BOTC_SweetDeath", ["q"], [5], "【心上人】"),
-        ("BOTC_BarberDeath", ["q"], [5], "【理发师】"),
-        ("BOTC_HatDeath", ["q"], [5], "【帽匠】"),
-        ("BOTC_SageOpen", ["q", "viaLevi"], [5, False], "【贤者】"),
-        ("BOTC_FarmerOpen", ["seat", "viaLevi"], [5, False], "【农夫】"),
-        ("BOTC_BansheeAnnounce", ["q"], [5], "【报丧女妖】"),
-        ("BOTC_PlagueDoctorDeath", ["q"], [5], "【瘟疫医生】"),
-        ("BOTC_PoppyDeathMark", ["q"], [5], "【罂粟种植者】"),
+        ("BOTC_DeathChoiceStart", ["q", "role", "srcRole", "cog"], [5, 36, -1, False]),
+        ("BOTC_SweetDeath", ["q"], [5]),
+        ("BOTC_BarberDeath", ["q"], [5]),
+        ("BOTC_HatDeath", ["q"], [5]),
+        ("BOTC_SageOpen", ["q", "viaLevi"], [5, False]),
+        ("BOTC_FarmerOpen", ["seat", "viaLevi"], [5, False]),
+        ("BOTC_BansheeAnnounce", ["q"], [5]),
+        ("BOTC_PlagueDoctorDeath", ["q"], [5]),
+        ("BOTC_PoppyDeathMark", ["q"], [5]),
     ]
 
-    def manual_funcs(self, hints: list) -> dict:
-        return {
-            "BOTC_BoardManualOnly": lambda: True,
-            "BOTC_BoardManualNotice": lambda seat, kind, what: hints.append((seat, kind, what)),
-        }
-
-    def test_every_death_trigger_only_notifies(self) -> None:
-        for name, params, args, marker in self.CASES:
+    def test_board_18_death_trigger_is_silent(self) -> None:
+        # 2026-12-25：板 18 不再逐条播「【毕业考试】… 的死亡触发能力…」，也不再发任何别的播报。
+        for name, params, args in self.CASES:
             with self.subTest(func=name):
-                hints: list = []
-                # 只给提醒用的两个函数：闸门没生效时 galaxy_lite 会因缺函数直接报错。
+                calls: list = []
                 scope = {"g_manualHint": Array(196, "g_manualHint")}
-                funcs = self.manual_funcs(hints)
-                funcs["BOTC_RoleNameSafe"] = lambda r: "月之子"
-                funcs["BOTC_NameStr"] = lambda q: "玩家"
+                # 只留静默断言需要的函数：闸门没生效时 galaxy_lite 会因缺函数直接报错。
+                funcs = {
+                    "BOTC_BoardManualOnly": lambda: True,
+                    "BOTC_BoardManualNotice": lambda seat, kind, what: calls.append(("hint", what)),
+                    "BOTC_PmStore": lambda p, text: calls.append(("pm", text)),
+                    "BOTC_Notice": lambda p, text: calls.append(("notice", text)),
+                    "BOTC_NoticeKeep": lambda p, text: calls.append(("keep", text)),
+                    "BOTC_PubAnnounce": lambda text: calls.append(("pub", text)),
+                    "BOTC_RoleNameSafe": lambda r: "月之子",
+                    "BOTC_NameStr": lambda q: "玩家",
+                }
                 run_body(name, scope, funcs, params, args)
-                self.assertEqual(len(hints), 1, (name, hints))
-                self.assertEqual(hints[0][0], 5, name)
-                self.assertIn(marker, hints[0][2], name)
+                self.assertEqual(calls, [], (name, calls))
+                self.assertNotIn("BOTC_BoardManualNotice", body(name), name)
 
     def test_gate_precedes_automation_calls(self) -> None:
         markers = {
@@ -306,6 +308,36 @@ class DeathTriggerRuleTests(unittest.TestCase):
                 text = body(name)
                 gate = text.index("if (BOTC_BoardManualOnly()) {")
                 self.assertLess(gate, text.index(marker), name)
+                # 板 18 闸门里只剩 return，自动化一律不得进入
+                self.assertIn("return;", text[gate:text.index(marker)], name)
+
+    def test_other_boards_keep_automation_and_notices(self) -> None:
+        # 非 18 剧本：死亡触发照常自动结算，原本的角色播报照旧（不以任何【毕业考试】文案替代）。
+        scope = {
+            "g_fangSkipSeat": 0,
+            "g_sweetSeat": 0,
+            "g_sweetPick": False,
+            "g_sweetBySt": False,
+            "g_skillTitle": Array(14, "g_skillTitle"),
+            "g_teller": 1,
+        }
+        kept: list = []
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: False,
+            "BOTC_HasAbility": lambda q, r: True,
+            "BOTC_AbilityWorks": lambda q, r: True,
+            "BOTC_SkillOpen": lambda q: kept.append(("skill", q)),
+            "libNtve_gf_SetDialogItemText": lambda ctl, text, group: None,
+            "StringToText": lambda s: s,
+            "PlayerGroupSingle": lambda p: p,
+            "BOTC_NoticeKeep": lambda p, text: kept.append(("keep", text)),
+            "BOTC_NameStr": lambda q: "玩家",
+        }
+        run_body("BOTC_SweetDeath", scope, funcs, ["q"], [5])
+        self.assertIn(("skill", 1), kept, kept)
+        self.assertTrue(any(kind == "keep" and "【心上人】" in text for kind, text in kept), kept)
+        self.assertTrue(scope["g_sweetPick"])
+        self.assertNotIn("【毕业考试】", str(kept))
 
     def test_other_boards_still_open_death_choice_panel(self) -> None:
         scope = {

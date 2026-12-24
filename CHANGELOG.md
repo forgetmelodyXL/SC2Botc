@@ -17,6 +17,7 @@
 - 【毕业考试（18）· 不再自动分配 token】开局 / 首夜自动打 token 的来源在本板全部不执行、也不播报，全部改由说书人手动放：`BOTC_OpeningMarkSync()`（占卜师干扰项 6 / 半兽人失足 127 / 解谜大师醉酒 129 / 水手·痢蛭·茶艺师·弄臣·酒保·暴风捕手·涡流·隐士等常驻标记）、`BOTC_FirstNightMarkerSetup()` 的三段被动标记（落难少女相克中毒 7 / 村夫醉酒 126 / 暴风捕手免死 133 / 占卜师假干扰项 6）、开局那一刻的 `BOTC_NoDashiiSync()`（中毒 80）/ `BOTC_DxeSetup()`（熟客 135 / 醉酒 136）与 `BOTC_ActorSync()`（醉酒 217）。「开局前阵营 token 已改变」提醒只是转述说书人自己打过的 token，保留；其它剧本照旧。
 - 【毕业考试（18）· 不再发「首夜不在场身份」提醒】`BOTC_BluffFirstNightReminder()` 在本板直接返回，不再发那条「本局需要发放的不在场身份：…」汇总；弹窗 `BOTC_BuildBluffAsk()` 与【发送】的实际发放流程一行未改，仍然照旧发放。
 - 新增 `tools/tests/test_graduation_quiet_board.py`（14 条：kind 11 不再播、入夜提醒整局一次且重开重置、板 18 不自动打 token 且零播报、非 18 照旧、首夜不在场身份提醒只在板 18 停发而发放逻辑未关闭），并同步 `docs/agents/graduation-exam-board-plan.md`、`docs/agents/regression.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+- 【毕业考试（18）· 死亡触发提醒停发】本板不再往说书人私聊逐条播「【毕业考试】【角色名】【座位】玩家名的死亡触发能力（触发类型）：本剧本不自动处理，请你自己在私聊 / 公聊里手动结算。」：帽匠、报丧女妖、瘟疫医生、罂粟种植者、农夫、月之子 / 呆瓜死亡选择、贤者、心上人、理发师九个死亡触发入口的 `BOTC_BoardManualNotice()` 调用整批删除，本板死亡触发全静默；`BOTC_BoardManualOnly()` 早退保持不变，仍不弹面板、不自动结算、不公屏播报，由说书人手动处理。其它剧本（含自定义剧本改全手动）行为不变，仍走原自动化与原有角色播报。提醒去重表 `g_manualHint` 现只剩白天声称（9 / 10）、手动宣布胜负（11）、说书人座位（12）在用。`tools/tests/test_graduation_manual_rules.py` 改为断言板 18 九个入口零播报且闸门先于自动化、非 18 剧本照常弹面板并保留「【心上人】」等原提示（35 条）。同步 `docs/agents/graduation-exam-board-plan.md`、`docs/agents/regression.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
 
 ## 2026-12-24
 
