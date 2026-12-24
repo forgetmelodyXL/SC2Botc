@@ -422,6 +422,15 @@
   无法参数化，由 `tools/tests/test_team_palette.py` 锁定为调色板色号且与所属阵营一致：
   正文里的角色名必须按所属阵营上色（爪牙 `FF4500` / 恶魔 `FF0000` / 传奇·奇遇 `FFD700`），
   原先写成天蓝的 20 个邪恶角色名已全部改正并在测试里逐条断言，不得再登记成例外放过。
+  无法参数化，由 `tools/tests/test_team_palette.py` 锁定为调色板色号且与所属阵营一致。
+- 自定义角色名（301..500）不写进 `BOTC_KeyColor()` 静态表：`BOTC_KwCustomRebuild()`
+  从 `g_roleName` / `g_roleTeam` 重建「名字 → 阵营」候选（`g_kwName` / `g_kwTeam` / `g_kwN`），
+  只在角色库读档、切换剧本、改名 / 删除 / 改阵营后重建。渲染时先由 `BOTC_KwCustomMark()`
+  把候选换成 `@@KCn@@` 占位，跑完静态表后再由 `BOTC_KwCustomPaint()` 换成所属阵营色；
+  内置优先（同名或被内置关键词包含时不参与）、长词优先（候选按长度降序），
+  所以「疯子助手二号」这类长名字不会被「疯子」先切坏。完全由颜色标签字符集组成的名字
+  （`c` / `val` / 十六进制色号等）由 `BOTC_KwMarkupSafe()` 跳过，避免替换命中 `<c val>` 标签本身。
+  没有自定义角色时 `g_kwN == 0`，逐行渲染不增加任何替换。回归脚本：`tools/tests/test_custom_keycolor.py`。
 - 长公告先确定整条消息的类别，再由 `BOTC_PubAnnounceWrap()` 用同一前缀计算首行宽度；
   后续片段走 `BOTC_PubLineRaw()`，只缩进、不重复加前缀。提名上限公告同样走该路径，不得用省略号截断。
   私聊仍在 `BOTC_WrapCut()` 前处理完整原文，续行和 `BOTC_PmStoreRaw()` 不得二次归一化。
