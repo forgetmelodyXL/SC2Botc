@@ -6,6 +6,7 @@
     · 灯神（176）作为板 21 的传奇角色默认开启，开局后不能再通过「添加传奇角色」面板加入；
     · 隐士 4 条可选规则做成 4 条相克词条，归属灯神，但灯神不写成配对角色；
     · 无神论局随机配板 0 邪恶；其余剧本的邪恶名额计算不变；
+    · 无神论局发给说书人的配板提示只保留一条（2026-12-24，其余两句已删除）；
     · 方古传刀导致的方古死亡，红唇女郎不继承（只做核对 + 回归锚点，不改脚本）。
 """
 
@@ -249,6 +250,17 @@ class AtheistRandomDealTests(unittest.TestCase):
         deal = function_body(self.text, "BOTC_Deal")
         self.assertIn("if (!g_athDeal) {", deal)
         self.assertIn("BOTC_BountySetupEvil();", deal)
+
+    def test_single_atheist_teller_notice(self) -> None:
+        # 2026-12-24：无神论局只留纯善良分支开头那一条配比提示，
+        #   钉入 83 与换掉邪恶座位不再各发一条私聊（动作不变，只是不再重复播报）。
+        deal = function_body(self.text, "BOTC_Deal")
+        self.assertEqual(
+            deal.count("【配比】无神论者本局在场 → 随机配板不抽恶魔与爪牙，全部座位发放善良角色。"),
+            1,
+        )
+        self.assertNotIn("【配比】无神论者（83）本局在场。", deal)
+        self.assertNotIn("爪牙和恶魔的座位已换成不在场的善良角色", deal)
 
 
 class FangGuScarletRegressionTests(unittest.TestCase):
