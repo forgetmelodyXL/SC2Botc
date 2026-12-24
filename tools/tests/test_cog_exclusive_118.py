@@ -635,6 +635,8 @@ class PhilosopherWudaoTests(unittest.TestCase):
         cls.text = load_script()
         cls.true_body = executable_body(cls.text, "BOTC_SeatTrueRole")
         cls.has_body = executable_body(cls.text, "BOTC_HasAbility")
+        # 「剧本内全部外来者能力」已抽成 BOTC_HermitOutsiderAbility（真身 174 与借用记录 175 共用）
+        cls.hermit_body = executable_body(cls.text, "BOTC_HermitOutsiderAbility")
 
     def make_scope(self, mark: int, tokens: tuple[int, ...] = (), borrowed: int = 0):
         marks, toks = marks_and_tokens({7: (mark, tokens)})
@@ -673,6 +675,9 @@ class PhilosopherWudaoTests(unittest.TestCase):
             "BOTC_BoffinActiveFor": lambda q, r: False,
             "BOTC_BoffinNestedHasRole": lambda q, r: False,
         }
+        funcs["BOTC_HermitOutsiderAbility"] = lambda q, r: run_function_body(
+            self.hermit_body, scope, funcs, params=["q", "role"], args=[q, r]
+        )
         return bool(
             run_function_body(self.has_body, scope, funcs, params=["q", "role"], args=[7, role])
         )

@@ -39236,7 +39236,10 @@ void BOTC_GrantApply () {
         return;
     }
     // 【暴乱（181）】g_grantRoleSel = 角色索引 + 1；额外放行 182（= 181 暴乱）作为手动验收入口。
-    if (g_grantRoleSel <= 0 || (g_grantRoleSel > 172 && g_grantRoleSel != 182)) {
+    // 【隐士（174）】（用户 2026-12-25）：同样放行 175（= 174 隐士）---- 隐士没有夜间行动，
+    //   这份借用记录只让 BOTC_HasAbility 按真身 174 结算「剧本内全部外来者能力」，
+    //   不写借用记录的话选完 174 会被这条守卫直接拒掉，等于什么都拿不到。
+    if (g_grantRoleSel <= 0 || (g_grantRoleSel > 172 && g_grantRoleSel != 175 && g_grantRoleSel != 182)) {
         BOTC_Notice(g_teller, "先选择一个要赋予的角色能力。");
         return;
     }
@@ -51642,6 +51645,27 @@ bool BOTC_SeatAbilityLost (int q) {
     return false;
 }
 
+// 【隐士（174）· 剧本内全部外来者能力】真身 174 与「借用记录指向 174」共用这一份判定：
+//   食人族吃到隐士 / 哲学家借到隐士 / 说书人【赋予能力】给隐士都只写一条借用记录（g_grantRoleBy = 175），
+//   借用者在能力判定上与真身隐士等价（用户 2026-12-25）。
+//   排除 174 自身与全员追忆占位 143..146；剧本里没有的外来者不会凭空获得（BOTC_BoardHasRole）。
+//   死亡后只保留「死后能力保留」(21) 与「死亡触发能力」(22) 两类。
+bool BOTC_HermitOutsiderAbility (int q, int role) {
+    if (BOTC_RoleTeam(role) != 1 || role == 174 || (role >= 143 && role <= 146)) {
+        return false;
+    }
+    if (!BOTC_BoardHasRole(role)) {
+        return false;
+    }
+    if (!BOTC_SeatDead(q)) {
+        return true;
+    }
+    if (role <= 174 && (g_roleAbilCat[(role * 31) + 21] || g_roleAbilCat[(role * 31) + 22])) {
+        return true;
+    }
+    return false;
+}
+
 // 【他到底有没有 X 这个能力】（用户 2026-10-03）：
 //   · 真身就是它；
 //   · 哲学家(70) 借的（g_philoRoleBy[座位]）；
@@ -51682,22 +51706,8 @@ bool BOTC_HasAbility (int q, int role) {
     }
     // 【隐士（174）· 拥有所有外来者能力】（用户 2026-12-04）：
     //   隐士拥有剧本中所有其他外来者的能力（含酒鬼14 / 疯子38），排除自身（174）、全员追忆占位身份（143-146）。
-    if (tr == 174 && BOTC_RoleTeam(role) == 1 && role != 174 &&
-        (role < 143 || role > 146)) {
-        if (BOTC_BoardHasRole(role)) {
-            // 剧本有该外来者 → 隐士拥有其能力
-            if (!BOTC_SeatDead(q)) {
-                return true;
-            }
-            // 【隐士 · 死亡后只保留两类能力】（钟楼百科《隐士》「规则细节」）：
-            //   隐士死亡时只保留「死后能力保留」（21：陌客15 / 异端分子101 / 无神论者83）
-            //   与「死亡触发能力」（22：瘟疫医生137 / 圣徒16 / 呆瓜63 / 心上人61 等）这两类，
-            //   其余外来者能力随死亡失去。这两类同时覆盖「死亡瞬间仍要触发」的场景
-            //   （例如隐士死亡时按「瘟疫医生 × 红唇女郎」相克把能力交给存活爪牙）。
-            if (role <= 174 && (g_roleAbilCat[(role * 31) + 21] || g_roleAbilCat[(role * 31) + 22])) {
-                return true;
-            }
-        }
+    if (tr == 174 && BOTC_HermitOutsiderAbility(q, role)) {
+        return true;
     }
     // 【科学怪人（132）】能力挂在本局的那名恶魔身上；来源失效时这里自动返回 false
     if (BOTC_BoffinActiveFor(q, role)) {
@@ -51710,6 +51720,13 @@ bool BOTC_HasAbility (int q, int role) {
     //   真身是这几位的话，身上那几枚「借能力」标记（是哲学家 70 / 是食人族 97 / 是炼金术士 123）一律不算。
     if (tr == 14 || tr == 93 || tr == 118) {
         return false;
+    }
+    // 【借用记录指向隐士（174）】（用户 2026-12-25）：食人族吃到隐士 / 哲学家借到隐士 /
+    //   说书人【赋予能力】给隐士都只写一条借用记录（g_grantRoleBy = 175），这里让它与真身 174
+    //   同口径拥有剧本内全部外来者能力。真身是酒鬼 / 提线木偶 / 悟道者时上面已经拦掉；
+    //   借用者中毒 / 醉酒 / 失去能力仍由能力层（BOTC_AbilityWorks / token 224）失效。
+    if (g_grantRoleBy[q] == 175 && BOTC_HermitOutsiderAbility(q, role)) {
+        return true;
     }
     if (BOTC_BoffinNestedHasRole(q, role)) {
         return true;
@@ -51763,9 +51780,12 @@ int BOTC_RawSeatAlign (int q) {
     }
     // 【戏子（改）（169）】（用户 2026-11-28）：在场时善良玩家无法转变阵营。
     //   基础身份为善良（镇民 / 外来者）的座位一律按善良算，token 15 打上来也不改口径。
+    //   【隐士（174）同口径】（用户 2026-12-25）：隐士是外来者，不能被「邪恶」token 15 转成邪恶；
+    //   174 与 0..172 一样按基础身份阵营锁回善良，其它 >174 的角色仍不受这条约束。
+    //   这是身份判定，不看能力是否生效（中毒 / 醉酒 / 失去能力时仍锁回善良）。
     if (BOTC_ActorInPlay()) {
         r0 = BOTC_SeatTrueRole(q);
-        if (r0 >= 0 && r0 <= 172 && (BOTC_RoleTeam(r0) == 0 || BOTC_RoleTeam(r0) == 1)) {
+        if (((r0 >= 0 && r0 <= 172) || r0 == 174) && (BOTC_RoleTeam(r0) == 0 || BOTC_RoleTeam(r0) == 1)) {
             return 0;
         }
     }
