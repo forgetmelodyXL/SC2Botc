@@ -44359,11 +44359,17 @@ void BOTC_PickChoose (int ob, int idx) {
         DialogSetVisible(g_pickDlg, PlayerGroupSingle(ob), false);
         libNtve_gf_SetDialogItemText(g_pickClear, StringToText("清除身份"), PlayerGroupSingle(ob));
         g_pickMode[ob] = 0;
+        // 【测试·代理座位】（用户 2026-12-25）：ob 是操作者（假座位 = 说书人），
+        //   真正要操作的是 g_pickWho[ob] 记下的那一格；正常局两者等值。
+        q = g_pickWho[ob];
+        if (q < 1 || q > 13) {
+            q = BOTC_PosOf(ob);
+        }
         if (idx < 0) {
-            BOTC_NoticeSub(g_teller, "【侍臣】" + BOTC_NameStr(BOTC_PosOf(ob)) + " 今晚不发动技能。");
+            BOTC_NoticeSub(g_teller, "【侍臣】" + BOTC_NameStr(q) + " 今晚不发动技能。");
         }
         else {
-            BOTC_CourtierPick(BOTC_PosOf(ob), idx);
+            BOTC_CourtierPick(q, idx);
         }
         return;
     }
@@ -44643,11 +44649,17 @@ void BOTC_PickChoose (int ob, int idx) {
         DialogSetVisible(g_pickDlg, PlayerGroupSingle(ob), false);
         libNtve_gf_SetDialogItemText(g_pickClear, StringToText("清除身份"), PlayerGroupSingle(ob));
         g_pickMode[ob] = 0;
+        // 【测试·代理座位】（用户 2026-12-25）：ob 是操作者（假座位 = 说书人），
+        //   真正要选角色的是 g_pickWho[ob] 记下的那一格；正常局两者等值。
+        q = g_pickWho[ob];
+        if (q < 1 || q > 13) {
+            q = BOTC_PosOf(ob);
+        }
         if (idx < 0) {
             BOTC_NoticeSub(ob, "【哲学家】这次先不选（下个夜晚还可以再选）。");
         }
         else {
-            BOTC_PhiloPick(BOTC_PosOf(ob), idx);
+            BOTC_PhiloPick(q, idx);
         }
         return;
     }
@@ -66745,28 +66757,36 @@ void BOTC_PhiloOwnMarkKeep (int seat) {
 }
 
 void BOTC_PhiloOpen (int p) {
-    int cp;
+    int op;
     if (p < 1 || p > 13) {
         return;
     }
     // 【一次性能力已经用掉】（用户 2026-11-03）：包括被中毒 / 醉酒浪费掉的那一次，不再重复弹出。
+    //   【不再静默】（用户 2026-12-25）：原来直接 return，说书人点【是】后既没有面板也没有记录，
+    //   看起来像「点了没反应」；中毒 / 醉酒浪费过一次之后手动唤醒也会走到这里。
     if (p >= 2 && g_philoUsed[p]) {
+        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 的一次性能力已经用掉了（含被中毒/醉酒浪费），这次不再打开选角网格。");
         return;
     }
     // 【座位机制】（用户 2026-10-07 报「点唤醒之后面板弹给了错的玩家」）：
-    //   p 是**格子**，而 g_pick*（身份网格那套）和一切投递都按**客户端（物理座位）** ——先换算成 cp。
-    cp = g_who[p];
-    g_pickMode[cp] = 8;
-    g_pickWho[cp] = p;             // 网格里要挑的是"哪一格的身份" → 这里存格子
+    //   p 是**格子**，而 g_pick*（身份网格那套）和一切投递都按**客户端（物理座位）**。
+    // 【测试·代理座位】（用户 2026-12-25）：假座位没有客户端，网格与点击统一交给说书人代操作；
+    //   正常局 BOTC_SeatPid() 就是这一格上的真人，行为与原来完全一致。
+    op = BOTC_SeatPid(p);
+    g_pickMode[op] = 8;
+    g_pickWho[op] = p;             // 网格里要挑的是"哪一格的身份" → 这里存格子
     // 【借来的哲学家能力】（用户 2026-11-03）：食人族 / 失忆者 / 变脸师获得哲学家能力后，
     //   再选一次能力只把能力挂到本座位，不改变身份、不打「是哲学家」token。
     if (g_grantActing[p]) {
-        g_pickAttachSeat[cp] = p;
+        g_pickAttachSeat[op] = p;
     }
-    BOTC_PickFilter(cp, true);
-    libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("选择一个角色"), PlayerGroupSingle(cp));
-    libNtve_gf_SetDialogItemText(g_pickClear, StringToText("取消选择"), PlayerGroupSingle(cp));
-    DialogSetVisible(g_pickDlg, PlayerGroupSingle(cp), true);
+    BOTC_PickFilter(op, true);
+    libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("选择一个角色"), PlayerGroupSingle(op));
+    libNtve_gf_SetDialogItemText(g_pickClear, StringToText("取消选择"), PlayerGroupSingle(op));
+    if (op == g_teller) {
+        BOTC_TellerFocus();        // 代理时要摊开魔典，否则说书人看不到 / 点不到网格
+    }
+    DialogSetVisible(g_pickDlg, PlayerGroupSingle(op), true);
 }
 
 // 哲学家选完角色：拿能力 / 认知覆盖 / 让在场的那个人醉酒（用户 2026-09-21）
@@ -67326,7 +67346,12 @@ bool BOTC_NightBackRestore (int ob) {
     seat = g_nbackSeat[(ob * 4) + n];
     g_nbackN[ob] = n;
     if (kind == 1) {
-        return BOTC_LimitedAskOpen(BOTC_PosOf(ob));
+        // 【按记下的格子还原】（用户 2026-12-25）：代理假座位时 ob 是说书人，
+        //   不能再用 BOTC_PosOf(ob)（会还原到说书人格 1）。
+        if (seat < 1 || seat > 13) {
+            seat = BOTC_PosOf(ob);
+        }
+        return BOTC_LimitedAskOpen(seat);
     }
     if (kind == 2) {
         BOTC_EngOpen(seat);
@@ -67411,14 +67436,18 @@ void BOTC_EngReset () {
 }
 
 // 工程师本人（物理玩家号）。面板、身份网格都发给这个人，不再发给说书人。
+// 【测试·代理座位】（用户 2026-12-25）：假座位没有客户端，面板与点击交给说书人代操作；
+//   正常局 BOTC_SeatPid() 就是这一格上的真人，行为与原来完全一致。
 int BOTC_EngPlayer () {
+    int pl;
     if (g_engSeat < 1 || g_engSeat > 13) {
         return 0;
     }
-    if (g_who[g_engSeat] < 1 || g_who[g_engSeat] > 13) {
+    pl = BOTC_SeatPid(g_engSeat);
+    if (pl < 1 || pl > 13) {
         return 0;
     }
-    return g_who[g_engSeat];
+    return pl;
 }
 
 void BOTC_EngOpen (int seat) {
@@ -69222,21 +69251,27 @@ void BOTC_ManInfoYesNo (int yes) {
 
 // ■ 侍臣（29）：每局限一次，选一个**角色**，让带有这个角色的人醉酒三个夜晚和三个白天。
 void BOTC_CourtierOpen (int p) {
-    int cp;
+    int op;
     if (p < 1 || p > 13) {
         return;
     }
-    // 【座位机制】（用户 2026-10-07）：p 是格子；g_courtUsed 按格子存，g_pick* / 投递按客户端
-    cp = g_who[p];
+    // 【座位机制】（用户 2026-10-07）：p 是格子；g_courtUsed 按格子存，g_pick* / 投递按客户端。
+    // 【测试·代理座位】（用户 2026-12-25）：假座位没有客户端，网格与点击统一交给说书人代操作；
+    //   正常局 BOTC_SeatPid() 就是这一格上的真人，行为与原来完全一致。
+    op = BOTC_SeatPid(p);
     if (g_courtUsed[p] || g_tokOn[(((g_teller * 14) + p) * 256) + 47]) {
-        BOTC_Notice(cp, "你这一局的侍臣能力已经用过了或已失去能力。");
+        BOTC_Notice(op, "你这一局的侍臣能力已经用过了或已失去能力。");
         return;
     }
-    g_pickMode[cp] = 5;
-    BOTC_PickFilter(cp, false);
-    libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("选择一个角色"), PlayerGroupSingle(cp));
-    libNtve_gf_SetDialogItemText(g_pickClear, StringToText("不发动技能"), PlayerGroupSingle(cp));
-    DialogSetVisible(g_pickDlg, PlayerGroupSingle(cp), true);
+    g_pickMode[op] = 5;
+    g_pickWho[op] = p;
+    BOTC_PickFilter(op, false);
+    libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("选择一个角色"), PlayerGroupSingle(op));
+    libNtve_gf_SetDialogItemText(g_pickClear, StringToText("不发动技能"), PlayerGroupSingle(op));
+    if (op == g_teller) {
+        BOTC_TellerFocus();        // 代理时要摊开魔典，否则说书人看不到 / 点不到网格
+    }
+    DialogSetVisible(g_pickDlg, PlayerGroupSingle(op), true);
 }
 
 void BOTC_CourtierPick (int p, int role) {
@@ -74812,7 +74847,9 @@ bool BOTC_NightLimitUsed (int p, int r) {
     if (r == 30) { return g_profUsed[p]; }
     if (r == 41) { return g_assiUsed[p]; }
     if (r == 55) { return g_tokOn[(((g_teller * 14) + p) * 256) + 68]; }
-    if (r == 56) { return g_tokOn[(((g_teller * 14) + p) * 256) + 70]; }
+    // 【哲学家两套口径合并】（用户 2026-12-25）：中毒 / 醉酒浪费那一次只置 g_philoUsed、
+    //   不打 token 70；只查 token 会让这个座位以后再弹「是否发动」，点【是】又被静默吞掉。
+    if (r == 56) { return g_philoUsed[p] || g_tokOn[(((g_teller * 14) + p) * 256) + 70]; }
     if (r == 77) { return g_tokOn[(((g_teller * 14) + p) * 256) + 98]; }
     if (r == 78) { return g_tokOn[(((g_teller * 14) + p) * 256) + 99]; }
     if (r == 109) { return g_tokOn[(((g_teller * 14) + p) * 256) + 130]; }
@@ -74912,8 +74949,10 @@ void BOTC_LimitedAccept (int p) {
     libNtve_gf_SetDialogItemText(g_skillCancel[p], StringToText("取消"), BOTC_SeatGroup(p));
     DialogControlSetVisible(g_skillCancel[p], BOTC_SeatGroup(p), false);
     // 【夜间弹窗返回上一级】（用户 2026-11-25）：子面板取消 / X 时回到这个「是否发动」询问
+    // 【测试·代理座位】（用户 2026-12-25）：栈按操作者记账，并把真正要操作的格子一起存下；
+    //   正常局 BOTC_SeatPid(p) 就是这一格上的真人，行为不变。
     if (r == 29 || r == 56 || r == 78) {
-        BOTC_NightBackPush(g_who[p], 1, 0);
+        BOTC_NightBackPush(BOTC_SeatPid(p), 1, p);
     }
     if (r == 29) {
         DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), false);
@@ -74958,6 +74997,12 @@ void BOTC_LimitedDecline (int p) {
     DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), false);
     if (r == 162) {
         BOTC_GudiaoAnswer(p, false);
+        return;
+    }
+    // 【一次性能力已经用掉 · 不再说「机会仍然保留」】（用户 2026-12-25）
+    if (r == 56 && p >= 2 && p <= 13 && g_philoUsed[p]) {
+        BOTC_Notice(BOTC_SeatPid(p), "这次不发动技能。");
+        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 的一次性能力已经用掉了，这次不发动（机会不会再保留）。");
         return;
     }
     BOTC_Notice(BOTC_SeatPid(p), "这次不发动技能。");
@@ -80876,7 +80921,12 @@ void BOTC_WakeApply (int q, bool manual) {
         BOTC_ManInfoOpenAnswer(q, 50, "", BOTC_MiAnswerNum(q, 50));
     }
     // 【哲学家】（56）：还没选过角色就弹身份网格（只列善良角色，用户 2026-09-21）
+    // 【一次性机会已浪费】（用户 2026-12-25）：中毒 / 醉酒浪费那一次没有 token 70，
+    //   这里只查 token 会再去弹「是否发动」；先按 g_philoUsed 收口并留一条说明。
     if (r == 56 && !BOTC_ProtectTokOn(q, 70)) {
+        if (q >= 2 && q <= 13 && g_philoUsed[q]) {
+            BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(q) + " 的一次性能力已经用掉了（含被中毒/醉酒浪费），这次不再询问是否发动。");
+        }
         BOTC_LimitedAskOpen(q);
     }
     if (r == 51 || r == 52) {
@@ -81382,11 +81432,9 @@ void BOTC_SkillOpen (int p) {
         BOTC_TaotieOpen(p);
         return;
     }
-    // 哲学家（56）：他选的也是**角色**不是座位 ---- 直接弹身份网格（只列善良角色，用户 2026-09-21）
-    if (r == 56 && !g_boffinActing[p] && !g_bnestActing[p]) {
-        BOTC_PhiloOpen(p);
-        return;
-    }
+    // 【哲学家（56）】（用户 2026-12-25）：他选的也是**角色**不是座位，走身份网格；
+    //   但 56 属于限次角色，上面 BOTC_NightLimitRole(r) 那一支已经先弹「是否发动」并 return，
+    //   点【是】后由 BOTC_LimitedAccept 打开网格，这里不再重复保留一条不可达分支。
     g_skillT1[p] = 0;
     g_skillT2[p] = 0;
     g_skillT3[p] = 0;
