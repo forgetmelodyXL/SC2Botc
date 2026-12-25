@@ -54,7 +54,7 @@ title/sel      当前显示的称号 id（0 = 不显示称号；缺 key = 老档
 | 板号 = 18 | 开局快照 `g_titleBoardOk`（`BOTC_TitleGameBegin()`） |
 | 12 名真实玩家 | `BOTC_TitleHumanSeatsOk()`：座位 2..13 全部 `g_seatOn` 且 `BOTC_SeatHasHuman()` |
 | 全程无传奇 / 奇遇 | 开局快照 `g_titleLegacyN`（`g_legacyOn` 里 team 4/5 数量，含 183）；局中 `BOTC_LegacyRowToggle()` 打开过就 `g_titlePolluted`，但 `BOTC_TitleMidJoinExempt()` 放行的小提琴手（183）不计污染 |
-| 天数 ≥ 3 | 授予时读 `g_dayNum` |
+| 天数 ≥ 3 | 封盘快照 `g_titleDayFinal`（`BOTC_TitleFinalize()` 里冻结 `g_dayNum`） |
 | 封盘存活 ≤ 3 | `BOTC_TitleFinalize()` 里取一次 `BOTC_AliveCountTrue()` 存 `g_titleAliveFinal` |
 | 手动宣布善良 / 邪恶胜 | `BOTC_WinAdminClick()` 点击回调置 `g_titleManualWin`（平局不置） |
 | ≥ 6 人各打 5 分 | `BOTC_RateSubmit()` 写盘成功后累计 `g_titleRate5`（只认 `g_titleTellerPid`） |
@@ -70,17 +70,32 @@ title/sel      当前显示的称号 id（0 = 不显示称号；缺 key = 老档
   - 开局前开 / 关（含 182 默认开启后手动关掉）不经过污染记账，只由开局快照裁定。
 - 板 18 默认开启的 182 骗人精算「开启了传奇」：不改 `g_boardLegacy` 数据，由说书人在【添加传奇角色】
   里关掉；选板页点板 18 时给一条提示，正式开局时若仍开启再私聊说书人一条。
-- 判定主体是纯函数 `BOTC_TitleGradOk()`（单测直接执行条件矩阵），
-  `BOTC_TitleAwardOnRestart()` 只在说书人点【重新开始】时调用一次。
-- 封盘报告在 `BOTC_TitleFinalize()`：逐条私聊 6 项条件 + `5 分评分进度：X/6` +
+- 判定主体是纯函数 `BOTC_TitleGradOk()`（单测直接执行条件矩阵）；授予入口是
+  `BOTC_TitleAwardTry()`，**结算阶段随评分实时触发**（见下）。
+- 封盘报告在 `BOTC_TitleFinalize()`：冻结硬条件（`g_titleAliveFinal` / `g_titleDayFinal`、
+  说书人 `g_titleTellerPid`）后逐条私聊 6 项条件 + `5 分评分进度：X/6` +
   退出 / 换说书人的作废项。
-- 首次授予：公屏播报「【称号】… 达成全部条件，获得称号「完美毕业」！」；
-  重复获得：不公告，`BOTC_TitleBump()` 累计次数并私聊说书人「已拥有」。
-- 说书人已离开 / 不是真人 / 平局封盘（`g_winDraw`）都不发放。
+- 授予时机（用户 2026-12-25 改）：封盘只冻结硬条件，不等【重新开始】。之后评分陆续到达，
+  `BOTC_RateSubmit()` 在 `g_titleRate5` 加一之后立刻调 `BOTC_TitleAwardTry()`；
+  **第 6 个 5 分到达且其余条件全部满足时就当场授予**并往公聊发一条
+  「【称号】… 达成全部条件，获得称号「完美毕业」！」（沿用系统信息前缀与句末感叹号）。
+- 同一局只处理一次：`g_titleAwarded` 在写盘前先置真，所以同局最多一次授予 / 累计，
+  公聊公告也因此最多一条；条件还差（例如只到 5/6）时不置位、不作废，继续等后面的评分。
+  评分满 6 之后又来第 7、8 个 5 分只静默跳过，不再写盘、不再播报。
+- 【重新开始】只做兜底：`BOTC_TitleAwardOnRestart()` 现在只是一层
+  `if (!g_titleLive) return;` → `BOTC_TitleAwardTry();` → `g_titleLive = false;`，
+  自己不发公告；`g_titleAwarded` 已为真时兜底也不会再播。正常路径（6 人都打完了）在这里不会再有任何输出。
+- 重复获得（同一说书人账号已拥有该称号）**完全静默**：不公聊、不私聊、不字幕、不再提示「已拥有」，
+  `BOTC_TitleBump()` 只把 `title/c{id}` 的累计次数加一。
+- 平局封盘（`g_winDraw`，含说书人退出后的平局）不授予：`BOTC_TitleFinalize()` 提前返回，
+  `BOTC_TitleAwardTry()` 里也有一道显式拦截。说书人已离开 / 不是真人同样不发放。
 
 ## 5. 重置边界
 
-- `BOTC_ResetGameVars()`：清 `g_titleLive` / 快照 / 评分计数 / 污染 / 手动胜利。
+- `BOTC_ResetGameVars()`：清 `g_titleLive` / `g_titleAwarded` / 快照（含 `g_titleDayFinal`）/
+  评分计数 / 污染 / 手动胜利。
+- `BOTC_TitleGameBegin()`：正式开局重新拍快照时同时把 `g_titleAwarded` 与 `g_titleDayFinal` 复位，
+  保证「一局只授予一次」只在本局内生效。
 - `BOTC_BoardOpen()`：额外清 `g_titleSwap` / `g_titleQuit`——它们跨发牌、取消开始保留，
   只有回到新一轮选板才算新局；这样「局中途换过说书人 / 有人退出」不会被重新发牌洗掉。
 
@@ -89,13 +104,19 @@ title/sel      当前显示的称号 id（0 = 不显示称号；缺 key = 老档
 `tools/tests/test_title_perfect_graduation.py`：
 
 - 条件矩阵（10 种单条件失败 + 边界）；
-- 评分计数与去重（结构守卫：写在 `BankSave` 之后、`g_ratedP` 之后、`pt > 0` 之前）；
+- 评分计数与去重（结构守卫：写在 `BankSave` 之后、`g_ratedP` 之后、`pt > 0` 之前，
+  且第 6 个 5 分之后立刻调 `BOTC_TitleAwardTry()`）；
+- 授予时机：第 6 个 5 分到达即授予且公聊公告一条、第 7 / 8 个 5 分零播报零写盘、
+  评分未满 6 人不授予也不置 `g_titleAwarded`、重复获得零播报（不公聊 / 不私聊）、
+  重开兜底不重复公告、条件不满足（人数 / 传奇污染 / 天数 / 存活 / 平局 / 换说书人 /
+  退出 / 非手动胜负 / 非板 18）时不授予、说书人已离开不授予、全脚本只有两个
+  `BOTC_TitleAwardTry()` 调用点且公告只写在它里面；
 - Bank 缺段 / 负 `n` / `n > 16` / 满槽 / 未知 id；
 - 审计未知键（`title` 段正常键不算未登记，`title/zzz` 算）；
 - 显示只在 `g_boardOpen`、说书人前缀在标签之后、`BOTC_PlayerNameText()` 未被改；
 - 称号名截断（4 个汉字、ASCII、混排、空串）；
-- 重复获得不公告、首次公告、说书人已离开不发放；
-- 流程接线（点击回调记手动胜、封盘报告、重开授予、污染 / 退出 / 换说书人标记、重置）。
+- 流程接线（点击回调记手动胜、封盘冻结存活数 / 天数并报告、重开兜底、污染 / 退出 /
+  换说书人标记、重置与开局复位）。
 - 小提琴手局中免污染：开局带 183 仍计入快照、局中 183 不打标记、局中其它传奇 / 奇遇仍打标记、
   开局前与已封盘不记账、`BOTC_TitleMidJoinExempt()` 只放行 183。
 
