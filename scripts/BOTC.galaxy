@@ -2319,6 +2319,10 @@ int[14]     g_gossipDay;      // 造谣者上一次声明发生在哪一天；�
 int[14]     g_psyDay;         // 精神病患者上一次声称发生在哪一天；同上
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_psyLockDay;     // 【精神病患者猜拳 · 当日封锁声称】（用户 2026-11-14）：进行猜拳的当天不能再声称
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+int[14]     g_psyRedoFrom;    // 【精神病患者 · 驳回重选】（用户 2026-12-25）：被驳回前的原目标（0 = 没有待重选）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+bool[14]    g_psyRedoMust;    // 【精神病患者 · 驳回重选】炼金精神病患者：驳回后必须换一名玩家
 // 【提名阶段 · 消息类声称预输入】（用户 2026-11-14）：造谣者 / 杂耍艺人 / 戏法师在提名阶段提交后先入队，
 //   提名阶段结束后固定等 1 秒再逐条公布，每条间隔 0.5 秒。
 int         g_pendClaimN;     // 队列里一共有几条
@@ -4881,6 +4885,9 @@ void   BOTC_GolemAsk (int p, int q);
 void   BOTC_GolemKill (int q);
 void   BOTC_PsyPick (int p, int q);
 void   BOTC_PsyAsk (int p, int q);
+bool   BOTC_PsyAlchemistInScript ();     // 【精神病患者 · 驳回重选】剧本里是否同时有炼金术士与精神病患者
+void   BOTC_PsyRedoAsk (int p, int q);   // 【精神病患者 · 驳回重选】结算前弹说书人「是否驳回」
+void   BOTC_PsyRedoOpen (int p, int q);  // 【精神病患者 · 驳回重选】驳回：重新进入点头像阶段
 void   BOTC_PsyKill (int q);
 void   BOTC_VirginAsk (int nomFrom, int nomTo);
 void   BOTC_VirginAuto (int nomFrom, int nomTo, bool canYes);
@@ -25265,6 +25272,8 @@ void BOTC_ResetGameVars () {
         g_psyDone[i] = false;          // 精神病患者（84）：新局
         g_psyDay[i] = -1;
         g_psyLockDay[i] = -1;          // 精神病患者猜拳：当日封锁声称（用户 2026-11-14）
+        g_psyRedoFrom[i] = 0;          // 精神病患者：驳回重选（用户 2026-12-25）
+        g_psyRedoMust[i] = false;
         g_gossipRole = 28;             // 那块输入框默认是造谣者的
         g_moonPick[i] = 0;             // 月之子（36）
         g_moonPickGood[i] = false;
@@ -61000,6 +61009,8 @@ void BOTC_DeclareClick (int p) {
         g_declarePick[p] = false;
         g_guessKind[p] = 0;          // 【取消猜测】（用户 2026-11-04）
         g_psyDeclare[p] = false;     // 精神病患者 / 月之子 / 呆瓜的选人阶段一起复位
+        g_psyRedoFrom[BOTC_PosOf(p)] = 0;    // 驳回重选（用户 2026-12-25）：取消就作废，别卡掉下一次声称
+        g_psyRedoMust[BOTC_PosOf(p)] = false;
         g_moonDeclare[p] = false;
         g_klutzDeclare[p] = false;
         BOTC_DeclareRender();
@@ -61787,6 +61798,8 @@ void BOTC_GolemKill (int q) {
 // 【84 精神病患者 / 82 落难少女】（用户 2026-09-26）
 //--------------------------------------------------------------------------------------------------
 void BOTC_PsyPick (int p, int q) {
+    bool redoSame;
+    redoSame = false;
     if (p < 1 || p > 13 || q < 2 || q > 13) {
         return;
     }
@@ -61817,10 +61830,24 @@ void BOTC_PsyPick (int p, int q) {
         BOTC_Notice(BOTC_SeatPid(p), "【精神病患者】的声称只能在提名阶段之前用：现在提名环节已经开始了。");
         return;
     }
+    // 【精神病患者 · 说书人驳回重选】（用户 2026-12-25）：驳回后炼金精神病患者必须换人，
+    //   所以重新选择时点到原目标不算数，继续保持「点头像」阶段让他再点。
+    if (g_psyRedoFrom[p] > 0 && g_psyRedoFrom[p] == q) {
+        redoSame = true;
+    }
+    if (g_psyRedoMust[p] && redoSame) {
+        g_declarePick[g_who[p]] = true;
+        g_psyDeclare[g_who[p]] = true;
+        BOTC_DeclareRender();
+        BOTC_Notice(BOTC_SeatPid(p), "说书人已经驳回你对 " + BOTC_NameStr(q) + " 的选择：必须换一名玩家。");
+        return;
+    }
     g_declarePick[g_who[p]] = false;
     g_psyDeclare[g_who[p]] = false;
     g_psyDone[p] = true;
     g_psyDay[p] = g_dayNum;
+    g_psyRedoFrom[p] = 0;
+    g_psyRedoMust[p] = false;
     // 【猜拳后当日封锁全部声称】（用户 2026-11-14）：能力者一旦进行猜拳，无论输赢当天都不能再声称。
     if (BOTC_HasAbility(p, 84)) {
         g_psyLockDay[p] = g_dayNum;
@@ -61828,7 +61855,71 @@ void BOTC_PsyPick (int p, int q) {
     BOTC_DeclareRender();
     BOTC_PubAnnounce(BOTC_NameStr(p) + " 声称自己是【精神病患者】，并公开选择 " + BOTC_NameStr(q) + "。");
     BOTC_DeclareCdSet(g_who[p]);
+    // 【精神病患者 · 说书人驳回重选】（用户 2026-12-25）：炼金精神病患者无论选谁都弹说书人窗口；
+    //   真身精神病患者只要剧本里同时有炼金术士（95）与精神病患者（84）就弹（不要求场上真的存在
+    //   炼金精神病患者），其余板子保持原来的自动结算。
+    //   公聊这一条与首次声称共用同一句模板（BOTC_PubAnnounce），重选完成也会再播一次。
+    //   真身精神病患者驳回后保留原目标（redoSame）→ 不再二次询问，直接按原目标结算。
+    if (BOTC_HasAbility(p, 84)) {
+        if ((g_alcBorrowBy[p] == 85 || BOTC_PsyAlchemistInScript()) && !redoSame) {
+            BOTC_PsyRedoAsk(p, q);
+            return;
+        }
+    }
     BOTC_PsyAsk(p, q);
+}
+
+// 【精神病患者 · 说书人驳回重选】（用户 2026-12-25）：
+//   · 炼金精神病患者（借到 84）：选定目标后无论选谁都弹说书人窗口；驳回后必须换人。
+//   · 真身精神病患者：只要剧本里同时有炼金术士（95）与精神病患者（84）就弹（不要求场上真的
+//     存在炼金精神病患者）；驳回后他可以不换（保留原目标直接结算）。
+//   · 两边重选都重新走 BOTC_PsyPick —— 会再发一次公聊声称，并沿用声称冷却与当日 g_psyLockDay 记账；
+//     驳回那一刻另发一条公聊，让全桌知道说书人要求他重选（不透露最终选择）。
+//   · 说书人 10 秒不答按「不驳回」结算（g_judgeTimeoutAns = 0，也就是按原目标继续）。
+bool BOTC_PsyAlchemistInScript () {
+    return (BOTC_RoleInScript(84) && BOTC_RoleInScript(95));
+}
+
+void BOTC_PsyRedoAsk (int p, int q) {
+    string t;
+    if (p < 2 || p > 13) {
+        return;
+    }
+    if (g_alcBorrowBy[p] == 85) {
+        t = "【炼金术士·精神病患者】" + BOTC_NameStr(p) + " 选了 " + BOTC_NameStr(q) + "：是否驳回并让他重新选择（驳回后必须换人）？";
+    }
+    else {
+        t = "【精神病患者】" + BOTC_NameStr(p) + " 选了 " + BOTC_NameStr(q) + "：是否要求他重新选择（他可以不换）？";
+    }
+    BOTC_JudgeAsk(37, t, p, q, 0);
+}
+
+void BOTC_PsyRedoOpen (int p, int q) {
+    string note;
+    if (p < 2 || p > 13) {
+        return;
+    }
+    g_psyRedoFrom[p] = q;
+    if (g_alcBorrowBy[p] == 85) {
+        g_psyRedoMust[p] = true;
+        note = "（必须换人）";
+    }
+    else {
+        g_psyRedoMust[p] = false;
+        note = "（可以不换）";
+    }
+    g_declarePick[g_who[p]] = true;
+    g_psyDeclare[g_who[p]] = true;
+    BOTC_DeclareRender();
+    // 【驳回要公开一次】（用户 2026-12-25）：让全桌知道说书人要求他重选，但不透露最终选择。
+    BOTC_PubAnnounce(BOTC_NameStr(p) + " 声称自己是【精神病患者】，说书人要求他重新选择一名玩家。");
+    if (g_psyRedoMust[p]) {
+        BOTC_Notice(BOTC_SeatPid(p), "说书人驳回了这次选择：请重新点一名玩家（必须换人，不能还是 " + BOTC_NameStr(q) + "）。");
+    }
+    else {
+        BOTC_Notice(BOTC_SeatPid(p), "说书人要求你重新选择：请重新点一名玩家（也可以保留 " + BOTC_NameStr(q) + "）。");
+    }
+    BOTC_PmStore(g_teller, "【精神病患者】已驳回 " + BOTC_NameStr(p) + " 对 " + BOTC_NameStr(q) + " 的选择，等他重新点头像" + note + "。");
 }
 
 void BOTC_PsyAsk (int p, int q) {
@@ -69510,6 +69601,8 @@ void BOTC_JudgeAsk (int kind, string title, int a, int b, int c) {
     if (kind == 35) { yl = "是：确认生效"; nl = "否：重新选择"; }
     // 【疯子 · 假科学怪人能力 · 每夜继续提示】（2026-12-22）：是 = 今晚仍按假能力唤醒，否 = 收回。
     if (kind == 36) { yl = "是：继续欺骗"; nl = "否：取消假能力"; }
+    // 【精神病患者 · 驳回重选】（用户 2026-12-25）：是 = 驳回并让他重新选择；否 / 超时 = 按原目标结算。
+    if (kind == 37) { yl = "是：驳回并让他重选"; nl = "否：按原目标结算"; }
     if (g_judgeKind != 0) {
         // 【疯子·假能力 · 顶掉等于未答】（2026-12-22）：判定 36 被别的判定顶掉时不能按「否」静默取消
         //   假能力，只把这一夜记回「还没问」，下一次点【唤醒下一个】会重新弹。
@@ -69546,6 +69639,11 @@ void BOTC_JudgeAsk (int kind, string title, int a, int b, int c) {
         if (kind == 11 && BOTC_SeatTeam(b) != 3) {
             g_judgeTimeoutAns = 1;
         }
+    }
+    // 【精神病患者 · 驳回重选】（用户 2026-12-25）：10 秒不答按「不驳回」，也就是按原目标结算。
+    if (kind == 37) {
+        g_judgeAskSec = 20;
+        g_judgeTimeoutAns = 0;
     }
     BOTC_TellerFocus();
     libNtve_gf_SetDialogItemText(g_judgeYes, StringToText(yl), PlayerGroupSingle(g_teller));
@@ -69921,6 +70019,17 @@ void BOTC_JudgeAnswer (int yes) {
             g_skillT3[a] = 0;
             g_skillRoleSel[a] = 0;
             BOTC_SkillOpen(a);
+        }
+        return;
+    }
+    // 【精神病患者 · 说书人驳回重选】（用户 2026-12-25）：是 = 驳回并让他重新点头像；
+    //   否 / 超时 = 按原目标继续结算。
+    if (kind == 37) {
+        if (yes != 0) {
+            BOTC_PsyRedoOpen(a, b);
+        }
+        else {
+            BOTC_PsyAsk(a, b);
         }
         return;
     }
@@ -91053,6 +91162,8 @@ void BOTC_DawnResolveCore () {
         g_psyDone[q] = false;          // 精神病患者（84）：新的一天，又能声称一次
         g_psyDay[q] = -1;              // 上次声称日不跨天，避免复活后仍被当成今天声称过
         g_psyLockDay[q] = -1;          // 猜拳后的声称封锁只限当天，新一天必须重新开放
+        g_psyRedoFrom[q] = 0;          // 驳回重选只限当场，新一天作废（用户 2026-12-25）
+        g_psyRedoMust[q] = false;
         g_cultDeclDone[q] = false;     // 异教领袖（106）：新的一天，又能声称一次（用户 2026-10-11）
         g_declareUsed[g_who[q]] = false;   // 猎手：每天都能声称一次（用户 2026-11-04）
         g_declarePick[g_who[q]] = false;
@@ -96320,6 +96431,7 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
     b = g_juggDone[x];       g_juggDone[x] = g_juggDone[y];    g_juggDone[y] = b;
     b = g_juggUsed[x];       g_juggUsed[x] = g_juggUsed[y];    g_juggUsed[y] = b;
     b = g_psyDone[x];        g_psyDone[x] = g_psyDone[y];      g_psyDone[y] = b;
+    b = g_psyRedoMust[x];    g_psyRedoMust[x] = g_psyRedoMust[y]; g_psyRedoMust[y] = b;
     b = g_guessRoleDone[x];  g_guessRoleDone[x] = g_guessRoleDone[y]; g_guessRoleDone[y] = b;
     b = g_cultDeclDone[x];   g_cultDeclDone[x] = g_cultDeclDone[y]; g_cultDeclDone[y] = b;
     b = g_rascalActive[x];   g_rascalActive[x] = g_rascalActive[y]; g_rascalActive[y] = b;
@@ -96364,6 +96476,7 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
     t = g_gossipDay[x];      g_gossipDay[x] = g_gossipDay[y];   g_gossipDay[y] = t;
     t = g_psyDay[x];         g_psyDay[x] = g_psyDay[y];        g_psyDay[y] = t;
     t = g_psyLockDay[x];     g_psyLockDay[x] = g_psyLockDay[y]; g_psyLockDay[y] = t;
+    t = g_psyRedoFrom[x];    g_psyRedoFrom[x] = g_psyRedoFrom[y]; g_psyRedoFrom[y] = t;
     t = g_guessRoleDay[x];   g_guessRoleDay[x] = g_guessRoleDay[y]; g_guessRoleDay[y] = t;
     t = g_rascalRole[x];     g_rascalRole[x] = g_rascalRole[y]; g_rascalRole[y] = t;
     t = g_pedantTokenSource[x]; g_pedantTokenSource[x] = g_pedantTokenSource[y]; g_pedantTokenSource[y] = t;
@@ -121832,6 +121945,8 @@ void BOTC_Deal () {
         g_psyDone[i] = false;
         g_psyDay[i] = -1;
         g_psyLockDay[i] = -1;
+        g_psyRedoFrom[i] = 0;             // 精神病患者：驳回重选（用户 2026-12-25）
+        g_psyRedoMust[i] = false;
         g_moonClaimed[i] = false;         // 月之子：新一局重新获得声称机会
         g_klutzClaimed[i] = false;        // 呆瓜：新一局重新获得声称机会
         g_alsaOpen[i] = false;
@@ -129709,7 +129824,7 @@ bool BOTC_Tick_Func (bool testConds, bool runActions) {
         }
     }
     // 贞洁者 × 间谍、魔像 × 陌客：5 秒未答时按弹窗缓存的真实角色类型结果作答。
-    if ((g_judgeKind == 10 || g_judgeKind == 11) && g_judgeAskSec > 0) {
+    if ((g_judgeKind == 10 || g_judgeKind == 11 || g_judgeKind == 37) && g_judgeAskSec > 0) {
         g_judgeAskSec -= 1;
         if (g_judgeAskSec <= 0 && g_judgeTimeoutAns >= 0) {
             BOTC_JudgeAnswer(g_judgeTimeoutAns);
