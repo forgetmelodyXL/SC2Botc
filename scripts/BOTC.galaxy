@@ -5347,6 +5347,8 @@ string BOTC_JinxTitle (int i);
 void   BOTC_LegacyRender (int p);
 void   BOTC_LegacyPanelHide ();
 void   BOTC_LegacyPanelRender ();
+int    BOTC_LegListCount ();            // 【传奇/奇遇列表】当前模式下的候选条数
+int    BOTC_LegListRole (int idx);      // 【传奇/奇遇列表】第 idx 条的角色号（-1 = 空行）
 void   BOTC_LegacyPageUp ();           // 【传奇/奇遇面板·翻页】▲
 void   BOTC_LegacyPageDown ();         // 【传奇/奇遇面板·翻页】▼
 void   BOTC_LegacyRowToggle (int i);
@@ -21598,6 +21600,37 @@ int BOTC_LegMidRole (int idx) {
     return -1;
 }
 
+// 【传奇/奇遇列表 · 统一取值】（用户 2026-12-25）：面板与翻页都从这里取条数与角色号，
+//   避免条数和行内容各写一份、以后漏改一处。
+//   局内只列中途白名单（177 / 183）；赛前的板 18「毕业考试」只列骗人精（182），
+//   天使 177 / 革命者 178 / 邪恶茶会 173 虽然仍挂在 g_boardLegacy 里（称号侧按数据表判定），
+//   但不再出现在赛前面板候选里；其它剧本照旧按本剧本的传奇清单列出。
+int BOTC_LegListCount () {
+    if (g_legMid) {
+        return BOTC_LegMidCount();
+    }
+    if (g_board == 18) {
+        return 1;
+    }
+    return g_boardLegacyN[g_board];
+}
+
+int BOTC_LegListRole (int idx) {
+    if (idx < 0) {
+        return -1;
+    }
+    if (g_legMid) {
+        return BOTC_LegMidRole(idx);
+    }
+    if (g_board == 18) {
+        if (idx == 0) {
+            return 182;
+        }
+        return -1;
+    }
+    return g_boardLegacy[(g_board * 8) + idx];
+}
+
 void BOTC_LegacyPanelRender () {
     int i;
     int r;
@@ -21607,12 +21640,7 @@ void BOTC_LegacyPanelRender () {
     int perPage;
     int idx;
     perPage = 6;
-    if (g_legMid) {
-        total = BOTC_LegMidCount();
-    }
-    else {
-        total = g_boardLegacyN[g_board];
-    }
+    total = BOTC_LegListCount();
     pages = (total + perPage - 1) / perPage;
     if (pages <= 0) {
         pages = 1;
@@ -21649,16 +21677,11 @@ void BOTC_LegacyPanelRender () {
             DialogControlSetVisible(g_legRowBtn[i], PlayerGroupSingle(g_teller), false);
             continue;
         }
-        if (g_legMid) {
-            r = BOTC_LegMidRole(idx);
-            if (r < 0) {
-                DialogControlSetVisible(g_legRowName[i], PlayerGroupSingle(g_teller), false);
-                DialogControlSetVisible(g_legRowBtn[i], PlayerGroupSingle(g_teller), false);
-                continue;
-            }
-        }
-        else {
-            r = g_boardLegacy[(g_board * 8) + idx];     // 每剧本槽位从 4 升到 6
+        r = BOTC_LegListRole(idx);
+        if (r < 0) {
+            DialogControlSetVisible(g_legRowName[i], PlayerGroupSingle(g_teller), false);
+            DialogControlSetVisible(g_legRowBtn[i], PlayerGroupSingle(g_teller), false);
+            continue;
         }
         g_legRowRole[i] = r;
         libNtve_gf_SetDialogItemText(g_legRowName[i], TextWithColor(StringToText(g_roleName[r]), BOTC_RoleTeamColor(r)), PlayerGroupSingle(g_teller));
@@ -21685,12 +21708,7 @@ void BOTC_LegacyPageUp () {
 void BOTC_LegacyPageDown () {
     int total;
     int pages;
-    if (g_legMid) {
-        total = BOTC_LegMidCount();
-    }
-    else {
-        total = g_boardLegacyN[g_board];
-    }
+    total = BOTC_LegListCount();
     pages = (total + 5) / 6;
     if (pages <= 0) {
         pages = 1;

@@ -151,7 +151,10 @@ class FiddlerMidGameOnlyTests(unittest.TestCase):
         self.assertIn("return 177;", role)
         self.assertIn("return 183;", role)
         panel = function_body(self.script, "void BOTC_LegacyPanelRender () {")
-        self.assertIn("r = BOTC_LegMidRole(idx);", panel)
+        # 2026-12-25：面板改为统一走 BOTC_LegListRole()，中途白名单由它转发到 BOTC_LegMidRole()。
+        self.assertIn("r = BOTC_LegListRole(idx);", panel)
+        listing = function_body(self.script, "int BOTC_LegListRole (int idx) {")
+        self.assertIn("return BOTC_LegMidRole(idx);", listing)
         self.assertNotIn("r = 177 + idx;", panel)
 
     def test_player_side_legacy_table_scans_to_183(self) -> None:
@@ -299,7 +302,7 @@ class FiddlerAutomationTests(unittest.TestCase):
         mid = function_body(self.script, "int BOTC_LegMidRole (int idx) {")
         self.assertIn("return 183;", mid)
         render = function_body(self.script, "void BOTC_LegacyPanelRender () {")
-        self.assertIn("BOTC_LegMidRole(idx)", render)
+        self.assertIn("BOTC_LegListRole(idx)", render)
         toggle = function_body(self.script, "void BOTC_LegacyRowToggle (int i) {")
         self.assertIn("if (r == 183) {", toggle)
         self.assertIn("BOTC_FiddlerStart();", toggle)

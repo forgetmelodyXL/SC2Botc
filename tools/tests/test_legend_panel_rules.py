@@ -124,5 +124,78 @@ class LegendButtonTextTests(unittest.TestCase):
         self.assertLess(mid, pre)
 
 
+class LegendListScope:
+    """给 BOTC_LegListCount() / BOTC_LegListRole() 准备一份最小全局状态。"""
+
+    def __init__(self, board: int, mid: bool, legacy: list[tuple[int, int]] | None = None) -> None:
+        self.scope: dict = {
+            "g_board": board,
+            "g_legMid": mid,
+            "g_boardLegacyN": Array(151, "g_boardLegacyN"),
+            "g_boardLegacy": Array(1208, "g_boardLegacy"),
+        }
+        for index, role in legacy or []:
+            self.scope["g_boardLegacy"].set((board * 8) + index, role)
+        self.scope["g_boardLegacyN"].set(board, len(legacy or []))
+
+    def count(self) -> int:
+        return run_function_body(
+            executable_body("BOTC_LegListCount"),
+            self.scope,
+            {"BOTC_LegMidCount": lambda: 2},
+        )
+
+    def role(self, idx: int) -> int:
+        return run_function_body(
+            executable_body("BOTC_LegListRole"),
+            self.scope,
+            {"BOTC_LegMidCount": lambda: 2, "BOTC_LegMidRole": self.mid_role},
+            ["idx"],
+            [idx],
+        )
+
+    @staticmethod
+    def mid_role(idx: int) -> int:
+        return {0: 177, 1: 183}.get(idx, -1)
+
+
+class Board18PreGameListTests(unittest.TestCase):
+    """② 板 18 赛前列表只留骗人精（182），其余传奇 / 奇遇不出现。"""
+
+    def test_board_18_pre_game_lists_only_fibbin(self) -> None:
+        # 数据层面板 18 仍是 182 + 173 / 177 / 178（BOTC_BoardLegacyAddAll 追加），
+        # 但赛前列表这一层只放 182。
+        state = LegendListScope(BOARD_18, False, [(0, 182), (1, 173), (2, 177), (3, 178)])
+        self.assertEqual(state.count(), 1)
+        self.assertEqual(state.role(0), 182)
+        self.assertEqual(state.role(1), -1)
+
+    def test_other_boards_keep_their_legend_list(self) -> None:
+        state = LegendListScope(1, False, [(0, 173), (1, 177), (2, 178)])
+        self.assertEqual(state.count(), 3)
+        self.assertEqual([state.role(i) for i in range(3)], [173, 177, 178])
+
+    def test_mid_game_list_still_uses_the_whitelist(self) -> None:
+        state = LegendListScope(1, True, [(0, 173)])
+        self.assertEqual(state.count(), 2)
+        self.assertEqual([state.role(i) for i in range(2)], [177, 183])
+
+    def test_board_18_data_table_untouched(self) -> None:
+        # 称号侧仍按 g_boardLegacy / g_legacyOn 判定，所以数据表不删 173 / 177 / 178。
+        self.assertIn("g_boardLegacyN[18] = 1;", RAW)
+        self.assertIn("g_boardLegacy[(18 * 8) + 0] = 182;", RAW)
+        self.assertIn("BOTC_BoardLegacyAddAll(173);", RAW)
+        self.assertIn("BOTC_BoardLegacyAddAll(177);", RAW)
+        self.assertIn("BOTC_BoardLegacyAddAll(178);", RAW)
+
+    def test_panel_and_pager_share_the_same_list(self) -> None:
+        render = body("BOTC_LegacyPanelRender")
+        self.assertIn("total = BOTC_LegListCount();", render)
+        self.assertIn("r = BOTC_LegListRole(idx);", render)
+        pager = body("BOTC_LegacyPageDown")
+        self.assertIn("total = BOTC_LegListCount();", pager)
+        self.assertNotIn("g_boardLegacyN[g_board]", render + pager)
+
+
 if __name__ == "__main__":
     unittest.main()
