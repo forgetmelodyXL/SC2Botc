@@ -1,4 +1,4 @@
-﻿{
+{
   "schema_version": 2,
   "index": 95,
   "name": "炼金术士",
@@ -124,7 +124,7 @@
     {
       "kind": "custom",
       "id": "jinx7_deal_draw",
-      "notes": "随机配板 BOTC_AlcJinxDealPrepare 从本剧本爪牙池（去重，与说书人面板同一份清单）抽一次「本应获得的爪牙能力」；命中 18/42/75/93/140/162/180 时记成相克局（BOTC_AlcJinxRole）。召唤师那条相克优先，同一局只命中一条。"
+      "notes": "随机配板 BOTC_AlcJinxDealPrepare 从本剧本爪牙池（去重，与说书人面板同一份清单）抽一次「本应获得的爪牙能力」；命中 18/42/75/93/140/162/180 时记成相克局（BOTC_AlcJinxRole）。召唤师那条相克优先；设置阶段型分支（20 / 39 / 126 / 147）同样优先，剧本含这四个之一时 BOTC_AlcJinxDealPrepare 开头直接 return，同一局只命中一条。"
     },
     {
       "kind": "custom",
@@ -150,11 +150,16 @@
       "kind": "custom",
       "id": "jinx7_panel_blacklist",
       "notes": "BOTC_AlcJinxBorrowBanned 把 18/42/75/93/140/162/180 从说书人「给炼金术士选能力」面板黑名单掉：BOTC_AlcBorrowOpen 隐藏按钮、BOTC_PickChoose 的模式 21 拒绝落地、BOTC_PickModeRoleAllowed 的模式 21 不列候选。"
+    },
+    {
+      "kind": "custom",
+      "id": "stage_minion_fixed_at_deal",
+      "notes": "剧本含男爵 20 / 教父 39 / 赶尸人 126 / 限 147 之一时，配板阶段随机固定本局获得哪一个（BOTC_AlchemistStagePick，教父方向同时掷定）；数量效果由 BOTC_AlchemistStageCompose / BOTC_AlchemistStageSeatSync 真正落到座位（男爵 +2 外来者、教父 ±1、赶尸人 -1、限按 0/1/2/3 概率表取绝对值并抑制其它 ± 修正），开局校验 BOTC_StartCompCheck 读 BOTC_AlchemistStageHas 保持同一份记录。BOTC_AlchemistStageGrant 写 g_alcBorrowBy、打 token 123、把魔典行改成该爪牙并私聊告知，首夜不再弹选择面板。剧本同时含 150 时让位给召唤师相克；与真身同名角色按两份叠加。"
     }
   ],
   "randomness": {
-    "declared": false,
-    "notes": ""
+    "declared": true,
+    "notes": "剧本含男爵 20 / 教父 39 / 赶尸人 126 / 限 147 之一时，配板阶段等概率四选一决定本局获得的设置阶段型能力（教父的 ±1 方向同时 50/50 掷定），换局重掷；这是把官方「说书人在设置阶段选择」落到随机配板的约定，与气球驾驶员 / 哨兵等设置调整角色同口径，不再等首夜由说书人挑。"
   },
   "implementation": {
     "required_functions": [
@@ -173,7 +178,14 @@
       "BOTC_AlcGuessRole",
       "BOTC_AlcGuessRoleAllowed",
       "BOTC_AlcJinxBorrowBanned",
-      "BOTC_AlcOrganJinxSync"
+      "BOTC_AlcOrganJinxSync",
+      "BOTC_AlchemistStageBranch",
+      "BOTC_AlchemistStagePick",
+      "BOTC_AlchemistStageHas",
+      "BOTC_AlchemistStageEnsure",
+      "BOTC_AlchemistStageCompose",
+      "BOTC_AlchemistStageSeatSync",
+      "BOTC_AlchemistStageGrant"
     ],
     "required_symbols": [
       "g_roleName[95]",
@@ -203,7 +215,11 @@
     "街头风琴手：也不真正获得能力；配板强制在场；两人都清醒时按通用「醉酒」token 给双方各打一枚，已醉酒 / 中毒的一方不再额外叠加。",
     "7 只全部从说书人「给炼金术士选能力」面板黑名单掉（隐藏按钮 + 模式 21 拒绝落地 + 候选不列）。",
     "没有命中相克时，随机配板抽到的爪牙能力在配板收尾固定并直接告知，首夜不再由说书人挑。",
-    "召唤师相克优先：剧本同时含 95 与 150 时这条不生效，两条不会互相覆盖。"
+    "召唤师相克优先：剧本同时含 95 与 150 时这条不生效，两条不会互相覆盖。",
+    "剧本含男爵 20 时，配板阶段随机固定为男爵：外来者 +2、镇民 -2 真正落到座位，开局配比校验与配板结果一致。",
+    "教父 39 的 ±1 方向在配板时掷定；赶尸人 126 为外来者 -1、镇民 +1；限 147 按 0/1/2/3 概率表取绝对值并抑制其它 ± 修正。",
+    "与真身同名角色按两份叠加（真男爵 +2 与炼金男爵 +2 共 +4）；剧本同时含召唤师 150 时由相克接管，同一局只命中一条。",
+    "获得后按真实持有生效：教父的首夜外来者信息与外来者白天死亡当晚击杀、赶尸人的邻座活尸、限的大限都照常触发。"
   ],
   "acceptance": [
     "开局获得一个爪牙角色的能力。",
@@ -225,6 +241,10 @@
     "街头风琴手：也不真正获得能力；配板强制在场；两人都清醒时按通用「醉酒」token 给双方各打一枚，已醉酒 / 中毒的一方不再额外叠加。",
     "7 只全部从说书人「给炼金术士选能力」面板黑名单掉（隐藏按钮 + 模式 21 拒绝落地 + 候选不列）。",
     "没有命中相克时，随机配板抽到的爪牙能力在配板收尾固定并直接告知，首夜不再由说书人挑。",
-    "召唤师相克优先：剧本同时含 95 与 150 时这条不生效，两条不会互相覆盖。"
+    "召唤师相克优先：剧本同时含 95 与 150 时这条不生效，两条不会互相覆盖。",
+    "剧本含男爵 20 时，配板阶段随机固定为男爵：外来者 +2、镇民 -2 真正落到座位，开局配比校验与配板结果一致。",
+    "教父 39 的 ±1 方向在配板时掷定；赶尸人 126 为外来者 -1、镇民 +1；限 147 按 0/1/2/3 概率表取绝对值并抑制其它 ± 修正。",
+    "与真身同名角色按两份叠加（真男爵 +2 与炼金男爵 +2 共 +4）；剧本同时含召唤师 150 时由相克接管，同一局只命中一条。",
+    "获得后按真实持有生效：教父的首夜外来者信息与外来者白天死亡当晚击杀、赶尸人的邻座活尸、限的大限都照常触发。"
   ]
 }

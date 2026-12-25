@@ -43,7 +43,16 @@
 - 说书人看到：选角面板里没有间谍 / 寡妇；私聊提示按相克改判“该角色一定在场”，需要说书人手工调整魔典；不会出现“借到了却不能用”的中间态。
 - 玩家看到：只收到“你得知〈借到的爪牙〉”，不会收到间谍 / 寡妇；他本人魔典仍显示炼金术士。
 
-### 1.3 科学怪人 × 疯子的假能力（独立夜序）
+### 1.3 炼金术士的设置阶段型爪牙能力（配板随机固定）
+
+- 触发：剧本含炼金术士（95）且同时含男爵 20 / 教父 39 / 赶尸人 126 / 限 147 之一；剧本同时含 95 与 150 时由「炼金术士 × 召唤师」相克接管，本分支不参与（`BOTC_AlchemistStageBranch()`）。
+- 随机：`BOTC_AlchemistStagePick()` 只在本局剧本真的含该角色时进入候选，等概率四选一；教父的 ±1 方向同时用 `RandomInt(1, 2)` 掷定并写 `g_alcStageGfPlus`。
+- 落座：`BOTC_AlchemistStageCompose()` 在 `BOTC_SetupAdjustRun()` 里、巡山人 / 唱诗男孩收尾之后执行 —— 男爵 `+2` 外来者、教父 `±1`、赶尸人 `-1`（差值为正时把镇民换成剧本里的外来者，为负时把外来者换成剧本里的镇民，同步 `g_scrUsed`）；限改成 `BOTC_KazOutsiderRoll(maxOut, 147)` 的**绝对值**（0 / 1 / 2 / 3 概率表），其它 ± 修正本局不再叠加。军团 / 无神论 / 卡扎力 / 堤丰之首 / 真限局口径另算，只私聊说明不叠加。
+- 发放：`BOTC_AlchemistStageGrant()` 写 `g_alcBorrowBy`、打 token 123、把说书人真值行改成该爪牙、私聊告知本人「你获得的能力是【X】」；`BOTC_ConfirmDeal()` 再调一次（幂等，只补状态不重复私聊）。首夜不再弹「选择借到的爪牙」面板（魔典标记已不是 95）。
+- 校验：`BOTC_StartCompCheck()` 读同一份记录（`BOTC_AlchemistStageHas()` / `g_alcStageGfPlus`），借到限时与真限同口径 `skipOut`；与真身同名角色按两份叠加（真男爵 +2 与炼金男爵 +2 共 +4）。
+- 真假：只认 `BOTC_SeatOfRole(95)`（真身）；酒鬼 / 提线木偶 / 悟道者「以为自己是炼金术士」不算，也不发放、不改配比。
+
+### 1.4 科学怪人 × 疯子的假能力（独立夜序）
 
 - 前提：剧本角色列表上有科学怪人（132，`BOTC_RoleOnBoard(132)`，不要求本局真的在场），
   且场上有疯子（`BOTC_RealLunaticSeat()`：真身 38、哲学疯子、食人族吃到 38、借到 38 都算）。
@@ -71,7 +80,7 @@
 - 一次性：假能力角色若是 `g_roleAct == 5`（祖母 22 / 灵言师 85 / 小精灵 91 等）只演发放当夜一次；
   自定义角色按自己的插入键判断（只有首夜键的一次性角色不跨夜重复）。
 
-### 1.4 唤醒与说书人私聊（手动 / 自动一致）
+### 1.5 唤醒与说书人私聊（手动 / 自动一致）
 
 - 自动：`BOTC_AutoWakeNext()` 在 `BOTC_WakeToggle(best)` 成功、`g_awake[best]` 为真后统一调用
   `BOTC_TellerPmTo(chatTo)`；书生 / 疯子×书生 / 狸猫 / 赋予能力 / 假能力等独立夜序同样各自调用。
@@ -125,7 +134,7 @@
   - `BOTC_CompPlanReset()` / `BOTC_CompPlanNote()` / `BOTC_CompPlanBuild(n)`：输入 `g_cp*`（基础名额 + 男爵 / 教父 / 方古 / 亡骨魔 / 饕餮 / 赶尸人 / 气球驾驶员 / 隐士 / 哨兵 / 任意数量外来者 / 堤丰 / 军团 / 无神论），先加总所有变化，再按「善良座位上限 → 剧本外来者池上限」两次收敛，输出 `g_cpOc / g_cpTc / g_cpMc / g_cpGoodSeats`。善良座位数按结构区分：普通局 `n - mc - 1`、军团局 `n - lg`、无神论 `n`。
   - `BOTC_CompPlanFlush(who)`：只播**实际生效**的设置调整（夹断 / 未生效 / `-0` 都写明，不允许先播随机值再播调整值），不再播「【配比】最终：…」汇总；配比汇总只在收尾（巡山人 / 唱诗男孩 / 卡扎力 / 召唤师 / 赏金猎人）之后由 `BOTC_CompFinalActual(who)` 按座位真身重数一遍，播唯一一条「【配比】实际发放：…」。随机一键发牌与手动配板（含【随机选择】/【发给座位】）同一口径，没有调整时 `BOTC_CompPlanFlush()` 不播任何内容。
   - `BOTC_CompTyphonBlock(evilN)`：堤丰之首的「邪恶相邻、恶魔居中」，恶魔留在第 0 格、其余爪牙先左后右贴住恶魔，两条路径共用（旧手动路径完全不重排，开局 ⑧ 必拦）。
-  - `BOTC_SetupAdjustRun(ocTarget)`：无神论纯善良（邪恶座位换成不在场善良角色）→ 卡扎力 → 召唤师 → 炼金术士木偶 → 木偶假身份 → 气球驾驶员×提线木偶 → `BOTC_RangerEnsure()`（巡山人→落难少女）→ `BOTC_ChoirboyEnsure()`（唱诗男孩→国王）→ 堤丰播报 → `BOTC_MarionetteSync()` → 赏金猎人转邪恶。顺序与旧的 `BOTC_Deal` 收尾完全一致，`BOTC_RsApply` 也走同一入口。
+  - `BOTC_SetupAdjustRun(ocTarget)`：无神论纯善良（邪恶座位换成不在场善良角色）→ 卡扎力 → 召唤师 → 炼金术士木偶 → 木偶假身份 → 气球驾驶员×提线木偶 → `BOTC_RangerEnsure()`（巡山人→落难少女）→ `BOTC_ChoirboyEnsure()`（唱诗男孩→国王）→ `BOTC_AlchemistStageEnsure()`（炼金术士的设置阶段型爪牙能力）→ 堤丰播报 → `BOTC_MarionetteSync()` → 赏金猎人转邪恶。顺序与旧的 `BOTC_Deal` 收尾完全一致，`BOTC_RsApply` 也走同一入口。
   - `BOTC_DealAbort(why)`：抽不到恶魔 / 爪牙 / 镇民时清空 `g_mark` 与 `g_scrUsed`、`g_dealConfirmed = false`、`BOTC_GrimResetPerPlayer()`，并私聊「本次发牌未完成…魔典已回滚」，不再留半成品魔典。
   配套修正：手动配板也会掷隐士 -1（`BOTC_RsOpen()` 补 `g_hermitMinus`，旧实现只让随机一键掷）；外来者兜底改用 `BOTC_PickBoardRoleKind(1, -1)`（不再绕过去重 / 克星互斥 / 5%），且 `outPoolN` 的计数口径与抽取口径一致；军团局 `tc/oc` 不再被 `maxOc` 重算覆盖；小怪宝把恶魔格改爪牙时补抽到男爵 / 教父也参与配比；自定义角色 `+N 爪牙` 同步前移善良发座起点 `pos`（旧写法会被发座覆盖回镇民），数量修正只在真正生效时播报；无神论者钉入不再顶掉气球驾驶员 / 村夫 / 罂粟种植者 / 失忆者；村夫固定 1 + 摇到的数（含 40% 分支的 1 名）；提线木偶移动改为**交换两格真实身份**（`g_mark` 互换 + 118 随行 + 179 / 隐士记录随行），不再只搬 token；赏金猎人无可转目标时不再要求「邪恶」token（`BOTC_BountyTargetExists()`）。用例见 `tools/tests/test_deal_comp_consistency.py`（32 条）。
 

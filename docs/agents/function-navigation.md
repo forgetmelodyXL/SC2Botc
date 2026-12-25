@@ -12,6 +12,7 @@
 - 座位：`BOTC_PosOf()`、`BOTC_BuildSeatList()`、`BOTC_AfterSeatChange()`。
 - 中途退出 / 说书人退出：`BOTC_LeftCheck()`、`BOTC_TellerLeftHandover()`、`BOTC_ClearLeftSeats()`。
 - 身份能力：`BOTC_SeatTrueRole()`、`BOTC_SetSeatRole()`、`BOTC_HasAbility()`、`BOTC_AbilityWorks()`、`BOTC_AbilitySeat()`、`BOTC_AbilityInPlay()`、`BOTC_SeatImpaired()`、`BOTC_SourceGoneCleanup()`。
+- 炼金术士设置阶段型能力（95 × 20 / 39 / 126 / 147）：`BOTC_AlchemistStageBranch()`、`BOTC_AlchemistStagePick()`、`BOTC_AlchemistStageHas()`、`BOTC_AlchemistStageEnsure()`、`BOTC_AlchemistStageCompose()`、`BOTC_AlchemistStageSeatSync()`、`BOTC_AlchemistStageGrant()`；配板收尾 `BOTC_SetupAdjustRun()` / `BOTC_ConfirmDeal()`，校验 `BOTC_StartCompCheck()`。
 - 角色数据：`BOTC_GrimInitData()`、`BOTC_InitRoleTexts()`、`BOTC_BoardHasRole()`、`BOTC_RoleOnBoard()`。
 - 剧本角色表：`BOTC_PanelToggle()`、`BOTC_AbilityOpen()`、`BOTC_AbNewRender()`、`BOTC_AbClose()`、`BOTC_BuildAbNew()`（旧贴图面板与自绘面板已删除，不要再补 `BuildAbility` / `BuildRoleList` 一类入口）。
 - 板子：`BOTC_BoardOpen()`、`BOTC_BoardRender()`、`BOTC_BoardPick()`、`BOTC_BoardFinish()`、`BOTC_BoardSwitch()`、`BOTC_BoardManualWakeOnly()`、`BOTC_BoardManualOnly()`、`BOTC_BoardManualNotice()`。
