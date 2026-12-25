@@ -240,8 +240,9 @@
 - 互斥：`BOTC_DeclareRender()` 对每个座位**双向**写 `g_declareBtn` / `g_dclaimBtn` 的可见性
   （死 → 只显示死后、活 → 只显示声称），同一玩家永远只看到一组；`BOTC_PmPickApply()` 的选座模式收起死后入口；
   `BOTC_PickFilter()` 每次打开任何身份面板前按玩家收起 `g_dcSlot*` 并清空快照。
-- 板 18（毕业考试）沿用同一套控件：入口照常打开，选中身份后只发一条公开声明，不自动判定、不弹结算面板。
-- 回归守卫：`tools/tests/test_graduation_claim_entry.py`。
+- 板 18（毕业考试）沿用同一套控件与同一条 mode 3 分发（2026-12-26）：入口照常打开、选身份与座位照常、
+  公聊声称照常，只有各入口末尾的自动判定由 `BOTC_ClaimManualSkip()` 静默跳过并私聊说书人「本剧本需手动处理」。
+- 回归守卫：`tools/tests/test_graduation_claim_entry.py`、`tools/tests/test_graduation_claim_manual.py`。
 
 ### 2.8 毕业考试（板 18）· 局内说书人工具入口关闭（2026-12-25）
 

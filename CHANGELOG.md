@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-26
+
+### 行为变更
+- 【毕业考试（18）· 声称 / 猜测改为与其它剧本同流程，只停自动判定】（用户 2026-12-26，取代 2026-12-25「选中身份只发一条公开声明」的口径）本板的【声称 / 猜测】与【死后声称】不再在选中身份那一刻收口：面板照常弹出、存活与已公开死亡的玩家都能正常选身份 → 点头像选座位 → 公聊声称，冷却、每日次数、按钮可见性与座位号 / 死亡状态校验一律与其它剧本相同。只有各入口末尾的「自动判定」按新增的 `BOTC_ClaimManualSkip()`（内部仍只判 `BOTC_BoardManualOnly()`）静默跳过：不自动结算、不自动判胜、不发 token、不给结果 —— 猎手的判定框与自动击杀（`BOTC_SlayAsk`）、精神病患者的驳回询问与结算（`BOTC_PsyAsk` / `BOTC_PsyRedoAsk`）、月之子 / 呆瓜的死亡选择结算（`g_moonPick` / `BOTC_KlutzTargetEvil` / `BOTC_ShowWin`）、猜书生的共享机会与 token 171、猜醉酒的 token 130 与作答面板、猜落难的判胜与「已被猜测」102、戏法师的自动比对与判胜、炼金术士的结果记录、杂耍艺人的「猜对几个」记账与干扰标记、维齐尔的自动统计票数提示、哥布林的自动判胜记账（`g_goblinClaim`）、异教领袖的 20 秒全员投票（`BOTC_CultStart`）都不再执行；每一步停手都改为给说书人一条私聊「【声称】座位X …（本剧本需手动处理）」。`BOTC_PickChoose()` 的 mode 3 不再按板号提前收口，`BOTC_DeclareClick()` / `BOTC_DClaimClick()` 不提前 return；旧的「只发公聊声明」函数（`BOTC_ClaimManualDeclare`）整块删除，只保留一道闸门、不再两套并存。自定义角色声称的板 18 专用拦截同样撤掉（该入口本身只属于自定义剧本板 7）。本板其它静默项未动：`BOTC_ShowWin()` 的静默拦胜、token 自动分配、入夜提醒、说书人工具面板封锁与换座位状态重映射全部保持原样。新增 `tools/tests/test_graduation_claim_manual.py`（32 条：每个入口在板 18 都只公聊 + 只私聊说书人、判定框 / 判胜 / token / 结果一律不出现、冷却与每日次数照常消耗，其它剧本同一函数照常弹判定与结算，闸门只认板号开关），改写 `tools/tests/test_graduation_claim_entry.py`、`tools/tests/test_graduation_manual_rules.py`、`tools/tests/test_custom_role_claim.py`，同步 `docs/agents/game-flow.md`、`docs/agents/ui-and-sessions.md`、`docs/agents/graduation-exam-board-plan.md`、`docs/agents/regression.md`、`docs/agents/function-navigation.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+
 ## 2026-12-25
 
 ### 新功能

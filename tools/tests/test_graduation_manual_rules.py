@@ -3,7 +3,8 @@
 用户口径（只对板 18 生效，其它剧本行为不变）：
     ① 自动唤醒与手动唤醒按钮都禁用，两条提醒都让说书人改用【发起私聊】；
     ② 所有角色死亡触发能力与白天声称的**自动化**都关掉（不弹判定 / 输入面板、不自动结算）；
-       声称入口本身保留（2026-12-25 放开）：存活与死后都能点，选中身份只发一条公开声明；
+       声称入口本身保留（2026-12-25 放开，2026-12-26 改为与其它剧本同流程）：
+       存活与死后都能点开面板、选身份与座位、正常公聊声称，只有自动判定被跳过；
        死亡触发能力自 2026-12-25 起连说书人私聊提醒也不发（全静默、仍由说书人手动结算）；
     ③ 锁定自动胜负结算，胜负必须由说书人手动宣布；
     ④ 点说书人座位只提示「无法使用技能」，不允许用该座位发动技能；
@@ -375,7 +376,7 @@ class DeathTriggerRuleTests(unittest.TestCase):
 
 
 class DayClaimRuleTests(unittest.TestCase):
-    """② 白天声称：入口保留（存活 / 死后都能点），选中身份只发公开声明，不自动结算。"""
+    """② 白天声称：入口保留（存活 / 死后都能点），面板与选择照常，只跳过自动判定。"""
 
     def claim_scope(self) -> dict:
         return {
@@ -630,8 +631,10 @@ class BoardOnlyScopeTests(unittest.TestCase):
             "BOTC_RsRandom",
             "BOTC_StartCompCheck",
             "BOTC_GameStart",
-            # 2026-12-25：声称入口保留，闸门从「点击按钮」下移到「选中身份」的统一分发里。
-            "BOTC_PickChoose",
+            # 2026-12-26：声称入口与面板选择照常，闸门从「选中身份」下移到各入口的自动判定处
+            #   （猎手 / 精神病患者 / 月之子 / 呆瓜 / 猜书生 / 猜醉酒 / 落难少女 / 戏法师 /
+            #   炼金术士 / 杂耍艺人 / 哥布林 / 异教领袖），用例见 test_graduation_claim_manual.py。
+            "BOTC_ClaimManualSkip",
         ]
         for name in names:
             with self.subTest(func=name):

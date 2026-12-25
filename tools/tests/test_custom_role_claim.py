@@ -4,7 +4,8 @@
   1. 一次点击 = 一次公开声明，不进入选目标流程，不写魔典 / token / 身份能力层；
   2. 每人每角色每天最多一次（日期戳比对 g_dayNum，次日自动清零，不同角色各算各的）；
   3. 每次声明都走全局 15 秒声称冷却（BOTC_DeclareCdSet 的 30 拍）；
-  4. 提名阶段（g_phase 1..6）可用，与猎手同口径；毕业考试 / 夜晚 / 小提琴手讨论期沿用拦截；
+  4. 提名阶段（g_phase 1..6）可用，与猎手同口径；夜晚 / 小提琴手讨论期沿用拦截；
+     毕业考试（18）自 2026-12-26 起与其它剧本同流程，不再单独拦自定义角色声称；
   5. 声称面板第三行独立控件（Y=338，一行 10 格），不复用 50..63 与身份网格 0..49；
   6. 标题固定「声称一个身份（内置 a 项 / 自定义 b 项）」，a / b 取实际显示条数；
   7. 编辑器勾选仅 team 0..3 显示，传奇 / 奇遇复位并隐藏；Bank 键 cl{ID}，无键按关闭；
@@ -426,12 +427,14 @@ class ClaimDoTests(unittest.TestCase):
         h.call("BOTC_CustomClaimDo", TELLER, 301)
         self.assertEqual(h.pubs, [])
 
-    def test_manual_board_blocks(self) -> None:
+    def test_manual_board_no_longer_blocks_claim(self) -> None:
+        # 2026-12-26：板 18 的声称与其它剧本完全一致，自定义角色声称（本入口只属于自定义剧本 7）
+        # 不再维护板 18 专用拦截，以免出现第二套「只发公聊」的口径。
         h = self.h
         h.funcs["BOTC_BoardManualOnly"] = lambda: True
         h.call("BOTC_CustomClaimDo", TELLER, 301)
-        self.assertEqual(h.pubs, [])
-        self.assertTrue(any("毕业考试" in s for s in h.notices), h.notices)
+        self.assertEqual(len(h.pubs), 1, h.pubs)
+        self.assertFalse(any("毕业考试" in s for s in h.notices), h.notices)
 
     def test_does_not_touch_grim_or_tokens(self) -> None:
         body = function_body("BOTC_CustomClaimDo")

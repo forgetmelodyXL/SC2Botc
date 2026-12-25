@@ -4708,8 +4708,8 @@ void   BOTC_BuildDClaimRow ();                 // 死后声称面板控件（6 �
 void   BOTC_DClaimRowHide (int p);             // 按玩家收起这一行并清空快照
 void   BOTC_DClaimSlot (int p, int r, int k, string lbl);   // 摆一格死后声称入口
 bool   BOTC_DClaimRowClick (int p, int c);     // 这一行的点击分发
-// 【毕业考试（18）· 声称只发声明】（用户 2026-12-25）：不做判定、不弹结算面板
-void   BOTC_ClaimManualDeclare (int p, int r);
+// 【毕业考试（18）· 声称/猜测只停自动判定】（用户 2026-12-26）：面板与记账照常，结果交回说书人
+bool   BOTC_ClaimManualSkip (int seat, string what);
 void   BOTC_BuildSlayAsk ();
 void   BOTC_HagAllClick ();
 void   BOTC_SlayAsk (int p, int q);
@@ -45005,12 +45005,9 @@ void BOTC_PickChoose (int ob, int idx) {
     }
     if (g_pickMode[ob] == 3) {
         DialogSetVisible(g_pickDlg, PlayerGroupSingle(ob), false);
-        // 【毕业考试（18）· 只发声明】（用户 2026-12-25）：本板声称入口照常打开，但选中哪个身份都只
-        //   播报一句公开声称，不进入下面的点头像 / 判定 / 输入弹窗分支（那些自动化在本板已停用）。
-        if (BOTC_BoardManualOnly()) {
-            BOTC_ClaimManualDeclare(ob, idx);
-            return;
-        }
+        // 【毕业考试（18）· 声称/猜测与其它剧本一致】（用户 2026-12-26）：本板不再在这里提前收口，
+        //   面板选择、点头像选座位、公聊声称与冷却 / 每日次数全部照常走下面这些分支；
+        //   只有各分支末尾的「自动判定」（结算 / 判胜 / token / 结果）由 BOTC_ClaimManualSkip() 静默跳过。
         // 【模式 3 同时服务白天声称与死后声称】（用户 2026-10-26）：
         //   点击入口上方已经从该玩家 64 格快照读出了真实角色，不能再按原始槽位
         //   二次映射。槽位 58 在白天是造谣者、在死亡面板却是呆瓜，硬映射会把
@@ -45093,9 +45090,13 @@ void BOTC_PickChoose (int ob, int idx) {
                 return;
             }
             g_goblinClaimDay[gobSeat] = g_nightNum;
-            g_goblinClaim[gobSeat] = true;
             BOTC_PubAnnounce(BOTC_NameStr(gobSeat) + " 公开声明自己是【哥布林】。");
             BOTC_DeclareCdSet(ob);
+            // 【毕业考试（18）】（用户 2026-12-26）：公聊声称与每日次数照常，只跳过自动判胜与说书人提示。
+            if (BOTC_ClaimManualSkip(gobSeat, "公开声明自己是【哥布林】。")) {
+                return;
+            }
+            g_goblinClaim[gobSeat] = true;
             // 【只有真哥布林能力才生效】（用户 2026-11-04）：任何人都能声称，但假声称 / 借不到能力的人
             //   不能给说书人「被处决就获胜」的错误提示；结算层在 BOTC_CheckWin 里另有 BOTC_AbilityWorks 兜底。
             //   假声称不再给说书人私聊提醒（用户 2026-11-04）。
@@ -45148,6 +45149,10 @@ void BOTC_PickChoose (int ob, int idx) {
             g_cultDeclDone[BOTC_PosOf(ob)] = true;   // 【今天这一次用掉了】（用户 2026-10-11）
             BOTC_PubAnnounce(BOTC_NameStr(BOTC_PosOf(ob)) + " 公开声称自己是【异教领袖】，提议所有人加入他的教派。");
             BOTC_DeclareCdSet(ob);
+            // 【毕业考试（18）】（用户 2026-12-26）：公聊声称与每日次数照常，只跳过 20 秒全员投票与自动判胜。
+            if (BOTC_ClaimManualSkip(BOTC_PosOf(ob), "公开声称自己是【异教领袖】，提议所有人加入他的教派。")) {
+                return;
+            }
             BOTC_CultStart(BOTC_PosOf(ob));
             return;
         }
@@ -55307,6 +55312,7 @@ void BOTC_VizierAskAnswer (int ans) {
 
 void BOTC_VizierClaim (int p) {
     int seat;
+    bool manual;
     if (p < 1 || p > 13) {
         return;
     }
@@ -55322,9 +55328,12 @@ void BOTC_VizierClaim (int p) {
     seat = BOTC_PosOf(p);
     BOTC_PubAnnounce(BOTC_NameStr(seat) + " 宣布使用维齐尔能力");
     BOTC_DeclareCdSet(p);
+    // 【毕业考试（18）】（用户 2026-12-26）：公开声称、每轮一次与冷却照常，只跳过自动统计票数的结果提示，
+    //   票数与能力是否生效全部由说书人自己看、自己裁定。
+    manual = BOTC_ClaimManualSkip(seat, "宣布使用维齐尔能力。");
     // 【只有真有能力的人才提醒】（用户 2026-11-04）：任何人都能公开声称维齐尔，假声称不写私聊；
     //   真身 / 借到该能力的人按是否中毒醉酒区分提醒。
-    if (BOTC_HasAbility(seat, 141)) {
+    if (!manual && BOTC_HasAbility(seat, 141)) {
         if (g_vizierSeat >= 2 && g_vizierSeat <= 13) {
             if (g_vizierGood > 0) {
                 BOTC_PmStore(g_teller, "【维齐尔·声称】" + BOTC_NameStr(seat) + "：有善良玩家投票");
@@ -60519,8 +60528,8 @@ void BOTC_DClaimClick (int p) {
     if (p < 1 || p > 13) {
         return;
     }
-    // 【毕业考试（18）· 死后声称入口同样照常打开】（用户 2026-12-25）：死亡不收回入口；
-    //   点选身份后只发一条公开声明（见 BOTC_ClaimManualDeclare），月之子 / 呆瓜的选人由说书人手动结算。
+    // 【毕业考试（18）· 死后声称入口同样照常打开】（用户 2026-12-26）：死亡不收回入口，面板选人、
+    //   点头像选座位与公聊声称与其它剧本一致；月之子 / 呆瓜的选人结算由说书人手动处理。
     // 【再点一次 = 取消选座】（用户 2026-11-10）：见 BOTC_DeclareClick，死后声称面板同样处理。
     if (g_blockPick[p]) {
         BOTC_BlockEnd(p);
@@ -60791,11 +60800,8 @@ void BOTC_CustomClaimDo (int p, int r) {
         return;
     }
     seat = BOTC_PosOf(p);
-    // 【沿用现有拦截】（用户 2026-12-24）：毕业考试 / 夜晚 / 小提琴手讨论期。
-    if (BOTC_BoardManualOnly()) {
-        BOTC_NoticeSub(p, "【毕业考试】本剧本不提供声称面板：请直接在公聊里声明，由说书人手动裁定。");
-        return;
-    }
+    // 【毕业考试不再单独拦声称】（用户 2026-12-26）：自定义角色声称只属于自定义剧本（板 7，
+    //   见 BOTC_CClaimInScript），板 18 的声称面板已与其它剧本一致，这里不再保留板号特判。
     if (!g_started || g_isNight) {
         BOTC_NoticeSub(p, "声称是白天才能用的（晚上不能声称）。");
         return;
@@ -60849,42 +60855,17 @@ bool BOTC_CustomClaimClick (int p, int c) {
     return false;
 }
 
-// 【毕业考试（18）· 声称只发一条公开声明】（用户 2026-12-25）
-//   入口照常可用（存活 / 死后都在），但选中身份后**只**播报「公开声称」并给说书人一条私聊：
-//   不进入点头像 / 选人，不弹判定与输入面板，不写魔典 token、不改身份与能力层，也不结算胜负。
-//   判定与后续（月之子选人、猎手开枪、造谣者声明内容……）全部由说书人在私聊 / 公聊里手动完成。
-void BOTC_ClaimManualDeclare (int p, int r) {
-    int seat;
-    string lbl;
-    if (p < 1 || p > 13) {
-        return;
+// 【毕业考试（18）· 声称/猜测：只停自动判定】（用户 2026-12-26）
+//   本板的声称 / 猜测流程与其它剧本完全一致：弹面板 → 选身份 → 点头像选座位 → 公聊声称，
+//   冷却、每日次数、座位号与死亡状态校验也一律照常；只在「自动判定」这一步静默跳过
+//   （不自动结算、不自动判胜、不自动发 token、不给结果），改给说书人一条私聊说明这次
+//   声称的内容与「本剧本需手动处理」。返回 true = 本板已接手，调用方直接 return。
+bool BOTC_ClaimManualSkip (int seat, string what) {
+    if (!BOTC_BoardManualOnly()) {
+        return false;
     }
-    if (r < 0 || r > c_roleIdMax || g_roleName[r] == "") {
-        BOTC_NoticeSub(p, "【毕业考试】没有可以声称的身份。");
-        return;
-    }
-    seat = BOTC_PosOf(p);
-    // 「猜测」类入口（猜落难 / 猜书生 / 猜醉酒）不是自称身份，播报时按猜测措辞，避免写成「声称自己是 X」。
-    lbl = "";
-    if (r == 82) {
-        lbl = "猜落难";
-    }
-    else if (r == 152) {
-        lbl = "猜书生";
-    }
-    else if (r == 109) {
-        lbl = "猜醉酒";
-    }
-    if (lbl != "") {
-        BOTC_PubAnnounce(BOTC_NameStr(seat) + " 公开猜测【" + lbl + "】（由说书人手动裁定）。");
-        BOTC_PmStore(g_teller, "【声称】" + BOTC_NameStr(seat) + " 公开猜测【" + lbl + "】（毕业考试：判定由你手动完成）。");
-    }
-    else {
-        BOTC_PubAnnounce(BOTC_NameStr(seat) + " 公开声称自己是【" + g_roleName[r] + "】。");
-        BOTC_PmStore(g_teller, "【声称】" + BOTC_NameStr(seat) + " 公开声称自己是【" + g_roleName[r] + "】（毕业考试：判定由你手动完成）。");
-    }
-    BOTC_DeclareCdSet(p);
-    BOTC_DeclareRender();
+    BOTC_PmStore(g_teller, "【声称】" + BOTC_NameStr(seat) + " " + what + "（本剧本需手动处理）");
+    return true;
 }
 
 // 【死后声称 · 独立一行】（用户 2026-12-25）
@@ -61164,8 +61145,8 @@ void BOTC_DeclareClick (int p) {
     if (p < 1 || p > 13) {
         return;
     }
-    // 【毕业考试（18）· 声称入口照常打开】（用户 2026-12-25）：本板的收紧只取消「自动结算 + 弹窗」，
-    //   不取消入口；点选身份之后由 BOTC_ClaimManualDeclare 只发一条公开声明，判定全部留给说书人。
+    // 【毕业考试（18）· 声称入口照常打开】（用户 2026-12-26）：本板的收紧只取消「自动结算 + 判定弹窗」，
+    //   入口、面板选人、点头像与公聊声称与其它剧本一致，判定全部留给说书人。
     // 【再点一次 = 取消选座】（用户 2026-11-10）：从声称/猜测面板点了【屏蔽】或【踢出玩家】之后，
     //   魔典上还留着【声称/猜测】；此时再点它就是退出选座，不用非得点一个座位才能脱身。
     if (g_blockPick[p]) {
@@ -61315,6 +61296,8 @@ void BOTC_GuessPedant (int p, int q) {
     // 疯子和普通玩家仍走相同的公开假提交流程，不读取、不消耗真实共享机会。
     if (BOTC_IsDemonSeat(p) && !BOTC_IsLunatic(p) && !g_pedantKnown[p]) {
         BOTC_Notice(ob, "【猜书生】已将你猜测的座位号 " + BOTC_NameStr(q) + " 提交给说书人。");
+        // 【毕业考试（18）】这条分支本来就不消耗机会，只补一条说书人私聊说明这次猜测要手动处理。
+        BOTC_ClaimManualSkip(p, "公开猜测 " + BOTC_NameStr(q) + " 是【书生】。");
         BOTC_GrimRender(g_teller);
         return;
     }
@@ -61328,6 +61311,11 @@ void BOTC_GuessPedant (int p, int q) {
     g_pedantGuessUsed[ob] = true;
     // 【提交反馈】（用户 2026-11-21）：不论真假，只要提交了猜测就给本人反馈，避免界面节奏暴露真身。
     BOTC_Notice(ob, "【猜书生】已将你猜测的座位号 " + BOTC_NameStr(q) + " 提交给说书人。");
+    // 【毕业考试（18）】（用户 2026-12-26）：本节只停自动判定（共享机会 / token 171 / 额外行动），
+    //   猜测入口的每局一次、座位反馈照常；判定与后续由说书人手动处理。
+    if (BOTC_ClaimManualSkip(p, "公开猜测 " + BOTC_NameStr(q) + " 是【书生】。")) {
+        return;
+    }
     // 【疯子 × 书生】（用户 2026-11-21）：疯子以为自己是恶魔，用【猜书生】时也要通知说书人；
     //   猜中任意一名书生能力者就安排假行动，不产生死亡，也不放置真实 token。
     if (BOTC_IsLunatic(p)) {
@@ -61427,6 +61415,11 @@ void BOTC_GuessPuzzle (int p, int q) {
     g_puzzleGuessUsed[ob] = true;
     // 【提交反馈】（用户 2026-11-21）：不论真假，只要提交了猜测就给本人反馈，避免界面节奏暴露真身。
     BOTC_Notice(ob, "【猜醉酒】已将你猜测的座位号 " + BOTC_NameStr(q) + " 提交给说书人。");
+    // 【毕业考试（18）】（用户 2026-12-26）：本节只停自动判定（token 130「已猜测」与作答面板），
+    //   每局一次的猜测机会与座位反馈照常；是否猜中由说书人自己裁定。
+    if (BOTC_ClaimManualSkip(p, "公开猜测 " + BOTC_NameStr(q) + " 是【醉酒】。")) {
+        return;
+    }
     if (!BOTC_HasAbility(p, 109)) {
         BOTC_GrimRender(g_teller);     // 假声称：不给说书人私聊提醒（用户 2026-11-04）
         return;
@@ -61618,6 +61611,11 @@ void BOTC_DeclareSlay (int p, int q) {
     //   BOTC_SlayHintStr 文案 ---- 弹窗正文 2026-09-16 按要求精简成「标题 + 按钮」）。
     //   这样「当场就出无事发生」这条信息渠道就没了，谁都没法靠节奏猜自己失效、也没法靠节奏分辨自称真假。
     //   （点【是】= 走击杀那套过场，点【否】= 无事发生）
+    // 【毕业考试（18）】（用户 2026-12-26）：公聊声称、目标校验与「今天这一次」记在闸门之前照常完成，
+    //   只在弹判定 / 自动击杀这一步静默跳过，改由说书人手动处理。
+    if (BOTC_ClaimManualSkip(p, "声称自己是【猎手】，并选择猎杀 " + BOTC_NameStr(q) + "。")) {
+        return;
+    }
     BOTC_SlayAsk(p, q);
 }
 
@@ -62032,6 +62030,10 @@ void BOTC_PsyPick (int p, int q) {
     BOTC_DeclareRender();
     BOTC_PubAnnounce(BOTC_NameStr(p) + " 声称自己是【精神病患者】，并公开选择 " + BOTC_NameStr(q) + "。");
     BOTC_DeclareCdSet(g_who[p]);
+    // 【毕业考试（18）】（用户 2026-12-26）：公聊声称、每日次数与当日封锁照常，只跳过驳回询问与自动结算。
+    if (BOTC_ClaimManualSkip(p, "声称自己是【精神病患者】，并公开选择 " + BOTC_NameStr(q) + "。")) {
+        return;
+    }
     // 【精神病患者 · 说书人驳回重选】（用户 2026-12-25）：做成可多轮的循环 ——
     //   每次声称都照常公聊播报（上面那一句），播报完再说书人问「驳回吗」；
     //   不驳回 / 超时 → BOTC_PsyAsk 按该目标结算，流程结束；
@@ -62279,6 +62281,10 @@ void BOTC_DamselGuess (int p, int q) {
     BOTC_DeclareRender();
     BOTC_PubAnnounce("【落难少女】" + BOTC_NameStr(p) + " 公开猜测 " + BOTC_NameStr(q) + " 是落难少女。");
     BOTC_DeclareCdSet(g_who[p]);
+    // 【毕业考试（18）】（用户 2026-12-26）：公聊猜测与每日次数照常，只跳过自动判胜与「已被猜测」标记。
+    if (BOTC_ClaimManualSkip(p, "公开猜测 " + BOTC_NameStr(q) + " 是落难少女。")) {
+        return;
+    }
     // 【假声称不提醒说书人】（用户 2026-11-13）：不是真爪牙的猜测只公屏播报，不再私聊提醒说书人。
     // 【军团按爪牙处理】（用户 2026-11-16）：军团真身是恶魔，但官方规则把它当作爪牙，可以猜落难少女。
     if (!BOTC_DamselMinionLike(p)) {
@@ -63884,6 +63890,11 @@ void BOTC_JugglerOk (int p) {
     l3 = "";
     li = 0;
     works = BOTC_AbilityWorks(BOTC_PosOf(p), 58);
+    // 【毕业考试（18）】（用户 2026-12-26）：本板不写「猜对几个」记账、不打互动干扰标记、
+    //   也不在夜间自动提示猜对数量；面板提交、公聊播报与每天一次照常，判定交回说书人。
+    if (BOTC_BoardManualOnly()) {
+        works = false;
+    }
     // 【记账】（用户 2026-11-04）：先用这一轮提交的猜测覆盖该玩家之前的记录。
     if (works) {
         g_juggBookN[p] = 0;
@@ -63983,7 +63994,12 @@ void BOTC_JugglerOk (int p) {
         BOTC_GrimRender(g_teller);
     // 【只有有能力的人才提醒】（用户 2026-11-09）：假声称（包括借不到该能力的人）只公屏播报，
     //   不给说书人私聊提醒，避免通过私聊节奏分辨真假。
-    if (BOTC_HasAbility(BOTC_PosOf(p), 58)) {
+    // 【毕业考试（18）】（用户 2026-12-26）：本板改由 BOTC_ClaimManualSkip() 给一条「需手动处理」，
+    //   不再提醒夜间会自动算「猜对几个」。
+    if (BOTC_ClaimManualSkip(BOTC_PosOf(p), "公开猜测：" + s + "。")) {
+        // 板 18：只播报 + 记账，后续判定由说书人手动完成。
+    }
+    else if (BOTC_HasAbility(BOTC_PosOf(p), 58)) {
         BOTC_PmStore(g_teller, "【杂耍艺人】" + BOTC_NameStr(BOTC_PosOf(p)) + " 公开猜测：" + s);
         if (works) {
             BOTC_PmStore(g_teller, "【杂耍艺人】唤醒他时，脚本会把按白天猜测算出的「猜对几个」通过系统信息提示给你；数字框不再预填。");
@@ -64245,6 +64261,10 @@ void BOTC_AlsaahirSubmit (int p) {
         BOTC_PubAnnounce("恶魔：" + sd + "。");
     }
     BOTC_DeclareCdSet(g_who[seat]);
+    // 【毕业考试（18）】（用户 2026-12-26）：公开猜测与每天一次照常，只跳过自动比对与判胜。
+    if (BOTC_ClaimManualSkip(seat, "公开猜测：爪牙=" + sm + "；恶魔=" + sd + "。")) {
+        return;
+    }
     if (!BOTC_HasAbility(seat, 149)) {
         return;                        // 假声称：不给说书人私聊提醒（用户 2026-11-04）
     }
@@ -72570,6 +72590,11 @@ void BOTC_MoonChildDeclare (int p, int q) {
     }
     BOTC_DeclareCdSet(g_who[p]);
     g_moonClaimed[p] = true;
+    // 【毕业考试（18）】（用户 2026-12-26）：公聊声明、每日一次与死亡公开日校验照常，
+    //   只跳过记下目标 / 今晚结算这一层自动判定，改由说书人手动处理。
+    if (BOTC_ClaimManualSkip(p, "公开声明自己是【月之子】，并选择 " + BOTC_NameStr(q) + "。")) {
+        return;
+    }
     if (!BOTC_HasAbility(p, 36)) {
         return;                        // 假声称：不给说书人私聊提醒（用户 2026-11-04）
     }
@@ -72900,6 +72925,11 @@ void BOTC_KlutzPick (int p, int q) {
     }
     else {
         BOTC_PubAnnounce("【呆瓜】" + BOTC_NameStr(p) + " 公开选择 " + BOTC_NameStr(q) + "。");
+    }
+    // 【毕业考试（18）】（用户 2026-12-26）：公聊声明与每日一次照常，只跳过猜中判负 / 自动判胜这一层。
+    if (BOTC_ClaimManualSkip(p, "公开选择 " + BOTC_NameStr(q) + "。")) {
+        BOTC_DeathChoiceEnd(p);
+        return;
     }
     note = "";
     if (BOTC_ProtectTokOn(q, 127)) {
@@ -113395,6 +113425,10 @@ void BOTC_AlchemistGuess (int p, int role) {
     g_alcClaimDay[p] = g_nightNum;   // 公开说出猜测即算声称用掉（真身/假声称都一样，每人每天一次）
     BOTC_PubAnnounce("【炼金术士】" + BOTC_NameStr(p) + " 公开猜测 " + BOTC_NameStr(g_alcSeat) + " 是" + g_roleName[role] + "。");
     BOTC_DeclareCdSet(p);
+    // 【毕业考试（18）】（用户 2026-12-26）：公聊猜测与每天一次照常，只跳过自动比对与结果记录。
+    if (BOTC_ClaimManualSkip(p, "公开猜测 " + BOTC_NameStr(g_alcSeat) + " 是【" + g_roleName[role] + "】。")) {
+        return;
+    }
     // 谁都可以公开声称炼金术士；只有真正拥有这项能力且当前清醒的人产生效果。
     // 伪造声称不能覆盖真炼金术士已经记下的结果。
     if (!BOTC_HasAbility(p, 95)) {
