@@ -5,7 +5,7 @@
 ## 2026-12-26
 
 ### 修复
-- 【测试模式 · 假座位不再被脚本自动行动】人数不足 6 人补出来的假座位在引擎里仍是电脑玩家，`BOTC_SeatIsComputer()` 让「电脑座位脚本替他选目标」与说书人代理面板同时命中同一格：哲学家（56）被唤醒时「是否发动能力（选择一个善良角色）」刚发给说书人，`BOTC_TestAutoSkill()` 已经替他随机选了酒鬼、打完醉酒 token、发出身份转变，询问框还停在魔典上等一个没人要的答案。新增 `BOTC_SeatAutoPlay()`（电脑座位 && 不是测试模式代理座位）作为唯一闸门，六处自动行动统一改用它：唤醒后自动选目标（`BOTC_WakeApply()`）、街头风琴手（`BOTC_OrganOpen()`）、哈迪寂亚生 / 死（`BOTC_HdStep()`）、理发师交换（`BOTC_BarberOpen()`）、蛊雕改向（`BOTC_GudiaoOpen()`）、科学怪人嵌套（`BOTC_BoffinNestedOpen()`，嵌套网格同时改按 `BOTC_SeatPid()` 投递）。正常局（≥ 6 人、电脑座位不进魔典）行为不变；「只报真人」的读点（场数播报、萌新提醒、句柄列表）仍用 `BOTC_SeatIsComputer()`。
+- 【测试模式 · 假座位不再被脚本自动行动】人数不足 6 人补出来的假座位在引擎里仍是电脑玩家，`BOTC_SeatIsComputer()` 让「电脑座位脚本替他选目标」与说书人代理面板同时命中同一格：哲学家（56）被唤醒时「是否发动能力（选择一个善良角色）」刚发给说书人，`BOTC_TestAutoSkill()` 已经替他随机选了酒鬼、打完醉酒 token、发出身份转变，询问框还停在魔典上等一个没人要的答案。新增 `BOTC_SeatAutoPlay()`（电脑座位 && 不是测试模式代理座位）作为唯一闸门，六处自动行动统一改用它：唤醒后自动选目标（`BOTC_WakeApply()`）、街头风琴手（`BOTC_OrganOpen()`）、哈迪寂亚生 / 死（`BOTC_HdStep()`）、理发师交换（`BOTC_BarberOpen()`）、蛊雕改向（`BOTC_GudiaoOpen()`）、科学怪人嵌套（`BOTC_BoffinNestedOpen()`，嵌套网格同时改按 `BOTC_SeatPid()` 投递）。正常局（≥ 6 人、电脑座位不进魔典）行为不变；「只报真人」的读点（场数播报、萌新提醒、句柄列表）仍用 `BOTC_SeatIsComputer()`。同批收尾：确认 `BOTC_TestAutoSkill()` 已不可达后，把它与只被它使用的 `BOTC_RandomBoardRole()`、`BOTC_WakeApply()` / `BOTC_BarberOpen()` 里的调用块一并删除（自动行动闸门只剩`BOTC_SeatAutoPlay()`）；测试模式 `BOTC_TellerPmTo(假座位)` 不再建 1:1 私聊（镜像信息仍进说书人日志）；仍按 `g_who[格]` 直接投递的代理面板统一改走 `BOTC_SeatPid()` / `BOTC_SeatGroup()`（饕餮 154 圆桌多选、赌徒 27 身份网格、间谍 / 寡妇的魔典展示；变脸师 117 面板本来就只有说书人点）；新增 `BOTC_ProxySeatTag()`，让限次 / 珀 / 蛊雕 / 街头风琴手 / 哈迪寂亚这些「是否发动能力」询问框在代理时带上「座位 N · 」前缀。新增 `tools/tests/test_testmode_proxy_delivery.py`（30 条）。
 
 ## 2026-12-25
 

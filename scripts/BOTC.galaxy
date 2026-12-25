@@ -3966,7 +3966,6 @@ void   BOTC_PickPageMove (int p, int d);
 void   BOTC_PickRepaint (int p);
 bool   BOTC_PickModeRoleAllowed (int p, int r);
 bool   BOTC_PickModeShowsGoblin (int p);
-int    BOTC_RandomBoardRole ();         // 赌徒（智能说书）：从当前板子的角色里随机挑一个
 void   BOTC_GambleGuess (int p, int guess);   // 赌徒：结算这次猜测
 void   BOTC_GambleCancel (int p);       // 赌徒：取消这次猜测（不结算）
 void   BOTC_BuildGossip ();             // 造谣者：公开声明输入框
@@ -4839,6 +4838,7 @@ bool   BOTC_TestSoloOn ();
 bool   BOTC_SeatHasHuman (int seat);
 playergroup BOTC_SeatGroup (int seat);
 int    BOTC_SeatPid (int seat);
+string BOTC_ProxySeatTag (int seat);
 void   BOTC_TestSeatSink (int seat, string body);
 void   BOTC_TestModeSync ();
 void   BOTC_TellAlignChange (int seat, int align);
@@ -4953,7 +4953,6 @@ void   BOTC_WakeAbilityChoicePick (int idx);
 void   BOTC_WakeAbilityChoiceCancel ();
 bool   BOTC_SeatIsComputer (int q);            // 这个座位是不是电脑（电脑没人点面板 ---- 脚本替他选目标）
 bool   BOTC_SeatAutoPlay (int q);              // 这个座位是否真的交给脚本自动行动（测试模式代理座位返回 false）
-void   BOTC_TestAutoSkill (int p);
 int    BOTC_AIPhiloRandomRole (int mode);
 bool   BOTC_CanWakeAt (int q);
 string BOTC_ActName (int act);
@@ -20907,7 +20906,9 @@ void BOTC_GrimClose (int p) {
     q = BOTC_PosOf(p);
     // 【间谍 / 寡妇看魔典】（用户 2026-11-20）：没有「是否抄录」弹窗时，
     //   本人点【关闭魔典】= 看完；寡妇接着进下毒目标选择。
-    if (q >= 2 && q <= 13 && g_spyP == q && g_copyP != q) {
+    //   【测试模式代理】（用户 2026-12-26）：假座位的魔典挂在说书人那一格，说书人点关闭也算这一格看完。
+    if (g_spyP >= 2 && (g_spyP == q || BOTC_SeatPid(g_spyP) == p) && g_copyP != g_spyP) {
+        q = g_spyP;
         widNext = (g_peekFakeWidow == q);
         g_peekFakeWidow = 0;
         BOTC_SpyPeekEnd();
@@ -38794,7 +38795,9 @@ void BOTC_SpyPeekShow (int p, bool fake, bool widow, bool askCopy) {
     }
     g_spyP = p;
     g_peekNoTok = p;
-    sp = g_who[p];
+    // 【测试模式代理】（用户 2026-12-26）：假座位没有客户端，魔典展示改挂到说书人那一格
+    //   （g_grimView / g_grimOn 都按这个客户端号记，收回时同口径）。
+    sp = BOTC_SeatPid(p);
     if (fake) {
         g_grimViewOn[sp] = false;
         g_grimView[sp] = 0;
@@ -41974,7 +41977,8 @@ void BOTC_GrimRender (int ob) {
                 if (BOTC_TokHidden(t, ob)) {
                     // 【间谍 / 寡妇偷看：token 全给看】（用户 2026-10-07）：偷看的是**真魔典**，
                     //   不再按"板子上有没有这个角色"过滤；只有"空槽 / 内部记账槽(18)"照旧不给。
-                    if (!((g_spyP >= 2 && ob == g_who[g_spyP] && t != 18 && g_tokName[t] != "") || (snap && t != 18 && g_tokName[t] != "") || (fake && t != 18 && g_tokName[t] != ""))) {
+                    //   【测试模式代理】（用户 2026-12-26）：假座位的这份魔典挂在说书人那一格，按代理目标认领。
+                    if (!((g_spyP >= 2 && ob == BOTC_SeatPid(g_spyP) && t != 18 && g_tokName[t] != "") || (snap && t != 18 && g_tokName[t] != "") || (fake && t != 18 && g_tokName[t] != ""))) {
                         continue;
                     }
                 }
@@ -55043,7 +55047,7 @@ void BOTC_OrganOpen (int q) {
     }
     // 【本人要弹窗作答：先收阅读窗口、摊开魔典】（用户 2026-11-14）
     BOTC_WakePlayerFocus(q);
-    libNtve_gf_SetDialogItemText(g_organTitle, StringToText("是否发动能力（选择自己是否醉酒）"), BOTC_SeatGroup(q));
+    libNtve_gf_SetDialogItemText(g_organTitle, StringToText(BOTC_ProxySeatTag(q) + "是否发动能力（选择自己是否醉酒）"), BOTC_SeatGroup(q));
     DialogControlSetVisible(g_organYes, PlayerGroupAll(), false);
     DialogControlSetVisible(g_organNo, PlayerGroupAll(), false);
     DialogControlSetVisible(g_organYes, BOTC_SeatGroup(q), true);
@@ -55788,6 +55792,18 @@ int BOTC_SeatPid (int seat) {
         return g_teller;
     }
     return g_who[seat];
+}
+
+// 询问框标题前缀：测试模式里由说书人代点的假座位带上座位号，正常局 / 真人座位返回空串。
+//   例：「座位 10 · 是否发动能力（选择一个善良角色）」—— 说书人不用靠私聊判断是谁在问。
+string BOTC_ProxySeatTag (int seat) {
+    if (seat < 2 || seat > 13) {
+        return "";
+    }
+    if (!BOTC_TestSoloOn() || BOTC_SeatHasHuman(seat)) {
+        return "";
+    }
+    return "座位 " + BOTC_SeatNum(seat) + " · ";
 }
 
 // P0：假座位的情报只在这里落一条到说书人私聊，正文保持调用点原样。
@@ -60120,7 +60136,7 @@ void BOTC_SpyPeekEnd () {
     if (g_spyP < 2) {
         return;
     }
-    sp = g_who[g_spyP];
+    sp = BOTC_SeatPid(g_spyP);
     g_spyP = 0;
     g_peekNoTok = 0;        // 还原：不再是「只看身份」模式（要在下面那次 GrimRender 之前清掉）
     g_grimViewOn[sp] = false;
@@ -60169,9 +60185,12 @@ void BOTC_CopyAskAnswer (int p, bool yes) {
     if (p < 1 || p > 13) {
         return;
     }
-    if (g_copyP != p) {
+    // 【测试模式代理】（用户 2026-12-26）：假座位的那份「是否抄录」框发给说书人，点按钮的是说书人格；
+    //   按 g_copyP 认领（代理目标 = 说书人时才放行），后续一律按「正在看魔典的那一格」记账。
+    if (g_copyP != p && !(g_copyP >= 2 && BOTC_SeatPid(g_copyP) == g_who[p])) {
         return;
     }
+    p = g_copyP;
     wid = g_copyWidow;
     sp = g_who[p];
     BOTC_CopyAskHide();
@@ -62829,7 +62848,7 @@ void BOTC_HdStep () {
         BOTC_HdStep();
         return;
     }
-    libNtve_gf_SetDialogItemText(g_hdTitle[t], StringToText("哈迪寂亚：你选择活着还是死亡？"), BOTC_SeatGroup(t));
+    libNtve_gf_SetDialogItemText(g_hdTitle[t], StringToText(BOTC_ProxySeatTag(t) + "哈迪寂亚：你选择活着还是死亡？"), BOTC_SeatGroup(t));
     DialogSetVisible(g_hdDlg[t], BOTC_SeatGroup(t), true);
     // 【氛围播报】（用户 2026-09-26）：轮到谁选，左下角公屏就播一句（名字会被换成真名）
     BOTC_PubAnnounce(BOTC_NameStr(t) + "，<c val=\"FF0000\">选择生，亦或是死。</c>");
@@ -63635,17 +63654,6 @@ void BOTC_NanaLinkCheck (int victim) {
 // 【旅店老板（26）用】「两个目标里该醉哪一个」的档位分（越大越容易醉）：
 //   首夜信息位镇民 60 / 普通镇民 50 / 外来者 40 / 爪牙 25 / 恶魔 15（用户 2026-09-20 定的）
 
-// 赌徒（智能说书）：从当前板子的角色清单里随机挑一个（含本局没发的身份）
-int BOTC_RandomBoardRole () {
-    int k;
-    BOTC_GridPlan();
-    if (g_gridN <= 0) {
-        return -1;
-    }
-    k = RandomInt(0, g_gridN - 1);
-    return g_gridSlot[k];
-}
-
 // 赌徒（27）结算：跟**真身**比（用户 2026-09-20：干扰身份不算）。猜错当晚死亡；
 //   他自己中毒 / 酒鬼时结果**反过来**（说书人骗他）。死亡走「夜间·其他」，天亮才公开。
 void BOTC_GambleGuess (int p, int guess) {
@@ -64330,7 +64338,9 @@ void BOTC_TaotieOpen (int p) {
     if (p < 1 || p > 13) {
         return;
     }
-    cp = g_who[p];
+    // 【测试模式代理】（用户 2026-12-26）：假座位没有客户端，多选面板挂到说书人那一格上，
+    //   由说书人代点（cp 同时是 g_taotiePick / g_taotieOrder 的客户端下标，后续点击同口径）。
+    cp = BOTC_SeatPid(p);
     if (cp < 1 || cp > 13) {
         return;
     }
@@ -64424,7 +64434,9 @@ void BOTC_TaotieSubmit (int cp) {
     //   第②步（造成额外死亡）完成后 → 调用 BOTC_HagResolve 统一结算
     //   【插入夜序】（用户 2026-12-25）：麻脸巫婆唤醒结束后单独插的那一步只结算额外死亡，
     //     恶魔刀候选 g_hagCand[] 与 g_hagNoDemonKill 原样留给之后「阻止恶魔死亡」那一步。
-    if (g_hagEarlyOpen && cp == g_teller) {
+    //   【代理不误判】（用户 2026-12-26）：测试模式假座位的饕餮面板也挂在说书人那一格（cp = 说书人），
+    //     靠 g_taotieActor 认领：麻脸巫婆那几块是 BOTC_TaotieOpen(1)，actor 才是说书人自己。
+    if (g_hagEarlyOpen && cp == g_teller && g_taotieActor[cp] == 1) {
         n = g_taotieN[cp];
         for (i = 0; i < 12; i += 1) {
             chosen[i] = g_taotieOrder[(cp * 12) + i];
@@ -64439,7 +64451,7 @@ void BOTC_TaotieSubmit (int cp) {
         BOTC_HagDeathStepResolve();
         return;
     }
-    if (g_hagPhase && cp == g_teller) {
+    if (g_hagPhase && cp == g_teller && g_taotieActor[cp] == 1) {
         n = g_taotieN[cp];
         for (i = 0; i < 12; i += 1) {
             chosen[i] = g_taotieOrder[(cp * 12) + i];
@@ -64499,11 +64511,12 @@ void BOTC_TaotieSubmit (int cp) {
     g_skillPicking[p] = false;
     if (g_taotieDlg > 0) { DialogSetVisible(g_taotieDlg, PlayerGroupSingle(cp), false); }
     if (n <= 0) {
-        BOTC_PmInfo(cp, "【信息】你选择了不选择任何玩家。");
+        // 【测试模式代理】（用户 2026-12-26）：结果回执按座位投递，假座位没有客户端时镜像进说书人日志。
+        BOTC_InfoSeat(p, "【信息】你选择了不选择任何玩家。");
         BOTC_PmStore(g_teller, "【饕餮】" + BOTC_NameStr(p) + " 没有选择玩家，本夜无人死亡。");
         return;
     }
-    BOTC_PmInfo(cp, "【信息】你选择了" + picked + "。");
+    BOTC_InfoSeat(p, "【信息】你选择了" + picked + "。");
     BOTC_PmStore(g_teller, "【饕餮】" + BOTC_NameStr(p) + " 选择了" + picked + "。");
     // 正常技能选择的联动：先按选择顺序触发莽夫，再触发被邪恶能力选中的悟道者。
     for (i = 0; i < n; i += 1) {
@@ -73022,9 +73035,6 @@ void BOTC_BarberOpen (int q) {
     BOTC_SkillOpen(dm);
     libNtve_gf_SetDialogItemText(g_skillTitle[dm], StringToText("选择两名玩家"), BOTC_SeatGroup(dm));
     BOTC_NoticeKeep(g_teller, "【理发师】已打开 " + BOTC_NameStr(dm) + " 的交换面板：选两名玩家（不能选其他恶魔，选自己可以），【确认】交换、【取消】放弃。");
-    if (BOTC_SeatAutoPlay(dm)) {
-        BOTC_TestAutoSkill(dm);
-    }
 }
 
 // 理发师：交换双方除了被唤醒的恶魔 p 本人，另一方不得是真身恶魔（不能与另一名恶魔互换）。
@@ -73834,6 +73844,11 @@ void BOTC_TellerPmTo (int seat) {
     // 【已退出的玩家不建私聊】（用户 2026-12-22）：座位上的人已经离开游戏（蓝叉）时，
     //   会话列表里已经没有他，手动唤醒等来源都不再新建一条只有说书人的空房。
     if (g_leftDeadP[other]) {
+        return;
+    }
+    // 【测试模式 · 假座位不建私聊】（用户 2026-12-26）：假座位没有客户端，建出来的 1:1 只挂着
+    //   说书人一个人，会话列表多出一条点不开的空房；镜像信息仍由 BOTC_TestSeatSink 写进说书人日志。
+    if (BOTC_TestSoloOn() && !BOTC_SeatHasHuman(seat)) {
         return;
     }
     s = g_mySess[g_teller];
@@ -75283,12 +75298,16 @@ bool BOTC_NightLimitUsed (int p, int r) {
 
 string BOTC_LimitedAskText (int p, int r) {
     string pick;
+    string tag;
+    // 【代理带座位号】（用户 2026-12-26）：测试模式说书人代点的假座位在标题里带上座位号，
+    //   说书人不用靠私聊判断这个「是否发动能力」是谁在问；正常局 / 真人座位不带前缀。
+    tag = BOTC_ProxySeatTag(p);
     if (p < 1 || p > 13 || (r < 0 || r > 174)) {
         // 【自定义一次性角色】（用户 2026-12-12）：无目标选择，直接问「是否发动能力？」
         if (BOTC_RoleIsCustom(r)) {
-            return "是否发动能力？";
+            return tag + "是否发动能力？";
         }
-        return "是否发动能力？";
+        return tag + "是否发动能力？";
     }
     pick = "选择一名玩家";
     if (r == 29) { pick = "选择一个角色"; }
@@ -75299,7 +75318,7 @@ string BOTC_LimitedAskText (int p, int r) {
     if (r == 77) { pick = "选择一名存活玩家"; }
     if (r == 78) { pick = "选择恶魔或爪牙角色"; }
     if (r == 124) { pick = "选择一个镇民角色"; }
-    return "是否发动能力（" + pick + "）";
+    return tag + "是否发动能力（" + pick + "）";
 }
 
 bool BOTC_LimitedAskOpen (int p) {
@@ -75784,7 +75803,9 @@ void BOTC_ComboRoleOpen (int p) {
         return;
     }
     r = BOTC_ActRoleOf(p);
-    cp = g_who[p];
+    // 【测试模式代理】（用户 2026-12-26）：赌徒（27）/ 洗脑师 / 召唤师的身份网格原来直接按
+    //   g_who[p] 投递，假座位没有客户端 → 网格谁也没看见；统一走 BOTC_SeatPid，测试模式落到说书人。
+    cp = BOTC_SeatPid(p);
     g_pickMode[cp] = 41;
     g_pickWho[cp] = p;
     if (r == 66) {
@@ -80569,7 +80590,8 @@ bool BOTC_SeatIsComputer (int q) {
 // 【这个座位是否真的交给脚本自动行动】（用户 2026-12-26）：原来「电脑座位」与「测试模式补出来的假座位」
 //   是同一个判断（BOTC_SeatIsComputer），于是测试模式下同一格会同时走两条路：
 //   ① 说书人代理面板（BOTC_SeatGroup / BOTC_SeatPid 把「是否发动能力」等询问发给说书人）；
-//   ② 脚本自动替他行动（BOTC_TestAutoSkill / 哈迪寂亚 / 街头风琴手 / 理发师 / 蛊雕）。
+//   ② 脚本自动替他行动（哈迪寂亚生 / 死、街头风琴手、蛊雕改向、科学怪人嵌套；原来的
+//      BOTC_TestAutoSkill 已删，脚本不再替任何人随机选目标）。
 //   表现就是询问框刚弹到说书人屏幕上，脚本已经替这一格答完并结算完，框还停在那儿等一个没人要的答案。
 //   测试模式的假座位由说书人代看代点（见 BOTC_WakeApply / BOTC_SkillOpen 里的 g_proxySeat），
 //   所以这里把它们排除；正常局电脑座位根本不进魔典（BOTC_BuildSeatList），行为不变。
@@ -80787,7 +80809,8 @@ void BOTC_WakeActionPanelsClose (int q) {
         DialogSetVisible(g_organDlg, PlayerGroupAll(), false);
     }
     // ④ 饕餮（154）：状态按客户端号记，确认是这一格的行动才收
-    ob = g_who[q];
+    //   【测试模式代理】（用户 2026-12-26）：假座位的面板挂在说书人那一格，按代理目标认领。
+    ob = BOTC_SeatPid(q);
     if (ob >= 1 && ob <= 13 && g_taotieOpen[ob] && g_taotieActor[ob] == q) {
         BOTC_TaotieClear();
     }
@@ -81458,19 +81481,9 @@ void BOTC_WakeApply (int q, bool manual) {
     if (g_started && ((r >= 0 && r <= 172) || r == 181) && (g_pedantActing[q] || g_lunPedantActing[q] || g_roleTargets[r] > 0 || r == 151 || r == 162) && r != 36 && r != 62 && r != 64 && r != 18 && r != 75 && !(r == 119 && g_nightNum >= 2) && (r != 39 || BOTC_GodfatherCanKill())) {   // 逆臣：只有首夜选人
         BOTC_SkillOpen(q);
     }
-    // 【电脑玩家：唤醒之后自动替他选目标】（用户 2026-09-20）
-    //   间谍（18）/ 寡妇（75）（用户 2026-11-20）：唤醒后先说书人选魔典，寡妇看完再进下毒
-    //   【测试模式假座位不自动行动】（用户 2026-12-26）：那一格的面板 / 询问已发给说书人，
-    //     脚本再替他答一遍会把「是否发动能力」框留在屏幕上，见 BOTC_SeatAutoPlay()。
-    if (BOTC_SeatAutoPlay(q) && r != 162 && r != 18 && r != 75 && (r != 39 || BOTC_GodfatherCanKill()) && !(r == 135 && BOTC_ActingIsFirstNight(q))) {  // 教父不能动 / 卡扎力首夜只私聊
-        BOTC_TestAutoSkill(q);
-        if (g_gambleWait[q]) {
-            BOTC_TestAutoSkill(q);    // 赌徒：第一次是选人，第二次才是猜角色
-        }
-        if (g_skillT1[q] > 0) {
-            BOTC_PmStore(g_teller, "【电脑】" + BOTC_NameStr(q) + " 是电脑：脚本自动替他选了目标。");
-        }
-    }
+    // 【电脑座位不再由脚本替他选目标】（用户 2026-12-26）：原来这一支调用 BOTC_TestAutoSkill
+    //   替电脑 / 假座位随机选目标并确认，已随测试模式代理面板一起删掉；测试模式假座位的面板 / 询问
+    //   发给说书人（BOTC_SeatGroup / BOTC_SeatPid），正常局电脑座位不进魔典、不会被唤醒到这里。
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -82239,8 +82252,10 @@ void BOTC_SkillPickSeat (int p, int q) {
         g_skillPicking[1] = false;
         return;
     }
-    if (BOTC_ActRoleOf(p) == 154) {
-        BOTC_TaotieToggle(g_who[p], q);
+    // 【测试模式代理】（用户 2026-12-26）：假座位的多选面板挂在说书人那一格上，
+    //   说书人点圆桌时按 g_taotieOpen 认领（BOTC_ActRoleOf(说书人) 不是 154）。
+    if (BOTC_ActRoleOf(p) == 154 || g_taotieOpen[p]) {
+        BOTC_TaotieToggle(BOTC_SeatPid(p), q);
         return;
     }
     if (BOTC_TargetMustBeLiving(p) && !BOTC_TargetIsLiving(q)) {
@@ -83973,7 +83988,7 @@ void BOTC_GudiaoOpen (int p) {
     g_skillT1[p] = 0;
     g_skillT2[p] = 0;
     g_skillT3[p] = 0;
-    libNtve_gf_SetDialogItemText(g_skillTitle[p], StringToText("是否发动技能（改变方向）"), BOTC_SeatGroup(p));
+    libNtve_gf_SetDialogItemText(g_skillTitle[p], StringToText(BOTC_ProxySeatTag(p) + "是否发动技能（改变方向）"), BOTC_SeatGroup(p));
     DialogControlSetVisible(g_skillSlotA[p], BOTC_SeatGroup(p), false);
     DialogControlSetVisible(g_skillSlotB[p], BOTC_SeatGroup(p), false);
     DialogControlSetVisible(g_skillSlotC[p], BOTC_SeatGroup(p), false);
@@ -131904,192 +131919,6 @@ int BOTC_AIPhiloRandomRole (int mode) {
 }
 
 // 【测试】帮没自己选目标的玩家随便选一个合法目标并确认（占卜师会选两个）
-void BOTC_TestAutoSkill (int p) {
-    int i;
-    int q;
-    int n;
-    int need;
-    int r;
-    int cp;
-    int kind;
-    string s;
-    if (p < 1 || p > 13) {
-        return;
-    }
-    if (!g_awake[p] && p != g_barberFrom) {
-        return;
-    }
-    r = BOTC_ActRoleOf(p);
-    if ((r < 0 || r > 174)) {
-        return;
-    }
-    if (r == 154) {
-        if (!g_taotieOpen[g_who[p]]) { BOTC_TaotieOpen(p); }
-        BOTC_TaotieNone(g_who[p]);
-        return;
-    }
-    // 卡扎力首夜只与说书人私聊；电脑玩家也不能由兜底逻辑替他选刀人目标。
-    if (r == 135 && BOTC_ActingIsFirstNight(p)) {
-        return;
-    }
-    // 赌徒（27）：人已经选好了，在等他自己在身份网格里点角色 ---- 等到这一拍还没点，智能说书兜底代猜一个
-    //   （跟别的角色「没自己选就帮他选」一个道理；纯随机，不往「猜中」偏）
-    if (r == 27 && g_gambleWait[p]) {
-        n = BOTC_RandomBoardRole();
-        if (n >= 0 && n <= 172) {
-            BOTC_GambleGuess(p, n);
-        }
-        return;
-    }
-    // 哲学家（56）：电脑玩家直接完成善良角色选择和必要的第二次认知选择。
-    if (r == 56 && !g_boffinActing[p] && !g_bnestActing[p]) {
-        if (g_tokOn[(((g_teller * 14) + p) * 256) + 70]) {
-            return;
-        }
-        cp = g_who[p];
-        DialogSetVisible(g_pickDlg, PlayerGroupSingle(cp), false);
-        g_pickMode[cp] = 0;
-        g_pickTeam = -1;
-        g_pickAlign = -1;
-        n = BOTC_AIPhiloRandomRole(-1);
-        if (n < 0) {
-            BOTC_PmStore(g_teller, "【电脑·哲学家】当前板子没有可自动选择的善良角色。");
-            return;
-        }
-        BOTC_PhiloPick(p, n);
-        kind = n;
-        if (kind == 14 || kind == 38 || kind == 118) {
-            DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), false);
-            g_pickMode[g_teller] = 0;
-            g_pickTeam = -1;
-            g_pickAlign = -1;
-            if (kind == 14) {
-                q = BOTC_AIPhiloRandomRole(0);
-            }
-            else if (kind == 38) {
-                q = BOTC_AIPhiloRandomRole(3);
-            }
-            else {
-                q = BOTC_AIPhiloRandomRole(1);
-            }
-            if (q >= 0) {
-                BOTC_PhiloBelieve(p, q);
-                BOTC_PmStore(g_teller, BOTC_NameStr(p) + " 选择了 " + g_roleName[n]);
-            }
-            else {
-                BOTC_PmStore(g_teller, "【电脑·哲学家】选择了「" + g_roleName[n] + "」，但当前板子没有可用于第二次认知选择的角色。");
-            }
-        }
-        else {
-            BOTC_PmStore(g_teller, BOTC_NameStr(p) + " 选择了 " + g_roleName[n]);
-        }
-        return;
-    }
-    // 侍臣（29）：他选的是**角色**不是座位 ---- 先开门让玩家自己点，等不到就兜底随便选一个
-    //   （跟赌徒一样：玩家自己点才算，智能说书只兜底）
-    if (r == 29) {
-        if (g_courtUsed[p]) {
-            return;
-        }
-        if (g_pickMode[g_who[p]] != 5) {
-            BOTC_CourtierOpen(p);
-            return;
-        }
-        n = BOTC_RandomBoardRole();
-        if (n >= 0 && n <= 172) {
-            BOTC_CourtierPick(p, n);
-        }
-        return;
-    }
-    need = BOTC_TargetsOf(p);
-    if (need <= 0) {
-        return;
-    }
-    if (g_skillT1[p] > 0) {
-        return;                        // 他自己已经选好了
-    }
-    g_skillT1[p] = 0;
-    g_skillT2[p] = 0;
-    g_skillT3[p] = 0;
-    n = 0;
-    BOTC_BuildSeatList();
-    // 【测试】占卜师（含酒鬼占卜师）：先让他验「假干扰项」那个座位 ---- 这样日志里一定看得到
-    //   「验到假干扰项 → 有恶魔」这条；第二个目标随便挑一个不是假干扰项的人。
-    if (r == 5) {
-        BOTC_FtFakeSync();
-        s = "【测试】占卜师的假干扰项：";
-        n = 0;
-        for (i = 0; i < 2; i += 1) {
-            q = g_ftFakeSeat[i];
-            if (q >= 2 && q != p) {
-                if (!BOTC_SeatDead(q)) {
-                    if (n > 0) {
-                        s = s + "、";
-                    }
-                    s = s + BOTC_NameStr(q);
-                    n = n + 1;
-                    if (g_skillT1[p] <= 0) {
-                        g_skillT1[p] = q;
-                    }
-                    else {
-                        g_skillT2[p] = q;
-                    }
-                }
-            }
-        }
-        if (n <= 0) {
-            s = s + "（现在没有）";
-        }
-        // ⚠ 测试播报一律走 BOTC_Ann（debug 关了就不出声），别用 BOTC_PubAnnounce 直接播
-        BOTC_Ann(s + " ---- 验到他们会报有恶魔");
-        n = 0;
-    }
-    for (i = 0; i < g_seatN; i += 1) {
-        q = g_seatList[i];
-        if (q == p) {
-            continue;
-        }
-        if (r == 30) {                               // 教授（30）：只看「打了红叉（公开死亡）」的人
-            if (!BOTC_PublicDead(q)) {
-                continue;
-            }
-        }
-        else {
-            if (BOTC_SeatDead(q)) {
-                continue;
-            }
-        }
-        if (q == g_skillT1[p] || q == g_skillT2[p]) {
-            continue;                  // 已经在上面当假干扰项排进去了
-        }
-        n = n + 1;
-        if (g_skillT1[p] <= 0) {
-            g_skillT1[p] = q;
-        }
-        else {
-            if (need >= 2 && g_skillT2[p] <= 0) {
-                g_skillT2[p] = q;
-            }
-            else {
-                if (need >= 3 && g_skillT3[p] <= 0) {
-                    g_skillT3[p] = q;
-                }
-            }
-        }
-    }
-    if (g_skillT1[p] <= 0) {
-        if (r == 30) {
-            BOTC_PmStore(g_teller, "【教授】场上没有已经死了的玩家：这一次没有目标可选。");
-        }
-        return;
-    }
-    // 【寡妇（75）】（用户 2026-09-23）：她要手动按【确认】才下毒 ----
-    //   这条「自动选目标」的路径（电脑玩家 / 自动测试）原来会顺手替她确认，
-    //   表现就是「面板刚显示 目标：X，人就中毒了」。这里跳过她。
-    if (r != 75) {
-        BOTC_SkillConfirm(p);
-    }
-}
 
 
 // 【测试】每晚的一拍：先把「已经醒了一拍」的人处理掉（自动选目标 + 收回），再唤醒下一个该醒的角色

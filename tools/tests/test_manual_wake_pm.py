@@ -109,6 +109,10 @@ class ChatHarness:
             "BOTC_SayRender": lambda p: None,
             "BOTC_RefreshSessListAll": lambda: None,
             "BOTC_ManInfoReShow": lambda: None,
+            # 【测试模式 · 假座位不建私聊】（2026-12-26）：默认按「正常局 + 有真人客户端」，
+            # 这一组用例只验证普通私聊链路；假座位的跳过见 test_testmode_proxy_delivery.py。
+            "BOTC_TestSoloOn": lambda: False,
+            "BOTC_SeatHasHuman": lambda seat: True,
         }
 
     # ── 私聊底层：模拟 BOTC_CreateSess 的最小可用状态 ──────────────

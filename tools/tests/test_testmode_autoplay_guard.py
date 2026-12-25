@@ -13,8 +13,10 @@
 ``g_limitedAsk[q]`` 没人清，``BOTC_SkillBtnRender()`` 又因为它是 true 不关面板，
 询问框就一直盖在魔典上等一个已经没有意义的答案。
 
-修复：新增 ``BOTC_SeatAutoPlay()``（电脑座位 && 不是测试模式代理座位），
-六处自动行动改用它；测试模式下的假座位只由说书人点，正常局（电脑座位不进魔典）行为不变。
+修复：新增 ``BOTC_SeatAutoPlay()``（电脑座位 && 不是测试模式代理座位）。
+后续（用户 2026-12-26 第二轮）把已经不可达的 ``BOTC_TestAutoSkill``（以及只被它使用的
+``BOTC_RandomBoardRole``）连同 ``BOTC_WakeApply`` / ``BOTC_BarberOpen`` 里的调用块一起删除：
+正常局电脑座位不进魔典、不会被唤醒，测试模式假座位由说书人代点，两条路都走不到自动选目标。
 """
 
 from __future__ import annotations
@@ -152,13 +154,15 @@ class TestSeatAutoPlayPredicate(unittest.TestCase):
 
 
 class TestAutoActionSitesUseGuard(unittest.TestCase):
-    """六处「脚本替他行动」都必须走 BOTC_SeatAutoPlay，不能再拿 BOTC_SeatIsComputer 当闸门。"""
+    """剩下的「脚本替他行动」都必须走 BOTC_SeatAutoPlay，不能再拿 BOTC_SeatIsComputer 当闸门。
+
+    ``BOTC_WakeApply`` 与 ``BOTC_BarberOpen`` 原来那一支调用 ``BOTC_TestAutoSkill`` 的自动选目标
+    已按用户 2026-12-26 要求整段删除（见 ``TestDeadAutoSkillRemoved``），不在这个列表里。
+    """
 
     CASES = (
-        ("BOTC_WakeApply", "BOTC_SeatAutoPlay(q)"),
         ("BOTC_OrganOpen", "BOTC_SeatAutoPlay(q)"),
         ("BOTC_HdStep", "BOTC_SeatAutoPlay(t)"),
-        ("BOTC_BarberOpen", "BOTC_SeatAutoPlay(dm)"),
         ("BOTC_GudiaoOpen", "BOTC_SeatAutoPlay(p)"),
         ("BOTC_BoffinNestedOpen", "BOTC_SeatAutoPlay(q)"),
     )
@@ -178,20 +182,36 @@ class TestAutoActionSitesUseGuard(unittest.TestCase):
 
 
 class TestWakeOrder(unittest.TestCase):
-    """唤醒顺序锁死：先向说书人发问，自动行动再被 BOTC_SeatAutoPlay 挡住。"""
+    """唤醒顺序锁死：先向说书人发问，脚本不再替他答。"""
 
-    def test_ask_before_auto_block(self) -> None:
+    def test_ask_still_routed_after_auto_block_removed(self) -> None:
         body = function_body("BOTC_WakeApply")
-        ask = body.index("BOTC_LimitedAskOpen(q);")
-        auto = body.index("if (BOTC_SeatAutoPlay(q) &&")
-        self.assertLess(ask, auto)
-        self.assertIn("BOTC_TestAutoSkill(q);", body[auto:])
+        self.assertIn("BOTC_LimitedAskOpen(q);", body)
+        self.assertNotIn("BOTC_TestAutoSkill", body)
+        self.assertNotIn("BOTC_SeatAutoPlay", body)
 
     def test_ask_is_routed_to_seat_group(self) -> None:
         # 「是否发动能力」框本身仍然按 BOTC_SeatGroup 投递（测试模式 → 说书人），
         # 唯一区别是脚本不再替他回答。
         body = function_body("BOTC_LimitedAskOpen")
         self.assertIn("BOTC_SeatGroup(p)", body)
+        self.assertNotIn("BOTC_SeatAutoPlay", body)
+
+
+class TestDeadAutoSkillRemoved(unittest.TestCase):
+    """``BOTC_TestAutoSkill`` 与只被它使用的 ``BOTC_RandomBoardRole`` 已整段删除。"""
+
+    def test_functions_are_gone(self) -> None:
+        clean = clean_source()
+        for name in ("BOTC_TestAutoSkill", "BOTC_RandomBoardRole"):
+            with self.subTest(function=name):
+                self.assertEqual(FUNCTION_DEF.findall(clean).count(name), 0)
+                self.assertNotIn(name + " (", clean)
+                self.assertNotIn(name + "();", clean)
+
+    def test_barber_no_longer_auto_swaps(self) -> None:
+        body = function_body("BOTC_BarberOpen")
+        self.assertNotIn("BOTC_TestAutoSkill", body)
         self.assertNotIn("BOTC_SeatAutoPlay", body)
 
 
