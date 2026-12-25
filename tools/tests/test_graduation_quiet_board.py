@@ -247,6 +247,8 @@ class BluffReminderTests(unittest.TestCase):
             "BOTC_RealLunaticSeat": lambda: 0,
             "BOTC_BluffMinBtnOn": lambda: False,
             "BOTC_BluffSummonerMode": lambda: False,
+            # 【相克 · 炼金术士 × 召唤师】（2026-12-25）：本用例不是相克局
+            "BOTC_AlcSummonerJinx": lambda: False,
             "BOTC_RoleTeam": lambda r: 3,
             "BOTC_SeatTrueRole": lambda q: 44,
             "BOTC_IsMarionette": lambda q: False,

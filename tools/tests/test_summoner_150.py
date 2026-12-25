@@ -426,6 +426,8 @@ def bluff_send_funcs(scope: dict, summoner_mode: bool):
     calls = {"give": [], "pm": [], "notice": [], "box": []}
     funcs = {
         "BOTC_BluffSummonerMode": lambda: summoner_mode,
+        # 【相克 · 炼金术士 × 召唤师】（2026-12-25）：本用例不是相克局 → 不跳过炼金术士
+        "BOTC_AlcSummonerForced": lambda q: False,
         "BOTC_AtheistOn": lambda: False,
         "BOTC_RoleCogSeenInPlay": lambda role: False,
         "BOTC_RoleInPlay": lambda role: False,
@@ -454,6 +456,8 @@ class BluffSummonerModeTests(unittest.TestCase):
         scope = bluff_scope(truth)
         funcs = {
             "BOTC_SummonerSeat": lambda: summoner_seat,
+            # 【相克 · 炼金术士 × 召唤师】（2026-12-25）：本用例不是相克局
+            "BOTC_AlcSummonerJinx": lambda: False,
             "BOTC_SeatTrueRole": lambda seat: scope["_truth"].get(seat, -1),
             "BOTC_RoleTeam": lambda role: 3 if role in (PUKKA, ZOMBUUL, SHABALOS) else 0,
         }
@@ -560,6 +564,8 @@ class _PickEnv:
             "g_boardRoleN": self.board_role_n,
             "g_scrUsed": self.used,
             "g_athDeal": False,
+            # 【相克 · 炼金术士 × 召唤师】（2026-12-25）：本用例不是相克局 → 150 抽取照旧走 5% 判定
+            "g_alcSummonerDeal": False,
             "g_lgDealGood": False,
             "g_lgNoBounty": False,
             "g_dealNoHag": False,

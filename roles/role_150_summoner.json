@@ -44,7 +44,7 @@
   "jinxes": [
     {
       "role": "炼金术士",
-      "text": "获得召唤师能力的炼金术士不会获得伪装；他选择恶魔角色，由说书人决定哪名玩家转化。"
+      "text": "获得召唤师能力的炼金术士不会获得伪装；他选择恶魔角色，由说书人决定哪名玩家转化。如果他在这次选择完成之前死亡，邪恶阵营获胜。"
     },
     {
       "role": "钟表匠",
@@ -119,6 +119,16 @@
       "kind": "win_condition",
       "mode": "auto_good_win",
       "notes": "第三夜因中毒 / 醉酒或被圣洁之魂挡下而没能创造恶魔时，BOTC_SummonerFail 直接判善良阵营获胜并公聊播报原因；召唤师在成功创造恶魔前死亡或失去能力（无存活 150 能力）时，BOTC_SummonerWaiting 不再阻止「场上没有恶魔」的善良胜判定，由 BOTC_CheckWin 以召唤师口径播报。统一走 BOTC_ShowWin 出口，毕业考试（18）等手动胜负板照常只提醒说书人。"
+    },
+    {
+      "kind": "custom",
+      "id": "alchemist_jinx_force_borrow",
+      "notes": "剧本同时含 95 与 150 时，随机配板把炼金术士的能力固定为召唤师（BOTC_AlcSummonerDealPrepare / BOTC_AlchemistSummonerEnsure：g_alcBorrowBy 写 150、打 token 123、魔典标记改成召唤师），150 不再参与爪牙抽取；开局与召唤师本人同一口径 0 恶魔（BOTC_SummonerInitialSetup 照常移除初始恶魔并置待召唤，BOTC_LmStartErr / BOTC_LmDetectNoDemon 用 BOTC_AlcSummonerJinx 放行），前两天无恶魔不结束；首夜不弹「选择借到的爪牙」，配板收尾直接私聊告知本人，且不发放伪装（BOTC_BluffSummonerMode 返回假）。"
+    },
+    {
+      "kind": "custom",
+      "id": "alchemist_jinx_role_only_and_evil_win",
+      "notes": "能力使用只选恶魔角色、不选玩家（BOTC_ComboResolve 的 150 分支交给 BOTC_AlcSummonerPickResolve，技能面板隐藏目标槽），由说书人改身份决定目标玩家；合法选择一律消耗（中毒 / 醉酒、所选恶魔已在场都不生效但用掉）；之后走通用无恶魔判胜（天亮时场上没有存活恶魔 → BOTC_CheckWin 通用文案判善良胜，有恶魔存活则不判）；选择完成之前确定死亡 → BOTC_AlcSummonerDeathJudge 判邪恶阵营获胜（先于通用判胜）。"
     }
   ],
   "randomness": {
@@ -144,7 +154,14 @@
     "所选恶魔已由任一存活恶魔占着时召唤无事发生：不改身份、不弹后续面板、不消耗，只私聊说书人",
     "存活恶魔 ≥ 2 时复用麻脸巫婆的「生死无常」两轮面板，不要求麻脸巫婆在场",
     "召唤师与麻脸巫婆同夜各自造出恶魔只判定一次、只弹一轮面板",
-    "首夜不在场身份面板在无恶魔的召唤师局改发召唤师，文案按实际接收对象列出"
+    "首夜不在场身份面板在无恶魔的召唤师局改发召唤师，文案按实际接收对象列出",
+    "剧本同时含 95 与 150 时随机配板把炼金术士的能力固定为召唤师：借用记录 150、token 123、魔典标记改成召唤师，并直接私聊告知，不发放伪装。",
+    "同一剧本下 150 不参与爪牙抽取（主抽取 / 两段兜底 / 补位四处都跳过），开局与召唤师本人一样 0 恶魔、前两天无恶魔不结束。",
+    "首夜不再弹「选择借到的爪牙」面板；没有固定能力时照常弹窗。",
+    "第三夜炼金术士只选恶魔角色、不选玩家：面板不显示目标1，确认后由说书人决定目标玩家。",
+    "合法选择一律消耗：中毒 / 醉酒、所选恶魔已在场都不生效但用掉能力。",
+    "第三个夜晚之后按通用无恶魔判胜：天亮时没有存活恶魔判善良胜，有恶魔存活不判。",
+    "炼金术士在这次选择完成之前确定死亡 → 邪恶阵营获胜；完成选择之后死亡不触发。"
   ],
   "implementation": {
     "required_functions": [
@@ -154,7 +171,11 @@
       "BOTC_SummonerSummon",
       "BOTC_SummonerFail",
       "BOTC_SummonerCanUseRole",
-      "BOTC_SummonerGridCatalog"
+      "BOTC_SummonerGridCatalog",
+      "BOTC_AlcSummonerDealPrepare",
+      "BOTC_AlchemistSummonerEnsure",
+      "BOTC_AlcSummonerPickResolve",
+      "BOTC_AlcSummonerDeathJudge"
     ],
     "required_symbols": [
       "g_roleName[150]"
