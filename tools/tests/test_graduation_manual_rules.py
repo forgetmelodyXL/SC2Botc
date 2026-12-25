@@ -453,7 +453,7 @@ class WinLockTests(unittest.TestCase):
 
     def test_auto_result_blocked_on_board_18(self) -> None:
         # 【2026-12-25】本板的 kind 11 逐次提醒已删除：自动结果仍然静默拦下、不封盘，也不再播任何提示；
-        #   「胜负必须手动宣布」改由正式入夜时 BOTC_ManualWinHintOnce() 整局只提醒一次。
+        #   「胜负必须手动宣布」改由进入剧本时 BOTC_GraduationIntroHints() 与其他两条一起只提醒一次。
         hints: list = []
         funcs = {
             "BOTC_BoardManualOnly": lambda: True,
