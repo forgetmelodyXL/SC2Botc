@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-26
+
+### 缺陷修复
+- 【隐士（174）· 外来者 3 名仍被判「配比不符」】用户报：翻云覆雨（板 21）12 人局，实际发放「外来者 3 名、镇民 6 名、爪牙 2 名、恶魔 1 名」（基础 7/2/2/1 + 方古 +1，隐士按 -0），点【游戏正式开始】被拦「允许开始游戏的外来者数量为 2 名，当前为 3 名」。根因是同一个口子在两条路径上相反：① 随机一键发牌 `BOTC_Deal()` 把 `g_cpHermitPool` 算在 `BOTC_CompPlanReset()` **之前**，Reset 把它清回 false 后没有再赋值，于是本板永远走「剧本里没有别的外来者 → 隐士 -0」分支，实际发放比校验侧多 1 名（配比提示里那句「剧本里没有别的外来者」就是被清零后的假状态）；② `BOTC_StartCompCheck()` 反过来把隐士一律按 `oc - 1` 预扣，两边口径相反。修法：`BOTC_Deal()` 的池子赋值挪到 Reset 之后、`BOTC_CompPlanBuild()` 之前（与手动配板 `BOTC_RsQuotaUpdate()` 同序同口径）；开局校验新增 `BOTC_OutsiderAllowMatch(oc, real, maxOut, gf, bal, sent, huntsman, hermit)`，把隐士的 -0 / -1 和教父 ±1 / 气球驾驶员 0~+1 / 哨兵 -1~+1 / 巡山人 0~+1 放进同一套离散枚举（`oc >= 2` 才允许 -1 分支，只剩 1 格时那一格留给隐士本人），`BOTC_OutsiderSetupMatch()` 本身不动；唯一保留的隐士硬错仍是「真身在座却算出 0 名外来者」。炼金术士的设置阶段型 `oc ± N`（20 / 39 / 126）按原规则叠加、不再与隐士预扣互相抵消；男爵 / 教父 / 赶尸人 / 限 / 方古 / 亡骨魔 / 饕餮 / 气球驾驶员 / 隐士 / 哨兵 / 提丰 / 卡扎力 / 军团 / 小怪宝 / 无神论者的校验口径均不变。核对结论：魔典中心那行「镇7 外2 爪2 恶1」是 `BOTC_BoardInfoRender()` 按人数查 `g_tcTab / g_ocTab / g_mcTab` 的**基础配比表**，不是本局实际配比，也不是校验数据源；本局实际数量以「【配比】实际发放」那条为准，本次不改该显示。新增 `tools/tests/test_hermit_start_check_direction.py`（8 条，含板 21 三外来者误拦回归、无隐士仍严格、单格不减、与教父 / 哨兵叠加、池子赋值顺序），并同步 `tools/tests/test_hermit_outsider_quota.py`、`tools/tests/test_alchemist_stage_ability.py`、`tools/tests/test_tools.py` 中依赖旧「一律 -1」口径的用例与 `docs/agents/game-flow.md`。本轮未 build、未实机。
+
 ## 2026-12-25
 
 ### 新功能

@@ -485,10 +485,11 @@ class WiringTest(unittest.TestCase):
         # 同名角色叠加：真身判定与新记录同时存在，互不替代
         self.assertIn("if (BOTC_SeatOfRole(20) >= 2) { oc = oc + 2; }", body)
         self.assertIn("if (BOTC_SeatOfRole(126) >= 2) { oc = oc - 1; }", body)
-        # 位置必须在隐士末位保护之后：配板上这些效果是发完牌后再多退少补，
-        # 放在隐士之前会和 BOTC_CompPlanBuild 的隐士 -1 口径算出不同结果
-        self.assertLess(body.index("if (BOTC_SeatOfRole(174) >= 2) {"),
-                        body.index("if (BOTC_AlchemistStageHas(20)) { oc = oc + 2; }"))
+        # 顺序：炼金术士的 oc ± N 是「发完牌后按实际座位多退少补」，必须排在隐士的 -0/-1
+        #   枚举之前（隐士那一段只判「在座却算出 0 名」，不再预扣 1，2026-12-26 起）。
+        self.assertLess(body.index("if (BOTC_AlchemistStageHas(20)) { oc = oc + 2; }"),
+                        body.index("hermitOn = (BOTC_SeatOfRole(174) >= 2);"))
+        self.assertIn("BOTC_OutsiderAllowMatch(oc, k, maxOc,", body)
 
     def test_xaan_setup_message_covers_borrowed(self) -> None:
         body = body_of("BOTC_XaanSetupSync")
