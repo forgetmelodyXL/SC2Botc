@@ -194,7 +194,9 @@ class FanyunLegacyBoundaryTests(unittest.TestCase):
 
     def test_board_legacy_panel_lists_djinn(self) -> None:
         body = function_body(self.text, "BOTC_LegacyPanelRender")
-        self.assertIn("g_boardLegacy[(g_board * 8) + idx]", body)
+        listing = function_body(self.text, "BOTC_LegListRole")
+        self.assertIn("g_boardLegacy[(g_board * 8) + idx]", listing)
+        self.assertIn("BOTC_LegListRole(idx)", body)
         self.assertIn("g_legacyOn[r]", body)
 
     def test_panel_button_hidden_after_start(self) -> None:
@@ -207,7 +209,10 @@ class FanyunLegacyBoundaryTests(unittest.TestCase):
     def test_midgame_panel_never_offers_djinn(self) -> None:
         body = function_body(self.text, "BOTC_LegacyPanelRender")
         # 2026-12-24：中途添加改为白名单（177 天使 + 183 小提琴手），灯神 176 不在其中。
-        self.assertIn("r = BOTC_LegMidRole(idx);", body)
+        # 2026-12-25：面板改为统一走 BOTC_LegListRole()，白名单在它里面转发给 BOTC_LegMidRole()。
+        self.assertIn("r = BOTC_LegListRole(idx);", body)
+        listing = function_body(self.text, "BOTC_LegListRole")
+        self.assertIn("return BOTC_LegMidRole(idx);", listing)
         self.assertNotIn("n = 177 + idx;", body)
         self.assertNotIn("176", body)
 
