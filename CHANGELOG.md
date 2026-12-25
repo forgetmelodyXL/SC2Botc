@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-26
+
+### 修复
+- 【声称 / 猜测 · 合并为单入口单面板】魔典上的「声称/猜测」按钮不再随公开死亡切成「死亡声称」：根因是 `BOTC_DeclareRender()` 按座位格判死、`BOTC_DClaimClick()` 按 `BOTC_PosOf()` 判死，两套口径一错位就出现「按钮切成死亡声称，点下去却提示你还没有被公开宣布死亡」。现在删除独立死亡声称入口与面板（`g_dclaimBtn` / `g_dcSlotBtn[]` / `g_dcSlotRole` / `BOTC_DClaimOpen()` / `BOTC_DClaimSlot()` / `BOTC_DClaimRowClick()` / `BOTC_DClaimRowHide()` / `BOTC_BuildDClaimRow()`），魔典上只保留一个【声称/猜测】按钮、一个面板（`BOTC_DeclareOpen()`）。存活时面板与原来一致；已公开宣布死亡（`BOTC_PublicDead()` = `g_deadShown`）时同一个面板改列死后条目（想要死亡 / 月之子 / 呆瓜 / 带保留能力标记的精神病患者 / 猜落难），标题以「已公开宣布死亡 · 」开头。点击死后条目统一先走新增的 `BOTC_DeathClaimEntryOK()`：公开死亡才放行，已死但红叉未盖 / 仍存活各给一条明确提示，不再出现可点却必然失败；真实死亡但未公开宣布时，面板标题会说明「死后专属条目要等公开宣布后才能使用」。`BOTC_DeclareClick()` 不再对已公开死亡的玩家提前 return，`BOTC_DeclareRender()` 只写 `g_declareBtn` 一个句柄，不再按生死切换整套面板。板 18 的声称流程保持原闸门位置（`BOTC_PickChoose()` mode 3 最前面，先于死后条目的公开生死判定），选中身份后仍由 `BOTC_ClaimManualDeclare()` 处理（另一分支在板 18 上的弹窗选择口径不被本改动覆盖，合并时两边口径都保留）。`tools/tests/test_graduation_claim_entry.py` 改写为 21 条（存活 / 公开死亡共用同一按钮、公开死亡后同一面板死后项可用、未公开死亡给提示且不放行、无独立死亡按钮、面板不再随生死切换、板 18 闸门顺序），并同步 `tools/tests/test_graduation_manual_rules.py`、`docs/agents/ui-and-sessions.md`、`docs/agents/regression.md`、`docs/agents/graduation-exam-board-plan.md`、`docs/agents/game-flow.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+
 ## 2026-12-25
 
 ### 新功能
