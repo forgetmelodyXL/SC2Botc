@@ -4513,6 +4513,7 @@ string BOTC_BrewerChoiceText (int choice);
 void   BOTC_BrewerSubmit (int p);
 bool   BOTC_BrewerRoleAllowed (int r);
 void   BOTC_BrewerRecResetAll ();
+void   BOTC_BrewerRecNightReset ();
 void   BOTC_BrewerRecClear (int b);
 void   BOTC_BrewerOffer (int q, int panel);
 bool   BOTC_BrewerAskClick (int p, int c);
@@ -33878,6 +33879,9 @@ void BOTC_GrimInitData () {
     int i;
     int j;
 
+    // 【酿酒师预写记录 · 新图全清】（用户 2026-12-25）：天亮只清「已询问」标记，整份预写记录
+    //   只在换局（BOTC_Deal() / BOTC_ResetGameVars()）与这里新图清空，重进地图不会读到上一局的记录。
+    BOTC_BrewerRecResetAll();
     // 圆桌坐标表：对话框 1170 x 1040，圆心 (572,520)，半径 422/403，
     // 第 0 席在正下方，之后逆时针均分----n 个玩家就正好围成一个圈，不留空位。
     // 2 人
@@ -65594,6 +65598,22 @@ void BOTC_BrewerRecResetAll () {
     }
 }
 
+// 【天亮只收询问框】（用户 2026-12-25）：预写记录要跨夜保留到被使用为止，天亮不能整份清掉。
+//   这里只清「本次唤醒已经问过」的标记和询问框，夜号 / 角色 / 内容原样留到下一次唤醒或换局。
+void BOTC_BrewerRecNightReset () {
+    int b;
+    for (b = 1; b <= 13; b += 1) {
+        g_brewRecOffered[b] = false;
+    }
+    g_brewAskOpen = false;
+    g_brewAskBrewer = 0;
+    g_brewAskTarget = 0;
+    g_brewAskReturnDlg = 0;
+    if (g_brewAskDlg > 0) {
+        DialogSetVisible(g_brewAskDlg, PlayerGroupAll(), false);
+    }
+}
+
 bool BOTC_BrewerRecUsable (int b, int q, int role) {
     int who;
     if (b < 2 || b > 13 || q < 2 || q > 13) {
@@ -65763,11 +65783,14 @@ bool BOTC_BrewerAskClick (int p, int c) {
         else if (panel > 0) {
             DialogSetVisible(panel, PlayerGroupSingle(g_teller), true);
         }
+        // 【只有点【使用】才消费】（用户 2026-12-25）：取过一次就作废，避免同一份预写被反复取用。
+        BOTC_BrewerRecClear(b);
     }
     else if (panel > 0 && g_awake[q]) {
+        // 【点【否】/ X 不消费】（用户 2026-12-25）：记录和「本次唤醒已询问」标记都保留，
+        //   同一夜不会重复弹窗，之后哪一夜这个角色再唤醒时仍然可以再问一次。
         DialogSetVisible(panel, PlayerGroupSingle(g_teller), true);
     }
-    BOTC_BrewerRecClear(b);
     if (g_awake[q] && panel > 0) {
         BOTC_BrewerOffer(q, panel);
     }
@@ -86733,7 +86756,9 @@ string BOTC_MinionListStr () {
 // 清掉这一夜的记录（新局、天亮结算完都调用）
 void BOTC_NightSkillReset () {
     int i;
-    BOTC_BrewerRecResetAll();
+    // 【酿酒师预写记录跨夜保留】（用户 2026-12-25）：天亮只收回询问框和「已询问」标记，
+    //   整份记录留给之后哪一夜这个角色再次唤醒时询问；只有换局 / 新图才整份清空。
+    BOTC_BrewerRecNightReset();
     BOTC_TaotieClear();
     g_hagNoDemonKill = false;          // 【麻脸巫婆】恶魔刀无效只算造出恶魔的那一晚（用户 2026-09-21）
     g_hagCandN = 0;                     // 【麻脸巫婆 · 生死无常】清空恶魔候选目标座位
@@ -121692,6 +121717,9 @@ void BOTC_Deal () {
     // 【说书人格的离开提示也归零】（用户 2026-11-01）：座位保留标志已在本函数开头清过
     g_leftShown[1] = false;
     // 重新发牌 = 新的一局：隔夜技能记录和「传位解锁」一起清掉
+    // 【酿酒师预写记录 · 换局整份全清】（用户 2026-12-25）：天亮只清「已询问」标记，
+    //   整份记录在换局（这里 / 上方 BOTC_ResetGameVars() 的取消正式开始、手动配板路径）与新图清空。
+    BOTC_BrewerRecResetAll();
     BOTC_NightSkillReset();
     g_promoteOpen = false;
     for (i = 0; i <= 13; i += 1) {
