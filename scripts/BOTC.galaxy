@@ -5349,6 +5349,8 @@ string BOTC_JinxTitle (int i);
 void   BOTC_LegacyRender (int p);
 void   BOTC_LegacyPanelHide ();
 void   BOTC_LegacyPanelRender ();
+int    BOTC_LegListCount ();            // 【传奇/奇遇列表】当前模式下的候选条数
+int    BOTC_LegListRole (int idx);      // 【传奇/奇遇列表】第 idx 条的角色号（-1 = 空行）
 void   BOTC_LegacyPageUp ();           // 【传奇/奇遇面板·翻页】▲
 void   BOTC_LegacyPageDown ();         // 【传奇/奇遇面板·翻页】▼
 void   BOTC_LegacyRowToggle (int i);
@@ -21589,12 +21591,14 @@ void BOTC_LegacyPanelHide () {
     }
 }
 
-// 【中途添加白名单】（用户 2026-12-24）：正式开局后只允许把天使（177）与小提琴手（183）
-//   加入游戏，不按剧本过滤；其它传奇角色（含骗人精 182）仍拒绝中途加入。
 int BOTC_LegMidCount () {
     return 2;
 }
 
+// 【中途添加白名单】（用户 2026-12-24）：正式开局后只允许把天使（177）与小提琴手（183）
+//   加入游戏，不按剧本过滤；其它传奇角色（含骗人精 182）仍拒绝中途加入。
+//   （用户 2026-12-25）骗人精（182）任何剧本都只能在开局前添加或取消，局内一律不改，
+//   所以它不进这份白名单，局内传奇面板里不会出现。
 int BOTC_LegMidRole (int idx) {
     if (idx == 0) {
         return 177;
@@ -21603,6 +21607,37 @@ int BOTC_LegMidRole (int idx) {
         return 183;
     }
     return -1;
+}
+
+// 【传奇/奇遇列表 · 统一取值】（用户 2026-12-25）：面板与翻页都从这里取条数与角色号，
+//   避免条数和行内容各写一份、以后漏改一处。
+//   局内只列中途白名单（177 / 183）；赛前的板 18「毕业考试」只列骗人精（182），
+//   天使 177 / 革命者 178 / 邪恶茶会 173 虽然仍挂在 g_boardLegacy 里（称号侧按数据表判定），
+//   但不再出现在赛前面板候选里；其它剧本照旧按本剧本的传奇清单列出。
+int BOTC_LegListCount () {
+    if (g_legMid) {
+        return BOTC_LegMidCount();
+    }
+    if (g_board == 18) {
+        return 1;
+    }
+    return g_boardLegacyN[g_board];
+}
+
+int BOTC_LegListRole (int idx) {
+    if (idx < 0) {
+        return -1;
+    }
+    if (g_legMid) {
+        return BOTC_LegMidRole(idx);
+    }
+    if (g_board == 18) {
+        if (idx == 0) {
+            return 182;
+        }
+        return -1;
+    }
+    return g_boardLegacy[(g_board * 8) + idx];
 }
 
 void BOTC_LegacyPanelRender () {
@@ -21614,12 +21649,7 @@ void BOTC_LegacyPanelRender () {
     int perPage;
     int idx;
     perPage = 6;
-    if (g_legMid) {
-        total = BOTC_LegMidCount();
-    }
-    else {
-        total = g_boardLegacyN[g_board];
-    }
+    total = BOTC_LegListCount();
     pages = (total + perPage - 1) / perPage;
     if (pages <= 0) {
         pages = 1;
@@ -21656,16 +21686,11 @@ void BOTC_LegacyPanelRender () {
             DialogControlSetVisible(g_legRowBtn[i], PlayerGroupSingle(g_teller), false);
             continue;
         }
-        if (g_legMid) {
-            r = BOTC_LegMidRole(idx);
-            if (r < 0) {
-                DialogControlSetVisible(g_legRowName[i], PlayerGroupSingle(g_teller), false);
-                DialogControlSetVisible(g_legRowBtn[i], PlayerGroupSingle(g_teller), false);
-                continue;
-            }
-        }
-        else {
-            r = g_boardLegacy[(g_board * 8) + idx];     // 每剧本槽位从 4 升到 6
+        r = BOTC_LegListRole(idx);
+        if (r < 0) {
+            DialogControlSetVisible(g_legRowName[i], PlayerGroupSingle(g_teller), false);
+            DialogControlSetVisible(g_legRowBtn[i], PlayerGroupSingle(g_teller), false);
+            continue;
         }
         g_legRowRole[i] = r;
         libNtve_gf_SetDialogItemText(g_legRowName[i], TextWithColor(StringToText(g_roleName[r]), BOTC_RoleTeamColor(r)), PlayerGroupSingle(g_teller));
@@ -21692,12 +21717,7 @@ void BOTC_LegacyPageUp () {
 void BOTC_LegacyPageDown () {
     int total;
     int pages;
-    if (g_legMid) {
-        total = BOTC_LegMidCount();
-    }
-    else {
-        total = g_boardLegacyN[g_board];
-    }
+    total = BOTC_LegListCount();
     pages = (total + 5) / 6;
     if (pages <= 0) {
         pages = 1;
@@ -21720,6 +21740,13 @@ void BOTC_LegacyRowToggle (int i) {
     if (r < 0) {
         return;
     }
+    // 【毕业考试（18）】（用户 2026-12-25）：本板的传奇角色只能开局前设定 —— 局内不能中途加入，
+    //   已在场的也不能中途关掉（182 骗人精是默认开启的那一个）。点击一律给提示，不静默失效。
+    //   赛前（g_started 为假）照旧可以上下开关，182 要在开局前关掉才具备「完美毕业」资格。
+    if (BOTC_BoardManualOnly() && g_started) {
+        BOTC_Notice(g_teller, "【毕业考试】本剧本的传奇角色只能开局前设定，局内不能中途加入或取消。");
+        return;
+    }
     // 天使的添加 / 移除还要处理庇护选择、玩家同意和公聊通报，统一走专用状态机。
     wasOn = g_legacyOn[r];
     if (r == 177) {
@@ -21739,9 +21766,11 @@ void BOTC_LegacyRowToggle (int i) {
         BOTC_TitleLegacyPollute(r, wasOn);
         return;
     }
-    // 【骗人精（182）】传奇角色：正式开局后不能中途加入（与革命者同一口径）。
+    // 【骗人精（182）】（用户 2026-12-25）：任何剧本都只能在开局前添加或取消 —— 局内既不出现
+    //   （中途白名单只有 177 / 183），这里再兜一层：行里万一出现 182，点【已添加 / 未添加】
+    //   也只回提示，不会把它加入或关闭。
     if (r == 182 && g_started) {
-        BOTC_Notice(g_teller, "【骗人精】是传奇角色，正式开局后不能中途加入。");
+        BOTC_Notice(g_teller, "【骗人精】只能开局前添加或取消，正式开局后不能中途加入或关闭。");
         return;
     }
     wasOn = g_legacyOn[r];
@@ -38573,13 +38602,15 @@ void BOTC_BuildSpec () {
     g_winAdminLockBtn = BOTC_NewButton(g_specDlg, 255, 56, 885, 196, "锁定胜负");
     // 【按钮加宽】（用户 2026-12-14）：同名按钮原 255 宽同样被截成省略号，向右加宽到 300；
     //   第三行只有这一颗按钮，右边缘 330 远小于面板宽度 1170，不会压到其他控件。
-    g_specLegacyBtn = BOTC_NewButton(g_specDlg, 300, 56, 30, 266, "添加传奇/奇遇角色");
+    // 【局内只加传奇】（用户 2026-12-25）：局内只能中途加入传奇角色，奇遇角色开局就定好、
+    //   局内不可改，所以这颗按钮的文案去掉「奇遇」；赛前的浮钮 g_legBtn 仍可配奇遇，文案不改。
+    g_specLegacyBtn = BOTC_NewButton(g_specDlg, 300, 56, 30, 266, "添加传奇角色");
     // 【博学小助手】（用户 2026-12-17）：第三行左侧第二颗，只打开只读信息面板，不改博学者玩法。
     //   宽度 240 收在 x=345..585，与左侧传奇按钮（30..330）留出间隔。
     g_scholarBtn = BOTC_NewButton(g_specDlg, 240, 56, 345, 266, "博学小助手");
     // 【全体指认】（用户 2026-12-22）：第四行左侧；10 秒集体点选，纯记录，不触发任何角色能力。
     //   （用户 2026-12-24）原第三行右侧【代理座位】与第四行第二颗【小提琴手】入口已删除：
-    //   代理假座位按人数自动生效（BOTC_TestSoloOn），小提琴手统一走【添加传奇/奇遇角色】面板。
+    //   代理假座位按人数自动生效（BOTC_TestSoloOn），小提琴手统一走【添加传奇角色】面板。
     g_pointBtn = BOTC_NewButton(g_specDlg, 255, 56, 30, 336, "全体指认");
     for (i = 0; i < 6; i += 1) {
         x = 30 + (i * 180);
@@ -38957,6 +38988,13 @@ bool BOTC_SpecToolCancel () {
 
 void BOTC_SpecOpen () {
     int i;
+    // 【毕业考试（18）· 说书人工具面板入口关闭】（用户 2026-12-25）：本板从源头拒绝打开工具面板 ——
+    //   点【说书人工具】只回一句提示，不摊开面板、不进入任何收件人 / 等待状态。
+    //   面板内的按钮级拦截 BOTC_ToolPanelBlocked() 仍保留作兜底（面板只在别的剧本里才可能打开）。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_Notice(g_teller, "本剧本不使用说书人工具，请手动处理。");
+        return;
+    }
     // 【博学小助手】与说书人工具互斥：打开工具面板就收掉博学面板（反向见 BOTC_ScholarOpen）。
     DialogSetVisible(g_scholarDlg, PlayerGroupAll(), false);
     // 【再点【说书人工具】= 关闭面板】（用户 2026-11-08）：面板已经打开时再点按钮直接收起，
@@ -93736,9 +93774,12 @@ void BOTC_BoardManualNotice (int seat, int kind, string what) {
 
 // 【毕业考试（18）· 局内说书人工具全部禁用】（用户 2026-12-25）：本板不走任何自动说书，
 //   说书人工具面板里的按钮点下去一律不执行、不进入等待状态，只回一条统一提示。
-//   拦的是「局内」按钮：【说书人工具】入口 / 自定义文本 / 玩家号 + 身份 / 发送互认 / 快捷发送互认 /
-//   赋予能力 / 伪造魔典 / 锁定胜负 / 添加传奇或奇遇（可中途添加）/ 博学小助手 / 代理座位 /
-//   全体指认 / 小提琴手，以及【发送特定信息】子模式里的身份卡、【清空全部】、【发送给他】。
+//   **面板入口已经不在这里**：2026-12-25 起板 18 由 BOTC_SpecOpen() 从源头拒绝打开面板，
+//   点【说书人工具】只提示一句话，不会先摊开再逐个按钮拦；本函数因此退化为兜底，
+//   只在面板已经打开的极端情况下（例如外部改动板号）继续生效，不再为入口保留分支。
+//   拦的是【自定义文本】/【玩家号 + 身份】/【发送互认】/【快捷发送互认】/【赋予能力】/【伪造魔典】/
+//   【锁定胜负】/【添加传奇角色（可中途添加）】/【博学小助手】/【全体指认】，
+//   以及【发送特定信息】子模式里的身份卡、【清空全部】、【发送给他】。
 //   **面板的【关闭】与赛前的【添加传奇/奇遇角色】浮钮不在其中**：
 //   前者只是收面板，后者是开局前的赛前设置（板 18 的骗人精要在开局前从这里关掉）。
 //   选剧本、手动配板与【游戏正式开始】属于另外的面板，也不经过这里。
@@ -93753,7 +93794,6 @@ bool BOTC_ToolPanelBlocked (int p, int c) {
         return false;
     }
     hit = false;
-    if (c == g_specBtn) { hit = true; }           // 魔典上的【说书人工具】入口
     if (c == g_specBtn1) { hit = true; }          // 自定义文本
     if (c == g_specBtn2) { hit = true; }          // 玩家号 + 身份
     if (c == g_specRecogBtn) { hit = true; }      // 发送互认
@@ -93761,7 +93801,7 @@ bool BOTC_ToolPanelBlocked (int p, int c) {
     if (c == g_specGrantBtn) { hit = true; }      // 赋予能力
     if (c == g_fakeOpenBtn) { hit = true; }       // 伪造魔典
     if (c == g_winAdminLockBtn) { hit = true; }   // 锁定胜负（会把手动宣布一起锁死）
-    if (c == g_specLegacyBtn) { hit = true; }     // 添加传奇 / 奇遇（可中途添加）
+    if (c == g_specLegacyBtn) { hit = true; }     // 添加传奇角色（可中途添加）
     if (c == g_scholarBtn) { hit = true; }        // 博学小助手
     if (c == g_pointBtn) { hit = true; }          // 全体指认
     if (c == g_specInfoClear) { hit = true; }     // 发送特定信息 · 清空全部

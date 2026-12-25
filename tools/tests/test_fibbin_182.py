@@ -270,9 +270,10 @@ class FibbinMidGameBlockTests(unittest.TestCase):
         self.assertIn("return BOTC_RoleInScript(r) || BOTC_RoleInPlay(r);", self.script)
 
     def test_legacy_panel_blocks_mid_game_add(self) -> None:
+        # 2026-12-25：任何剧本都只能在开局前添加或取消，局内加 / 删都拒绝并给提示。
         self.assertIn(
             "    if (r == 182 && g_started) {\n"
-            '        BOTC_Notice(g_teller, "【骗人精】是传奇角色，正式开局后不能中途加入。");\n'
+            '        BOTC_Notice(g_teller, "【骗人精】只能开局前添加或取消，正式开局后不能中途加入或关闭。");\n'
             "        return;\n"
             "    }",
             self.script,

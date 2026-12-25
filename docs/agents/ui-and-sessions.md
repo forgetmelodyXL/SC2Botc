@@ -70,7 +70,7 @@
 
 - 入口不再手动开关（用户 2026-12-23）：说书人工具里删除【测试模式】按钮与 `g_testSolo` 开关，改为 `BOTC_TestSoloOn()` 按**当前在场人数（含说书人）**现算——不足 6 人常驻开启，6 人及以上自动关闭；`BOTC_TestModeSync()` 在 0.5 秒 tick、正式开局 `BOTC_GameStartGo()` 和重开一局 `BOTC_ResetGameVars()` 各重算一次，人数补齐后代理面板收起、`g_proxySeat` 清零，不残留。
 - 说书人工具里的【代理座位】按钮已删除（用户 2026-12-24）：不再有 `g_specProxyBtn`、`g_proxyPick`、`BOTC_TestProxyArm`、`BOTC_TestSoloRender`；代理能力保留且改为自动记录——`BOTC_WakeApply()` / `BOTC_SkillOpen()` 遇到测试模式下的假座位自动写 `g_proxySeat`，`BOTC_SkillPickerForPlayer()` 与 `BOTC_SeatGroup()` / `BOTC_SeatPid()` 照旧按代理格结算与转发，正常多人局（≥ 6 人）完全不受影响。
-- 说书人工具里的【小提琴手】按钮已删除（用户 2026-12-24）：183 的中途加入 / 取消 / 状态入口统一在【添加传奇/奇遇角色】面板的中途添加列表（`BOTC_LegMidRole()` 返回 177、183，`BOTC_LegacyRowToggle()` 的 `r == 183` 分支调用 `BOTC_FiddlerStart()`），工具面板不再单独出按钮。
+- 说书人工具里的【小提琴手】按钮已删除（用户 2026-12-24）：183 的中途加入 / 取消 / 状态入口统一在【添加传奇角色】面板的中途添加列表（`BOTC_LegMidRole()` 返回 177、183，`BOTC_LegacyRowToggle()` 的 `r == 183` 分支调用 `BOTC_FiddlerStart()`），工具面板不再单独出按钮。
 - P0 只读镜像：假座位本该收到的玩家情报统一经 `BOTC_InfoSend()` / `BOTC_InfoSeat()` 进入 `BOTC_TestSeatSink()`，以【测试·座位N】前缀写进说书人私聊（N 取 `BOTC_SeatNum()`，即 `g_lab[格] + g_nameNumShift`，与实际座位号一致：格子 2 写座位 1、格子 13 写座位 12；2026-12-24 修正，原来直接写逻辑格导致整体 +1）。写入的是说书人自己的 `g_pmLog`，赛后复盘 / 日志里同样可见；镜像不改任何游戏数据。
 - P1 代理面板：`g_proxySeat` 记录说书人当前代理的假座位；`BOTC_SeatGroup()` 把该格的面板 / 按钮发给说书人，`BOTC_SeatPid()` 把该格的提示转给说书人，`BOTC_SkillPickerForPlayer()` 在点魔典目标时识别代理格，确认后仍按该座位结算。
 - 代理格在收回唤醒、天亮 `BOTC_SkillRetractAll()`、人数补到 6 人（`BOTC_TestModeSync()`）和新一局 `BOTC_ResetGameVars()` 时清空。
@@ -80,7 +80,7 @@
 ### 2.2 博学小助手（只读信息面板）
 
 - 入口在说书人工具面板第三行，按钮文案【博学小助手】（`g_scholarBtn`，240×56，x=345、y=266），
-  与「添加传奇/奇遇角色」同一行，只说书人可见可点。
+  与「添加传奇角色」同一行，只说书人可见可点。
 - 点开先收起说书人工具面板（`BOTC_ScholarOpen()` 先 `BOTC_SpecClose()`），再显示 `g_scholarDlg`；
   反向由 `BOTC_SpecOpen()` 顶部统一隐藏博学面板，两块大面板不会互相压住。
 - 面板为只读参考：标题「血染钟楼｜博学者常用信息」+ 原样说明行「按魔典选两条，确认一真一假。邻座按原座位。」，
@@ -229,23 +229,27 @@
 - 板 18（毕业考试）沿用同一套控件：入口照常打开，选中身份后只发一条公开声明，不自动判定、不弹结算面板。
 - 回归守卫：`tools/tests/test_graduation_claim_entry.py`。
 
-### 2.8 毕业考试（板 18）· 局内说书人工具全部禁用（2026-12-25）
+### 2.8 毕业考试（板 18）· 局内说书人工具入口关闭（2026-12-25）
 
-- 口径：板 18「本板全部自动化交回说书人」再收紧一格 —— **局内说书人工具面板的按钮一律不执行**，
-  点下去不进入等待状态、不改任何全局状态，只给说书人一句统一提示
-  「本剧本不使用说书人工具，请手动处理。」；其它剧本行为完全不变。
-- 拦截点只有一处：`BOTC_ClickDo()` 顶部（校验玩家号之后、`BOTC_BrewerAskClick()` /
-  `BOTC_ClickPanelShared()` / 提名阶段与自由 / 夜晚两段分发之前）调用
-  `BOTC_ToolPanelBlocked(p, c)`，返回真即 `return true`，所以提名阶段与自由 / 夜晚
-  两条分支不必各写一份，`BOTC_ClickPanelShared()` 里的工具派生入口也一并拦到。
-- 被拦下的控件（只认说书人 `p == g_teller`）：面板入口【说书人工具】`g_specBtn`、
+- 口径：板 18「本板全部自动化交回说书人」再收紧一格 —— **局内说书人工具面板直接不许打开**，
+  点【说书人工具】只给一句提示「本剧本不使用说书人工具，请手动处理。」，不摊开面板、
+  不进入任何收件人 / 等待状态；其它剧本行为完全不变。
+- 入口级拦截：`BOTC_SpecOpen()` 第一句就是 `if (BOTC_BoardManualOnly()) { BOTC_Notice(...); return; }`，
+  排在隐藏博学面板、`BOTC_SpecToolCancel()` 与 `DialogSetVisible(g_specDlg…)` 之前。
+  面板的其余打开点（`BOTC_SpecSeatShow()` / `BOTC_PickChoose()` / `BOTC_TellerPickBack()`
+  只把面板从子模式还原）都是入口的下游，入口关掉后在本板不可达，不需要各写一份判断。
+- 兜底（按钮级）：`BOTC_ToolPanelBlocked(p, c)` 仍挂在 `BOTC_ClickDo()` 顶部
+  （校验玩家号之后、`BOTC_BrewerAskClick()` / `BOTC_ClickPanelShared()` /
+  提名阶段与自由 / 夜晚两段分发之前），返回真即 `return true`。它拦的是
   【自定义文本】`g_specBtn1`、【玩家号 + 身份】`g_specBtn2`、【发送互认】`g_specRecogBtn`、
   【快捷发送互认】`g_specQuickBtn`、【赋予能力】`g_specGrantBtn`、【伪造魔典】`g_fakeOpenBtn`、
-  【锁定胜负】`g_winAdminLockBtn`、【添加传奇/奇遇角色（可中途添加）】`g_specLegacyBtn`、
+  【锁定胜负】`g_winAdminLockBtn`、【添加传奇角色（可中途添加）】`g_specLegacyBtn`、
   【博学小助手】`g_scholarBtn`、【全体指认】`g_pointBtn`，以及【发送特定信息】子模式的
-  `g_specInfoClear` / `g_specInfoOk` /
-  `g_specRoleBtn[0..5]`。**面板的【关闭】`g_specClose` 不在其中**：它只收面板，
-  拦掉会让面板卡在桌上。
+  `g_specInfoClear` / `g_specInfoOk` / `g_specRoleBtn[0..5]`。
+  **入口 `g_specBtn` 已从兜底里撤掉**（入口在 `BOTC_SpecOpen()` 拒绝，留着就是走不到的死判断）；
+  **【关闭】`g_specClose` 也不在拦截表里**：它只收面板，拦掉会让面板卡在桌上。
+- 没有新增死控件：入口按钮 `g_specBtn` 照常显示、点击有反馈；面板内控件在其它剧本仍全部可用，
+  只是板 18 走不到，属于「入口关闭」而不是「控件失效」。
 - 不拦的东西（按「按钮实际作用」区分，均为赛前或非工具面板）：
   开局前右上角的【添加传奇/奇遇角色】浮钮 `g_legBtn`（板 18 默认开启的 182 骗人精要在开局前
   从这里关掉，否则拿不到「完美毕业」称号）、选剧本页、手动配板 / 随机配板面板、
@@ -255,10 +259,35 @@
   `BOTC_TellerCastOpen()` / `BOTC_TellerCastRole()` 在本板已有闸门，只提示「无法使用技能」。
 - 工具派生的小面板（赋予能力 / 发送互认 / 伪造魔典 / 博学小助手 / 传奇列表 / 全体指认 /
   小提琴手）本身没有第二个入口：入口函数只从被拦的点击分发里调用，子面板因此不可达。
-- 回归守卫：`tools/tests/test_board18_no_teller_tools.py`（15 条：每个按钮都拦下且只提示一次、
-  身份卡、【关闭】可用、非说书人无提示、其它 12 块板不受影响、点击不写状态、
-  面板按钮清单与拦截表一致、拦截点排在各分发之前、工具入口无第二条点击入口、
-  使用技能闸门仍在）。
+- 回归守卫：`tools/tests/test_board18_no_teller_tools.py`（19 条：面板入口源头拒绝且不摊开任何面板、
+  其它剧本照旧打开、每个按钮都拦下且只提示一次、身份卡、【关闭】可用、非说书人无提示、
+  其它 12 块板不受影响、点击不写状态、面板按钮清单与拦截表一致、入口不得留在兜底里、
+  拦截点排在各分发之前、工具入口无第二条点击入口、使用技能闸门仍在）。
+
+### 2.9 传奇 / 奇遇面板（2026-12-25 收口）
+
+- 两个入口的文案分工：局内说书人工具面板的按钮改为【添加传奇角色】`g_specLegacyBtn`
+  （局内只能中途加入传奇角色，奇遇开局就定好、局内不可改），面板标题沿用
+  「添加传奇角色（可中途添加）」；赛前右上角浮钮 `g_legBtn` 仍是【添加传奇/奇遇角色】，
+  标题「添加传奇 / 奇遇角色（本板子带的）」，因为赛前确实还能配置奇遇（板子自带的 173 / 175
+  与自定义剧本 7 里勾选的奇遇）。
+- 列表取值统一走 `BOTC_LegListCount()` / `BOTC_LegListRole()`（面板与 ▲▼ 翻页共用）：
+  局内 = 中途白名单（`BOTC_LegMidRole()`：177 天使 + 183 小提琴手）；
+  赛前的板 18 = 只有骗人精（182）；其它剧本 = 本剧本的 `g_boardLegacy` 清单。
+- 板 18 赛前只列 182：天使 177 / 革命者 178 / 邪恶茶会 173 不再出现在候选里，
+  但**数据表不动**（`g_boardLegacy` 里仍挂着它们，称号侧照旧按数据表判定），182 仍可在赛前关掉，
+  这是「完美毕业」称号的必要动作。
+- 板 18 局内：`BOTC_LegacyRowToggle()` 在 `g_started` 为真时一律拒绝，既不能中途加入、
+  已在场的（默认开启的 182）也不能中途关掉，只回一条「【毕业考试】本剧本的传奇角色只能开局前设定，
+  局内不能中途加入或取消。」；闸门排在天使 / 革命者 / 小提琴手三条专用分支之前。
+- 骗人精（182）全剧本口径（2026-12-25）：只能开局前添加或取消，局内既不进中途列表，
+  行里万一出现也只提示「【骗人精】只能开局前添加或取消，正式开局后不能中途加入或关闭。」。
+  183 小提琴手仍允许中途加入（`BOTC_FiddlerStart()`），177 天使按原规则走 `BOTC_AngelMidToggle()`；
+  称号侧「局中开传奇算污染」的口径不变（`BOTC_TitleLegacyPollute()` 现算 `g_legacyOn`）。
+- 回归守卫：`tools/tests/test_legend_panel_rules.py`（18 条：两处文案、板 18 赛前只 182、
+  板 18 局内增删拒绝、182 全剧本地内增删拒绝而开局前可、177 / 183 / 113 不回归）。
+
+
 
 ## 3. 私聊请求、审批与房间
 
