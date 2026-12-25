@@ -4426,7 +4426,6 @@ bool   BOTC_SummonerLmCheck (int target, int role);
 void   BOTC_SummonerSummon (int p, int target, int role);
 bool   BOTC_SummonerCanUseRole (int role);
 void   BOTC_SummonerGridCatalog (int p);
-bool   BOTC_SummonerRoleOnField (int role);
 int    BOTC_SummonerAliveDemonN ();
 void   BOTC_SummonerDeathJudge ();
 void   BOTC_OgreResolve (int p, int target);
@@ -75155,27 +75154,6 @@ void BOTC_PoAskAnswer (int p, bool use) {
     BOTC_Notice(BOTC_SeatPid(p), "选择一名玩家");
 }
 
-// 【召唤师 · 该恶魔是否已在场】（用户 2026-12-23）：任一存活恶魔的真身就是所选角色
-//   → 本次召唤无事发生。只看真身与死亡口径，不看显示身份 / 认知覆盖；死亡恶魔不占名额。
-bool BOTC_SummonerRoleOnField (int role) {
-    int q;
-    if (!BOTC_RoleIdValid(role)) {
-        return false;
-    }
-    for (q = 2; q <= 13; q += 1) {
-        if (!g_seatOn[q]) {
-            continue;
-        }
-        if (BOTC_SeatDead(q)) {
-            continue;
-        }
-        if (BOTC_SeatTrueRole(q) == role) {
-            return true;
-        }
-    }
-    return false;
-}
-
 // 【召唤师 · 场上存活恶魔数】（用户 2026-12-23）：只看真身阵营 3、只看结算意义上的存活。
 //   与召唤成功后「存活恶魔 ≥ 2 才进入生死无常」同一口径。
 int BOTC_SummonerAliveDemonN () {
@@ -75350,12 +75328,8 @@ void BOTC_SummonerSummon (int p, int target, int role) {
         DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), false);
         return;
     }
-    // 【该恶魔已在场 · 本次召唤无效】（用户 2026-12-23）：任一存活恶魔的真身就是这只恶魔时，
-    //   不写身份、不弹后续面板，只私聊说书人一条说明；与麻脸巫婆「角色已在场 → 无事发生」同口径。
-    if (BOTC_SummonerRoleOnField(role)) {
-        BOTC_PmStore(g_teller, "【召唤师】该恶魔已在场，本次召唤无效（" + g_roleName[role] + " 已由一名存活恶魔占据）。身份与后续面板都没有变化。");
-        return;
-    }
+    // 【任何恶魔角色都可选 · 允许与场上恶魔重复】（用户 2026-12-25）：召唤师的能力描述里没有「不能选择在场恶魔」，
+    //   所以这里不再用「该恶魔已在场」挡选角 —— 选定即生效；重复出现同名恶魔时由 BOTC_SummonerDeathJudge 按存活恶魔数判「生死无常」。
     targetWasDead = BOTC_SeatDead(target);
     // 【圣洁之魂（89）】（用户 2026-11-08）：邪恶名额已满时不能再创造新的邪恶恶魔。
     if (BOTC_HolySoulBlocks(target)) {
@@ -119923,8 +119897,8 @@ void BOTC_AlcSummonerPickResolve (int p, int role) {
         }
         return;
     }
-    // 【消耗口径 · 用户 2026-12-25 纠偏】只要选的是合法恶魔角色，这一次选择就用掉能力：
-    //   中毒 / 醉酒、所选恶魔已在场都「不生效但消耗」（与召唤师本职「不消耗」相反）。
+    // 【消耗口径 · 用户 2026-12-25 纠偏】只要选的是合法恶魔角色，这一次选择就用掉能力；
+    //   任何恶魔角色都可选（允许与场上恶魔重复，不再按「已在场」挡），只有中毒 / 醉酒才不生效，但仍消耗。
     g_alcSummonerDone = true;
     g_summonerDone = true;
     g_summonerPending = false;         // 不再按「等待召唤」拦住无恶魔判胜，交给通用口径
@@ -119932,12 +119906,8 @@ void BOTC_AlcSummonerPickResolve (int p, int role) {
         BOTC_PmStore(g_teller, "【炼金术士×召唤师】" + BOTC_NameStr(p) + " 中毒/醉酒：这一次召唤没有创造恶魔（能力已消耗，不会再选一次）。");
         return;
     }
-    if (BOTC_SummonerRoleOnField(role)) {
-        BOTC_PmStore(g_teller, "【炼金术士×召唤师】该恶魔已在场，本次召唤无事发生（能力已消耗）。");
-        return;
-    }
     BOTC_PmStore(g_teller, "【炼金术士×召唤师】" + BOTC_NameStr(p) + " 选择了恶魔角色「" + g_roleName[role] + "」：请说书人决定哪名玩家变成邪恶的" + g_roleName[role] + "（在魔典上改身份）。");
-    BOTC_PmStore(g_teller, "【炼金术士×召唤师】改完身份前场上仍无恶魔；若天亮时仍没有存活的恶魔，按通用的「场上无恶魔」判善良胜。若这次召唤出现第二名存活恶魔，按「生死无常」处理。");
+    BOTC_PmStore(g_teller, "【炼金术士×召唤师】改完身份前场上仍无恶魔；若天亮时仍没有存活的恶魔，按通用的「场上无恶魔」判善良胜。允许与场上已存的同名恶魔共存；出现第二名存活恶魔时按「生死无常」处理。");
 }
 
 // 【相克 · 炼金术士 × 召唤师 · 选择前死亡 → 邪恶阵营获胜】（用户 2026-12-25）：

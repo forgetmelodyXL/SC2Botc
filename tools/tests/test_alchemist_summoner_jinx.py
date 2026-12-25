@@ -7,7 +7,7 @@
     · 首夜不再弹「选择借到的爪牙」面板，配板收尾直接私聊告知炼金术士他获得的是召唤师；
     · 获得该能力的炼金术士不获得伪装（BOTC_BluffSummonerMode 不把他当召唤师收件人）；
     · 能力使用只选恶魔角色、不选玩家，由说书人决定哪名玩家变成邪恶恶魔；
-    · 合法选择一律【消耗】：中毒 / 醉酒、所选恶魔已在场都「不生效但消耗」；
+    · 任何恶魔角色都可选（允许与场上恶魔重复，不按「已在场」挡）：选定即生效并消耗，只有中毒 / 醉酒才不生效（但仍消耗）；
     · 第三个夜晚之后交给通用的无恶魔口径：天亮时场上没有存活恶魔 → 判善良胜；有恶魔存活则不判；
     · 炼金术士在这次选择完成之前死亡 → 邪恶阵营获胜（保留）。
 
@@ -281,7 +281,7 @@ class EnsureTest(unittest.TestCase):
 class PickResolveTest(unittest.TestCase):
     """【能力结算】只选恶魔角色；合法选择一律【消耗】：中毒 / 醉酒、所选恶魔已在场都不生效但用掉能力。"""
 
-    def _resolve(self, role: int, works: bool = True, on_field: bool = False, can: bool = True,
+    def _resolve(self, role: int, works: bool = True, can: bool = True,
                  night: int = 3) -> tuple[dict, _Recorder]:
         scope = jinx_scope({5: ALCHEMIST})
         scope["g_alcSummonerOn"] = True
@@ -292,7 +292,6 @@ class PickResolveTest(unittest.TestCase):
             "BOTC_AlcSummonerForced": lambda q: q == 5,
             "BOTC_SummonerCanUseRole": lambda r: bool(can),
             "BOTC_AbilityWorks": lambda q, r: bool(works),
-            "BOTC_SummonerRoleOnField": lambda r: bool(on_field),
             "BOTC_Notice": lambda *a: None,
             "BOTC_SeatPid": lambda q: q,
             "BOTC_PmStore": pm,
@@ -320,11 +319,15 @@ class PickResolveTest(unittest.TestCase):
         self.assertIn("没有创造恶魔", joined)
         self.assertNotIn("请说书人决定哪名玩家", joined)
 
-    def test_demon_already_on_field_is_consumed_without_effect(self) -> None:
-        scope, pm = self._resolve(IMP, on_field=True)
+    def test_same_demon_role_may_repeat(self) -> None:
+        # 【用户 2026-12-25】任何恶魔角色都可选、允许与场上恶魔重复：不再按「已在场」挡，选定即生效并消耗。
+        scope, pm = self._resolve(IMP)
         self._assert_consumed(scope)
         joined = "".join(call[1] for call in pm.calls)
-        self.assertIn("无事发生", joined)
+        self.assertIn("请说书人决定哪名玩家", joined)
+        body = body_of("BOTC_AlcSummonerPickResolve")
+        self.assertNotIn("BOTC_SummonerRoleOnField", body)
+        self.assertNotIn("该恶魔已在场", body)
 
     def test_role_not_allowed_is_rejected_without_consuming(self) -> None:
         scope, _ = self._resolve(3, can=False)

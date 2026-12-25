@@ -155,7 +155,7 @@ def summon_scope(truth: dict[int, int], dead: set[int] | None = None, night: int
     }
 
 
-def summon_funcs(scope: dict, summoner_uses_real_guard: bool = True):
+def summon_funcs(scope: dict):
     truth: dict[int, int] = scope["_truth"]
     dead: set[int] = scope["_dead"]
     calls = {
@@ -199,13 +199,6 @@ def summon_funcs(scope: dict, summoner_uses_real_guard: bool = True):
         "BOTC_MarionetteSeatAlign": lambda: None,
         "DialogSetVisible": lambda *args: calls["dialogs"].append(args),
     }
-    if summoner_uses_real_guard:
-        guard_body = function_body("BOTC_SummonerRoleOnField")
-
-        def real_guard(role):
-            return bool(run_function_body(guard_body, scope, funcs, ["role"], [role]))
-
-        funcs["BOTC_SummonerRoleOnField"] = real_guard
     return funcs, calls
 
 
@@ -219,43 +212,6 @@ def run_summon(scope: dict, p: int = 3, target: int = 5, role: int = PUKKA):
         [p, target, role],
     )
     return calls
-
-
-class SummonerRoleOnFieldTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.body = function_body("BOTC_SummonerRoleOnField")
-
-    def run_guard(self, role: int, truth: dict[int, int], dead: set[int] | None = None):
-        scope = summon_scope(truth, dead)
-        funcs = {
-            "BOTC_RoleIdValid": lambda value: 0 <= value <= 1000,
-            "BOTC_SeatDead": lambda seat: seat in scope["_dead"],
-            "BOTC_SeatTrueRole": lambda seat: scope["_truth"].get(seat, -1),
-        }
-        return bool(run_function_body(self.body, scope, funcs, ["role"], [role]))
-
-    def test_alive_same_demon_blocks(self) -> None:
-        self.assertTrue(self.run_guard(PUKKA, {7: PUKKA}))
-
-    def test_dead_same_demon_does_not_block(self) -> None:
-        self.assertFalse(self.run_guard(PUKKA, {7: PUKKA}, dead={7}))
-
-    def test_different_demon_role_does_not_block(self) -> None:
-        self.assertFalse(self.run_guard(PUKKA, {7: SHABALOS}))
-
-    def test_off_board_seat_does_not_block(self) -> None:
-        scope = summon_scope({7: PUKKA})
-        scope["g_seatOn"].set(7, False)
-        funcs = {
-            "BOTC_RoleIdValid": lambda value: 0 <= value <= 1000,
-            "BOTC_SeatDead": lambda seat: False,
-            "BOTC_SeatTrueRole": lambda seat: scope["_truth"].get(seat, -1),
-        }
-        self.assertFalse(bool(run_function_body(self.body, scope, funcs, ["role"], [PUKKA])))
-
-    def test_invalid_role_is_never_in_play(self) -> None:
-        self.assertFalse(self.run_guard(-1, {7: -1}))
 
 
 class SummonerAliveDemonNTests(unittest.TestCase):
@@ -279,15 +235,15 @@ class SummonerAliveDemonNTests(unittest.TestCase):
 
 
 class SummonerSummonBehaviourTests(unittest.TestCase):
-    def test_demon_already_in_play_has_no_side_effect(self) -> None:
+    def test_same_demon_role_may_repeat(self) -> None:
+        # 【用户 2026-12-25】召唤师能力没有「不能选择在场恶魔」的限制：允许与场上恶魔重复。
         scope = summon_scope({7: PUKKA})
         calls = run_summon(scope, role=PUKKA)
-        self.assertEqual(calls["set_role"], [])            # 身份没有写
-        self.assertEqual(calls["dialogs"], [])             # 没有后续面板
-        self.assertEqual(calls["judge"], 0)                # 没有进入生死无常
-        self.assertEqual(len(calls["pm"]), 1)              # 只有一条说书人私聊
-        self.assertIn("该恶魔已在场，本次召唤无效", calls["pm"][0][1])
-        self.assertFalse(scope["g_summonerDone"])          # 召唤没有被消耗
+        self.assertEqual(calls["set_role"][0], (5, PUKKA))  # 身份照写
+        self.assertEqual(calls["judge"], 1)                 # 进入生死无常（存活恶魔 ≥ 2）
+        self.assertTrue(scope["g_summonerDone"])            # 召唤被消耗
+        joined = "".join(str(args[1]) for args in calls["pm"])
+        self.assertNotIn("该恶魔已在场", joined)
 
     def test_dead_demon_with_same_role_is_replaced(self) -> None:
         scope = summon_scope({7: PUKKA}, dead={7})
@@ -385,14 +341,10 @@ class SummonerSummonWiringTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.body = function_body("BOTC_SummonerSummon")
 
-    def test_in_play_guard_runs_before_identity_write(self) -> None:
-        self.assertIn("BOTC_SummonerRoleOnField(role)", self.body)
-        self.assertLess(
-            self.body.index("BOTC_SummonerRoleOnField(role)"),
-            self.body.index("BOTC_SetSeatRole(g_teller, target, role);"),
-            "「该恶魔已在场」必须早于身份写入",
-        )
-        self.assertIn("该恶魔已在场，本次召唤无效", self.body)
+    def test_no_in_play_blocking(self) -> None:
+        # 【用户 2026-12-25】任何恶魔角色都可选、允许与场上恶魔重复 → 不再有「该恶魔已在场」分支。
+        self.assertNotIn("BOTC_SummonerRoleOnField", self.body)
+        self.assertNotIn("该恶魔已在场", self.body)
 
     def test_death_judge_replaces_hag_only_jinx_condition(self) -> None:
         self.assertIn("BOTC_SummonerDeathJudge();", self.body)
