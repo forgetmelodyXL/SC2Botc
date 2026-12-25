@@ -257,9 +257,11 @@ class EnsureTest(unittest.TestCase):
         self.assertEqual(scope["g_alcBorrowBy"].get(5), SUMMONER + 1)
         self.assertTrue(scope["g_tokOn"].get(((TELLER * 14) + 5) * 256 + TOK_ALCHEMIST))
         self.assertEqual(scope["g_mark"].get((TELLER * 14) + 5), SUMMONER + 1)
-        self.assertEqual(len(self.info.calls), 1)
-        self.assertIn("召唤师", self.info.calls[0][1])
-        self.assertTrue(pm.calls)
+        # 【首夜告知】（用户 2026-12-25）：配板阶段不再私聊玩家，改到首夜第 7 位由
+        #   BOTC_AlchemistInfoNight 告知。这里只核对说书人提示。
+        self.assertEqual(self.info.calls, [])
+        pm_text = "".join(str(call[1]) for call in pm.calls if len(call) > 1)
+        self.assertIn("首夜第 7 位", pm_text)
 
     def test_noop_when_deal_flag_off(self) -> None:
         scope, _ = self._run_ensure({5: ALCHEMIST}, deal=False)
@@ -417,9 +419,11 @@ class WiringTest(unittest.TestCase):
         self.assertNotIn("BOTC_AlcSummoner", body)      # 不得因为相克提前 return
         self.assertIn("g_summonerPending = true;", body)
 
-    def test_first_night_borrow_prompt_is_skipped(self) -> None:
+    def test_first_night_borrow_prompt_is_gone(self) -> None:
+        # 【首夜选能力面板整块删除】（用户 2026-12-25）：不再有拦截弹窗的写法，也就没有 Forced 判断。
         body = body_of("BOTC_WakeApply")
-        self.assertEqual(body.count("!BOTC_AlcSummonerForced(q)"), 2)
+        self.assertEqual(body.count("BOTC_AlcBorrowOpen"), 0)
+        self.assertEqual(body.count("!BOTC_AlcSummonerForced(q)"), 0)
 
     def test_combo_resolve_has_role_only_branch(self) -> None:
         body = body_of("BOTC_ComboResolve")

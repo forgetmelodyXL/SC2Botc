@@ -99,7 +99,7 @@
     {
       "kind": "custom",
       "id": "wraith_jinx_handling",
-      "notes": "相克均已按项目现有口径接入数据与提示：① 瘟疫医生（137）在 BOTC_PlagueDoctorPick 里把 180 并入「改为一名爪牙玩家获得此能力，且他会得知此事」列表（kind 5，BOTC_AttachGrant + BOTC_InfoSeat）；② 炼金术士（95）在 BOTC_AlcBorrowOpen 里把 180 从借用网格隐藏并私聊说书人「不会拥有该能力、改为亡魂一定在场」；③ 姑获鸟（168）在 BOTC_GuhuoRoleAllowed 里对 180 返回 false，并在 BOTC_GuhuoExecCheck 明确提示「改为亡魂保留能力」，不消耗本局机会；④ 戏子（改）（169）在 BOTC_ActorJinxRole / BOTC_ActorJinxConflict 等互斥判定里加入 180，开局校验提示文案同步；⑤ 魔术师（136）与炼金术士的「处决后公开猜测、猜对则恶魔当晚必须选择亡魂」在项目里没有可复用的自动猜测 / 强制刀流程，按蛊雕（162）同口径只做说书人提示：BOTC_ExecToggleAt 调 BOTC_WraithExecRemind（处决后提醒），炼金面板打开时也提示，具体猜测与强制刀由说书人手工结算。"
+      "notes": "相克均已按项目现有口径接入数据与提示：① 瘟疫医生（137）在 BOTC_PlagueDoctorPick 里把 180 并入「改为一名爪牙玩家获得此能力，且他会得知此事」列表（kind 5，BOTC_AttachGrant + BOTC_InfoSeat）；② 炼金术士（95）在配板抽能力时就由 BOTC_AlcJinxIsRole 判成相克局，180 不会作为普通借用能力落地、本局没有借用能力，首夜第 7 位由 BOTC_AlchemistInfoNight 私聊「你本应获得亡魂的能力」（原说书人选能力面板已删除）；③ 姑获鸟（168）在 BOTC_GuhuoRoleAllowed 里对 180 返回 false，并在 BOTC_GuhuoExecCheck 明确提示「改为亡魂保留能力」，不消耗本局机会；④ 戏子（改）（169）在 BOTC_ActorJinxRole / BOTC_ActorJinxConflict 等互斥判定里加入 180，开局校验提示文案同步；⑤ 魔术师（136）与炼金术士的「处决后公开猜测、猜对则恶魔当晚必须选择亡魂」在项目里没有可复用的自动猜测 / 强制刀流程，按蛊雕（162）同口径只做说书人提示：BOTC_ExecToggleAt 调 BOTC_WraithExecRemind（处决后提醒），具体猜测与强制刀由说书人手工结算。"
     },
     {
       "kind": "custom",
@@ -182,7 +182,7 @@
       "答案挂接：BOTC_PmInfo() 在 BOTC_InfoWrap() 之后调用 BOTC_WraithNoteAnswer(p, s)，只转【信息】/【结果】，跳过「你被唤醒了 / 说书人收回了你的技能」。",
       "死亡挂接：BOTC_MarkDeadPlainCore() 与 BOTC_MarkDeathRowTokCore()（红叉死亡 / 夜间死亡 token 两条落账路径）都在 BOTC_PlagueDoctorDeath(q) 之后调用 BOTC_WraithDeath(q) → BOTC_WraithLeaveAll()。",
       "集体唤醒挂接：BOTC_DWLegionOpen() 建好统一私聊后调用 BOTC_WraithGroupWake(s, \"【亡魂】军团全体被唤醒。\")。",
-      "相克挂接：BOTC_PlagueDoctorPick（180 → kind 5）、BOTC_AlcBorrowOpen（隐藏 180 + 说书人提示）、BOTC_GuhuoRoleAllowed / BOTC_GuhuoExecCheck（180 保留能力）、BOTC_ActorJinxRole 等互斥判定（180 与 169 不能同时在场）、BOTC_ExecToggleAt → BOTC_WraithExecRemind（魔术师处决后提醒）。",
+      "相克挂接：BOTC_PlagueDoctorPick（180 → kind 5）、BOTC_AlcJinxIsRole / BOTC_AlchemistInfoNight（炼金不获得该能力、首夜只告知本应获得）、BOTC_GuhuoRoleAllowed / BOTC_GuhuoExecCheck（180 保留能力）、BOTC_ActorJinxRole 等互斥判定（180 与 169 不能同时在场）、BOTC_ExecToggleAt → BOTC_WraithExecRemind（魔术师处决后提醒）。",
       "边界：BOTC_WraithSeesTonight() 只检查 g_seatOn、BOTC_SeatDead 与夜序固定标记 g_wraithCanSee；BOTC_WraithJudgeTonight() 只在夜序那一刻检查死亡 / 能力生效；真实阵营判断只用 BOTC_SeatAlign(q) == 1，不写 g_wokeTonight、不占 g_roleAct / g_roleTargets / g_roleTag。",
       "不做玩家自主开关视野：没有聊天指令，也没有「玩家主动打开后才推送」的门控；中毒 / 醉酒 / 死亡一律直接跳过加入与推送。",
       "不登记 g_boardRole、Rs 随机配板、全员追忆、g_noAllFirst / g_noAllOther 与 token 表；正常配板仍选不到 180，只能靠说书人手动分配或后续单独提交的板池接入做实测。",

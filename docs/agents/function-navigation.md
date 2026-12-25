@@ -13,6 +13,7 @@
 - 局内换座位（2026-12-25 恢复，玩家 ↔ 玩家）：`BOTC_SeatSwap()`（原子交换）、`BOTC_SwapPerSeatRuntime()`（按格状态）、`BOTC_SeatAskStart()`、`BOTC_SeatAskSend()`、`BOTC_SeatAskAnswer()`、`BOTC_SeatAskTimeout()`、`BOTC_SeatSwapWindowOk()`、`BOTC_SeatSwapSeatValid()`、`BOTC_SeatSwapRender()`、`BOTC_SeatSwapClearAll()`、`BOTC_SeatSwapTextRebind()`、`BOTC_BuildSeatAsk()`。
 - 中途退出 / 说书人退出：`BOTC_LeftCheck()`、`BOTC_TellerLeftHandover()`、`BOTC_ClearLeftSeats()`。
 - 身份能力：`BOTC_SeatTrueRole()`、`BOTC_SetSeatRole()`、`BOTC_HasAbility()`、`BOTC_AbilityWorks()`、`BOTC_AbilitySeat()`、`BOTC_AbilityInPlay()`、`BOTC_SeatImpaired()`、`BOTC_SourceGoneCleanup()`。
+- 炼金术士（95）· 配板定死借来的爪牙：`BOTC_AlcJinxDealPrepare()`（抽能力）、`BOTC_AlchemistJinxEnsure()`（写借用记录 + 魔典真值行 + token 123）、`BOTC_AlchemistInfoNight()`（首夜第 7 位告知本人，由 `BOTC_NonWakeOrderStep()` 调度）、`BOTC_AlcJinxFixedSeat()`；首夜选能力面板（原「只列爪牙」的选角网格 / 模式 21）已删除，不要再补回。
 - 炼金术士设置阶段型能力（95 × 20 / 39 / 126 / 147）：`BOTC_AlchemistStageBranch()`、`BOTC_AlchemistStagePick()`、`BOTC_AlchemistStageHas()`、`BOTC_AlchemistStageEnsure()`、`BOTC_AlchemistStageCompose()`、`BOTC_AlchemistStageSeatSync()`、`BOTC_AlchemistStageGrant()`；配板收尾 `BOTC_SetupAdjustRun()` / `BOTC_ConfirmDeal()`，校验 `BOTC_StartCompCheck()`。
 - 角色数据：`BOTC_GrimInitData()`、`BOTC_InitRoleTexts()`、`BOTC_BoardHasRole()`、`BOTC_RoleOnBoard()`。
 - 剧本角色表：`BOTC_PanelToggle()`、`BOTC_AbilityOpen()`、`BOTC_AbNewRender()`、`BOTC_AbClose()`、`BOTC_BuildAbNew()`（旧贴图面板与自绘面板已删除，不要再补 `BuildAbility` / `BuildRoleList` 一类入口）。

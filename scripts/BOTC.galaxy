@@ -764,6 +764,10 @@ int         g_alcJinxRole;      // 命中的相克角色（-1 = 未命中相克�
 bool        g_alcJinxFixed;     // 配板收尾是否已经把相克结果落到真身 95 身上
 int         g_alcJinxSeat;      // 落地的那名炼金术士座位（0 = 无）
 bool        g_alcJinxOrganOn;   // 街头风琴手相克：已经按「双方都醉酒」私聊过一次
+// 【炼金术士 · 首夜告知】（用户 2026-12-25）：能力在配板阶段就固定，首夜到他自己那一格
+//   （95 的首夜第 7 位）由非唤醒节点私聊告知本人获得了哪一只爪牙 / 相克局告知「本应获得」。
+//   首夜之后不再提供任何改选入口；说书人要改只能手动改身份标记。
+bool        g_alcInfoDone;      // 本局是否已经在首夜告知过（防重复私聊）
 // ---- 【炼金术士 · 设置阶段型爪牙能力】（用户 2026-12-25）----
 //   剧本含 95 且同时含 20 / 39 / 126 / 147 之一时，随机配板阶段就随机固定他本局获得哪一个，
 //   并把该能力的设置阶段数量效果真正落到座位上；开局配比校验读同一份记录。
@@ -5673,7 +5677,6 @@ void   BOTC_CRolesLoadBank ();                  // 从 bank 读回自定义角�
 void   BOTC_AlchemistAsk (int p);              // 【炼金术士 × 间谍/寡妇】：先选「间谍 / 寡妇」
 void   BOTC_AlchemistPickRole (int p, int role); // 记下第一步选择，再进入点座位阶段
 void   BOTC_AlchemistGuess (int p, int role); // 【炼金术士 × 间谍/寡妇】：结算猜测并记录下一夜强制目标
-void   BOTC_AlcBorrowOpen (int p);             // 【炼金术士(95) 本体】：弹只列爪牙的网格，让说书人挑他借到哪一只
 // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：配板固定 / 首夜告知 / 死亡判负 与判断入口。
 void   BOTC_AlcSummonerDealPrepare ();
 void   BOTC_AlchemistSummonerEnsure ();
@@ -5684,12 +5687,12 @@ bool   BOTC_AlcSummonerDeathJudge ();
 // 【相克 · 炼金术士 × 七个爪牙】（用户 2026-12-25）：配板抽能力 / 强制在场 / 首夜告知 / 黑名单。
 void   BOTC_AlcJinxDealPrepare ();
 bool   BOTC_AlcJinxIsRole (int r);
-bool   BOTC_AlcJinxBorrowBanned (int r);
 bool   BOTC_AlcJinxBanMastermind ();
 int    BOTC_AlcJinxForceMinion ();
 void   BOTC_AlchemistJinxEnsure ();
 bool   BOTC_AlcJinxFixedSeat (int q);
-bool   BOTC_AlcJinxNoAbility (int q);
+// 【炼金术士 · 首夜告知】（用户 2026-12-25）：配板固定的能力在首夜自己的夜序位告知本人。
+bool   BOTC_AlchemistInfoNight ();
 int    BOTC_AlcGuessRole ();
 bool   BOTC_AlcGuessRoleAllowed (int role);
 bool   BOTC_AlcOrganJinxSync ();
@@ -24745,6 +24748,7 @@ void BOTC_ResetGameVars () {
             g_alcJinxFixed = false;
             g_alcJinxSeat = 0;
             g_alcJinxOrganOn = false;
+            g_alcInfoDone = false;      // 【首夜告知】新一局重新告知一次
             // 【炼金术士 · 设置阶段型爪牙能力】换局重掷，配板收尾重新随机与写入
             g_alcStageBy = 0;
             g_alcStageSeat = 0;
@@ -44120,7 +44124,6 @@ void BOTC_BuildRoleSet () {
     g_rsCloseBtn = BOTC_NewButton(g_rsDlg, 180, 40, 820, 840, "关闭");
 }
 void BOTC_PickChoose (int ob, int idx) {
-    int alcSeat;
     int infoSeat;
     int attachSeat;
     int gobSeat;
@@ -44351,7 +44354,7 @@ void BOTC_PickChoose (int ob, int idx) {
                 BOTC_GrimRender(g_teller);
             }
             // 【炼金术士能力者】借到爪牙后，在私聊里告诉他获得的是谁的能力
-            if ((q == 21 || q == 36) && BOTC_RoleTeam(idx) == 2 && attachSeat >= 2 && attachSeat <= 13) {
+            if (q == 36 && BOTC_RoleTeam(idx) == 2 && attachSeat >= 2 && attachSeat <= 13) {
                 BOTC_InfoSeat(attachSeat, "【信息】你得知" + g_roleName[idx]);
             }
         }
@@ -44684,80 +44687,8 @@ void BOTC_PickChoose (int ob, int idx) {
     // 【杂耍艺人公开猜测选身份】（用户 2026-09-21）：模式 13 ---- 选完回到他那 5 格面板
     // 【麻脸巫婆（67）】（用户 2026-09-21）：选完角色 → 真的把他变成那个角色（在场就无事发生）
     //   她中毒 / 酒鬼时这一次不生效（用户 2026-09-21）
-    // 【炼金术士(95) 本体】（用户 2026-11-10）：选完借到的爪牙 → 只说书人真值行改成它 + 打「是炼金术士」token + 私聊告知（**不发身份转变提示**；本人魔典仍显示炼金术士）
-    if (g_pickMode[ob] == 21) {
-        DialogSetVisible(g_pickDlg, PlayerGroupSingle(ob), false);
-        libNtve_gf_SetDialogItemText(g_pickClear, StringToText("清除身份"), PlayerGroupSingle(ob));
-        g_pickMode[ob] = 0;
-        // 【炼金术士(95)】（用户 2026-10-03）：面板由说书人（玩家1）操作，被借能力的座位存在 g_pickWho[ob]
-        alcSeat = g_pickWho[ob];
-        if (alcSeat < 2 || alcSeat > 13) {
-            alcSeat = ob;
-        }
-        if (idx >= 0 && alcSeat >= 2 && alcSeat <= 13) {
-            // 【真身酒鬼 / 提线木偶的炼金术士】（用户 2026-11-11）：照常选、照常借到能力，
-            //   但说书人魔典上的角色标记不改、不打「是炼金术士」token；夜间借来的能力仍会被唤醒，
-            //   按醉酒处理，不会正确生效。
-            if (BOTC_SeatTrueRole(alcSeat) == 14 || BOTC_SeatTrueRole(alcSeat) == 93) {
-                BOTC_AttachGrant(alcSeat, idx, false);
-                BOTC_InfoSeat(alcSeat, "【信息】你得知" + g_roleName[idx]);
-                BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(alcSeat) + " 真身是酒鬼/提线木偶：借到的是【" + g_roleName[idx] + "】，能力已挂上但按醉酒处理（不会正确生效），说书人魔典上的角色标记不改。");
-                return;
-            }
-            // 【炼金术士 · 能力失效】（用户 2026-11-11）：中毒 / 醉酒 → 这一次借不到能力，
-            //   不改说书人魔典标记、不打「是炼金术士」token、不发信息。
-            if (!BOTC_SkillWorks(alcSeat)) {
-                BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(alcSeat) + " 中毒/醉酒：能力失效，未借到任何能力（他原本选择了「" + g_roleName[idx] + "」）。");
-                return;
-            }
-            // 【炼金术士 × 七个爪牙相克】（用户 2026-12-25）：这 7 只不能借用，改为该角色一定在场 /
-            //   一定不在场，且命中时炼金术士本局没有借用能力 —— 面板已隐藏，这里再兜一层。
-            if (BOTC_AlcJinxBorrowBanned(idx)) {
-                BOTC_PmStore(g_teller, "【炼金术士×相克】按相克规则不能借用【" + g_roleName[idx] + "】的能力；请重新选择另一只爪牙。");
-                BOTC_AlcBorrowOpen(alcSeat);
-                return;
-            }
-            g_alcBorrowBy[alcSeat] = idx + 1;
-            // 【炼金术士改说书人魔典标记】（用户 2026-11-10）：只有真身炼金术士才改说书人真值行 +
-            //   放「是炼金术士」token；借来的炼金术士能力（变脸师 / 食人族等）只更新能力层，不二次改标记。
-            if (g_faceShow[alcSeat] != 96 && g_grantRoleBy[alcSeat] != 96) {
-                g_mark[(g_teller * 14) + alcSeat] = idx + 1;
-                g_tokOn[(((g_teller * 14) + alcSeat) * 256) + 123] = true;
-            }
-            BOTC_SeatStateSync();
-            BOTC_GrimRender(g_teller);
-            BOTC_GrimRender(g_who[alcSeat]);
-            BOTC_InfoSeat(alcSeat, "【信息】你得知" + g_roleName[idx]);
-            BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(alcSeat) + " 借到的是【" + g_roleName[idx] + "】（说书人魔典标记已换成该角色并放置「是炼金术士」标记；他本人魔典仍显示炼金术士）。");
-            // 【炼金术士 × 镜像双子】（用户 2026-12-25）：借到 64 就当场配对，不再等首夜那个
-            //   `g_nightNum <= 1 && BOTC_RoleEffInPlay(64)` 的门槛——借用发生在首夜第 7 位，
-            //   那一刻炼金还没有这份能力、64 也通常没发到人手上，门槛必为假；此后夜晚又被
-            //   `g_nightNum <= 1` 挡掉，64 本身也没有「其他夜晚」位次，结果永远不配对。
-            //   这里与手动唤醒那条路径（BOTC_WakeApply 里 r == 64）完全一致：把他设为双子 A，
-            //   沿用还算数的旧配对，否则弹「填对立双子座位号 + 选身份」面板。
-            //   BOTC_TwinPair 只校验两人有效阵营相反（BOTC_SeatAlign），不假设炼金一定善良：
-            //   他被赏金猎人转成邪恶时，对立双子要一名善良玩家。
-            if (idx == 64) {
-                if (g_twinA != alcSeat) {
-                    g_twinB = 0;
-                }
-                g_twinA = alcSeat;
-                if (g_twinB >= 2) {
-                    if (!g_seatOn[g_twinB] || !g_tokOn[(((g_teller * 14) + g_twinB) * 256) + 77]) {
-                        g_twinB = 0;
-                    }
-                }
-                if (g_twinB >= 2) {
-                    BOTC_PmStore(g_teller, "【镜像双子】" + BOTC_NameStr(alcSeat) + " 这一对还算数（对立双子是 " + BOTC_NameStr(g_twinB) + "），这次不用再配。");
-                }
-                else {
-                    BOTC_Notice(g_teller, "【镜像双子】炼金术士借到该能力：填对立双子的座位号（必须是" + BOTC_TwinNeedName(alcSeat) + "阵营，与他相反），再选他的身份。");
-                    BOTC_MiFnOpen(alcSeat, 23);
-                }
-            }
-        }
-        return;
-    }
+    // 【炼金术士(95) · 模式 21 已删除】（用户 2026-12-25）：能力改成配板阶段随机定死，
+    //   首夜不再弹「让说书人挑一只爪牙」的网格，也不再提供首夜改选；说书人要改只能手动改身份标记。
     // 【国王（104）】（用户 2026-10-10）：选一个存活角色 → 私聊告诉他「那个角色还活着」
     if (g_pickMode[ob] == 22) {
         DialogSetVisible(g_pickDlg, PlayerGroupSingle(ob), false);
@@ -47448,10 +47379,12 @@ bool BOTC_BrewerRoleAllowed (int r) {
         return false;
     }
     // 这些镇民没有需要说书人预写的夜间信息；失忆的镇民是占位身份，也不能作为模仿目标。
+    // 【炼金术士（95）】（用户 2026-12-25）：能力改成配板阶段定死、首夜只告知，不再有可预写的选择面板。
     if (r == 7 || r == 9 || r == 10 || r == 11 || r == 12 ||
         r == 23 || r == 25 || r == 26 || r == 27 || r == 28 || r == 29 ||
         r == 30 || r == 31 || r == 32 || r == 33 || r == 34 || r == 49 || r == 56 ||
         r == 73 || r == 74 || r == 77 || r == 78 || r == 80 || r == 83 || r == 86 ||
+        r == 95 ||
         r == 103 || r == 106 || r == 107 || r == 117 || r == 118 || r == 123 || r == 124 ||
         r == 128 || r == 129 || r == 131 || r == 136 || r == 143 || r == 149 || r == 151 ||
         r == 158 || r == 159 || r == 161 || r == 169 || r == 170 || r == 171) {
@@ -57546,7 +57479,7 @@ bool BOTC_AmneCanPickRole (int r) {
 //   剧本外角色（如不进板池的 181 暴乱）一律不列；原有的阵营 / 相克 / 不在场 / 在场约束全部保持不变，
 //   只是把「剧本外角色」这一项收紧。46 失忆者首夜走独立的全角色池（BOTC_GridBuildAmne），不在这里收口。
 bool BOTC_PickModeGrantsAbility (int mode) {
-    if (mode == 8 || mode == 9 || mode == 21 || mode == 32 || mode == 33 || mode == 34) {
+    if (mode == 8 || mode == 9 || mode == 32 || mode == 33 || mode == 34) {
         return true;
     }
     if (mode == 35 || mode == 36 || mode == 39 || mode == 40 || mode == 47 || mode == 48) {
@@ -57616,15 +57549,8 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     if (mode == 63 && (!BOTC_RoleIdValid(r) || r == 143)) {
         return false;
     }
-    // 【炼金术士借能力面板 · 相克黑名单】（用户 2026-12-25）：间谍18 / 主谋42 / 寡妇75 / 提线木偶93 /
-    //   街头风琴手140 / 蛊雕162 / 亡魂180 一律不列（这 7 条相克已在配板阶段改写）。
-    if (mode == 21 && BOTC_AlcJinxBorrowBanned(r)) {
-        return false;
-    }
-    if (mode == 63 && g_brewerRole == 95 && (r == 18 || r == 75)) {
-        // 与炼金术士原面板一致：间谍、寡妇不能成为其借来的爪牙能力。
-        return false;
-    }
+    // 【炼金术士 · 首夜不再选能力】（用户 2026-12-25）：模式 21（说书人替他挑借来的爪牙）整块删除，
+    //   原来针对间谍 / 寡妇的黑名单随之失效；能力已在配板阶段固定，说书人要改只能改身份标记。
     // 【获得能力的技能不能获得自身能力】（用户 2026-11-24 / 2026-11-26）：
     //   哲学家 / 失忆者 / 食人族 / 变脸师 / 炼金术士 / 瘟疫医生 / 小精灵都不能选回自己；
     //   能力被其他角色借走时，还要同时排除借用者自己的真身角色，避免通过借能力绕回自己。
@@ -57639,7 +57565,7 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     if (mode == 8 || mode == 46 || mode == 47 || mode == 48 || mode == 49) {
         seat = g_pickAttachSeat[p];
     }
-    else if (mode == 21 || mode == 35 || mode == 36) {
+    else if (mode == 35 || mode == 36) {
         seat = g_pickAttachSeat[p];
         if (seat < 2 || seat > 13) {
             seat = g_pickWho[p];
@@ -57662,7 +57588,7 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     if (mode == 48 && r == 117) {                 // 变脸师
         return false;
     }
-    if ((mode == 21 || mode == 36) && r == 95) {  // 炼金术士（本体 / 嵌套那一层）
+    if (mode == 36 && r == 95) {  // 科学怪人把炼金术士能力给出去的那一层
         return false;
     }
     if (mode == 40 && r == 137) {                 // 瘟疫医生
@@ -57755,12 +57681,8 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     if (mode == 20) {
         return (r == 18 || r == 75);
     }
-    // 【炼金术士 × 蛊雕】：炼金术士不能借用蛊雕能力。
-    if (mode == 21 && r == 162) {
-        return false;
-    }
     // 【炼金术士 × 提线木偶】：相克，炼金术士无法获得提线木偶能力，直接从选择里剔除。
-    if ((mode == 21 || mode == 36) && r == 93) {
+    if (mode == 36 && r == 93) {
         return false;
     }
     if (mode == 22) {
@@ -58099,9 +58021,9 @@ void BOTC_PickFilter (int p, bool goodOnly) {
         g_pickSlotRole[(p * 64) + q] = g_gridSlot[q];
     }
     // 【末尾那几个固定槽（g_gridN..63）默认全部藏起来】（用户 2026-10-04 报「炼金术士面板多出一只哥布林」）：
-    //   声称面板（BOTC_DeclareOpen）和炼金术士借能力面板（BOTC_AlcBorrowOpen）都会把角色摆到这几个槽里，
+    //   声称面板（BOTC_DeclareOpen）这类选角网格都会把角色摆到这几个槽里，
     //   而它们**共用同一个对话框** —— 不先清一遍，上一面用过的格子（比如 61 号槽那只白字「哥布林」）
-    //   就会留在这一面；炼金面板只按「团队」过滤，哥布林本来就是爪牙，所以它躲过了过滤、留在屏幕上。
+    //   就会留在这一面（炼金术士原来的借能力面板已随首夜选能力一起删除）。
     for (q = g_gridN; q < 64; q += 1) {
         DialogControlSetVisible(g_pickBtn[q], PlayerGroupSingle(p), false);
         DialogControlSetVisible(g_pickIcon[q], PlayerGroupSingle(p), false);
@@ -58175,7 +58097,7 @@ void BOTC_PickFilter (int p, bool goodOnly) {
         show = false;
     }
     // 其余由角色技能或技能后续步骤调度的身份网格：同样不给底部取消 / 返回。
-    if (g_pickMode[p] == 9 || g_pickMode[p] == 13 || g_pickMode[p] == 17 || g_pickMode[p] == 20 || g_pickMode[p] == 21 || g_pickMode[p] == 22 || g_pickMode[p] == 23 || g_pickMode[p] == 26 || g_pickMode[p] == 27 || g_pickMode[p] == 30 || g_pickMode[p] == 35 || g_pickMode[p] == 36 || g_pickMode[p] == 42 || g_pickMode[p] == 51 || g_pickMode[p] == 54) {
+    if (g_pickMode[p] == 9 || g_pickMode[p] == 13 || g_pickMode[p] == 17 || g_pickMode[p] == 20 || g_pickMode[p] == 22 || g_pickMode[p] == 23 || g_pickMode[p] == 26 || g_pickMode[p] == 27 || g_pickMode[p] == 30 || g_pickMode[p] == 35 || g_pickMode[p] == 36 || g_pickMode[p] == 42 || g_pickMode[p] == 51 || g_pickMode[p] == 54) {
         show = false;
     }
     if (g_pickMode[p] == 41 && !(BOTC_ActRoleOf(g_pickWho[p]) == 150 && g_nightNum == 2)) {
@@ -61290,11 +61212,7 @@ void BOTC_DeclareClick (int p) {
             g_pickMode[p] = 0;
             DialogSetVisible(g_pickDlg, PlayerGroupSingle(p), false);
         }
-        // 说书人那边正在替这个座位挑借来的爪牙（模式 21）同样收起
-        if (g_pickMode[g_teller] == 21 && g_pickWho[g_teller] == p) {
-            g_pickMode[g_teller] = 0;
-            DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), false);
-        }
+        // 说书人那边旧的「替这个座位挑借来的爪牙」面板（原模式 21）已删除，不再需要一并收起
         BOTC_DeclareRender();
         BOTC_Notice(p, "已取消声称。");
         return;
@@ -66106,12 +66024,6 @@ void BOTC_BrewerRecApply (int b, int q, int panel) {
         libNtve_gf_SetDialogItemEditorValue(g_nobleE1, g_brewRecEdit1[b], PlayerGroupSingle(g_teller));
         libNtve_gf_SetDialogItemEditorValue(g_nobleE2, g_brewRecEdit2[b], PlayerGroupSingle(g_teller));
         libNtve_gf_SetDialogItemEditorValue(g_nobleE3, g_brewRecEdit3[b], PlayerGroupSingle(g_teller));
-    }
-    else if (panel == g_pickDlg && g_pickMode[g_teller] == 21 && g_brewRecFnRole[b] >= 0) {
-        // 角色网格没有待确认的选中状态；把预写角色显示在标题里，由说书人点原答案按钮或改选。
-        libNtve_gf_SetDialogItemText(g_pickTitle,
-            StringToText("【炼金术士】预写角色：" + g_roleName[g_brewRecFnRole[b]] + "。请核对后点击该角色，也可改选其他角色"),
-            PlayerGroupSingle(g_teller));
     }
     else if (panel == g_pickDlg && g_pickMode[g_teller] == 56) {
         p = g_teller;
@@ -79363,6 +79275,24 @@ bool BOTC_NonWakeOrderStep (int beforeOrd) {
     bestOrd = 0;
     bestRole = -1;
     bestFarm = false;
+    // 【炼金术士 · 首夜告知】（用户 2026-12-25）：能力在配板阶段就随机定死，首夜到 95 自己的位次
+    //   （首夜第 7 位）由这一步私聊告知本人获得了哪一只爪牙 / 相克局告知「本应获得」。
+    //   不唤醒本人、不占普通唤醒位 —— 同一夜他仍会按借来的那只爪牙的夜序被唤醒去行动。
+    if (!g_alcInfoDone && g_started && g_nightNum <= 1) {
+        ord = BOTC_NoFirstOf(95);
+        if (ord > 0) {
+            score = (ord * 100) + 4;
+            if (beforeOrd <= 0 || score <= beforeOrd) {
+                g_alcInfoDone = true;
+                if (BOTC_AlchemistInfoNight()) {
+                    if (ord > g_nightCursorOrd) {
+                        g_nightCursorOrd = ord;
+                    }
+                    return true;
+                }
+            }
+        }
+    }
     // 【小怪宝（112）· 唤醒爪牙选择照看者】（用户 2026-11-20）：
     //   不再在入夜第一拍提前拉群，改为到 112 自己的夜序位再唤醒所有爪牙。
     //   首夜 = 传教士之后、痢蛭之前（第 26 位）；第二夜起 = 痢蛭之后、牙噶巴卜之前（第 59 位）。
@@ -80677,7 +80607,7 @@ void BOTC_WakeActionPanelsClose (int q) {
     act = BOTC_ActRoleOf(q);
     // ① 说书人手上的身份网格：只认夜间行动用到的模式，模式 0（改身份）绝不能走取消
     mode = g_pickMode[g_teller];
-    if (mode == 42 || mode == 23 || mode == 21 || mode == 28 || mode == 9) {
+    if (mode == 42 || mode == 23 || mode == 28 || mode == 9) {
         if (g_pickWho[g_teller] == q) {
             BOTC_PickChoose(g_teller, -1);
         }
@@ -81209,25 +81139,20 @@ void BOTC_WakeApply (int q, bool manual) {
             }
         }
     }
+    // 【炼金术士 · 首夜告知 · 手动唤醒兜底】（用户 2026-12-25）：非唤醒节点只在【唤醒下一个】里跑，
+    //   整夜手动唤醒时可能整段没走到；这里在他本人第一次被唤醒时补一次告知（幂等，不重复私聊）。
+    if (!g_alcInfoDone && g_nightNum <= 1 && q >= 2 && q <= 13 && BOTC_SeatTrueRole(q) == 95) {
+        g_alcInfoDone = true;
+        BOTC_AlchemistInfoNight();
+    }
     // 【教父必须进私聊】（用户 2026-10-16 第三次报：「不管自动还是手动唤醒都不会自动进，只有教父」）：
     //   不再限制「只首夜」---- 只要教父被唤醒就跟别的角色一个待遇，走统一的 BOTC_TellerPmTo。
     if (r == 39 && q >= 2 && g_who[q] >= 2) {
         BOTC_TellerPmTo(q);
     }
-    // 【横行霸道 · 炼金术士(95)】（用户 2026-10-03）：首夜唤醒他时，给说书人弹"只列爪牙"的网格
-    // 【酒鬼 / 提线木偶 版本也要弹】（用户 2026-10-13）：这里原来判**真身** 95 ----
-    //   可酒鬼(14) / 提线木偶(93) 的魔典上写的是「炼金术士」，真身并不是 95 → 他们永远拿不到这个面板。
-    //   本函数里 r 就是「魔典上写的身份」（他以为自己是的那只），按 r 判才对。
-    //   【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：能力已经在配板收尾固定为召唤师并直接告知，
-    //   首夜不再让说书人挑「借到哪只爪牙」，这里跳过弹窗（BOTC_AlcSummonerForced 判真身 95）。
-    //   【相克 · 炼金术士 × 七个爪牙】（用户 2026-12-25）：配板已经抽定相克结果 ——
-    //   命中时他本局没有任何借用能力（BOTC_AlcJinxNoAbility，手动唤醒也不弹）；
-    //   未命中时能力已固定（BOTC_AlcJinxFixedSeat），首夜自动跳过、只有说书人手动唤醒才允许改选。
-    if (r == 95 && !g_boffinActing[q] && !g_bnestActing[q] && BOTC_ActingIsFirstNight(q) && !BOTC_AlcSummonerForced(q) && !BOTC_AlcJinxNoAbility(q)) {
-        if (manual || !BOTC_AlcJinxFixedSeat(q)) {
-            BOTC_AlcBorrowOpen(q);
-        }
-    }
+    // 【炼金术士(95) · 首夜选能力面板已删除】（用户 2026-12-25）：能力在配板阶段就随机定死
+    //   （见 BOTC_AlcJinxDealPrepare / BOTC_AlchemistJinxEnsure 及各相克分支），首夜只在自己的夜序位
+    //   被私聊告知，不再让说书人挑、也不再提供首夜改选；说书人要改只能手动改身份标记。
     // 【横行霸道 · 将军(96)】（用户 2026-10-03）：**每夜**唤醒他时都弹面板（说书人三选一：善良优势 / 邪恶优势 / 均势）
     if (r == 96) {  // 【按魔典上写的身份判】（用户 2026-10-13，酒鬼 / 提线木偶 版本也要弹）
         if (BOTC_SeatImpaired(q)) {
@@ -81243,11 +81168,13 @@ void BOTC_WakeApply (int q, bool manual) {
         BOTC_GrimRender(g_who[q]);
         DialogSetVisible(g_grimDlg, BOTC_SeatGroup(q), true);
         g_grimOn[g_who[q]] = true;
-    // 【魔典会盖住面板】（用户 2026-10-03）：说书人面板(将军) / 只列爪牙的网格(炼金术士) 都建得比魔典**早**，
-    //   光"重新显示"压不上去 -> 这两个角色被唤醒时直接把魔典收掉（跟麻脸巫婆开面板前先收魔典是同一套做法）
+    // 【魔典会盖住面板】（用户 2026-10-03）：说书人面板(将军) 这类弹窗建得比魔典**早**，
+    //   光"重新显示"压不上去 -> 这些角色被唤醒时直接把魔典收掉（跟麻脸巫婆开面板前先收魔典是同一套做法）
     //   【酿酒师（172）】（用户 2026-12-13）：首夜玩家反馈"没看到选角色→填信息面板"，根因是魔典盖在
-    //   g_pickDlg 上面；与将军 / 炼金术士同理，唤醒时先收掉魔典。
-    if ((r == 96 || r == 95 || r == 104 || r == 109 || r == 108 || r == 172)) {  // 【按魔典上写的身份判】（用户 2026-10-13）
+    //   g_pickDlg 上面；与将军同理，唤醒时先收掉魔典。
+    //   【炼金术士（95）已移出本表】（用户 2026-12-25）：首夜选能力面板删除后他没有要盖在魔典上的面板，
+    //   唤醒时照常摊开自己那份魔典（只显示炼金术士本人）。
+    if ((r == 96 || r == 104 || r == 109 || r == 108 || r == 172)) {  // 【按魔典上写的身份判】（用户 2026-10-13）
         DialogSetVisible(g_grimDlg, BOTC_SeatGroup(q), false);
         g_grimOn[g_who[q]] = false;
     }
@@ -81282,13 +81209,8 @@ void BOTC_WakeApply (int q, bool manual) {
     }
     // ===== 【横行霸道 · 新角色的唤醒动作】=====（用户 2026-10-03）
     //   挂在这行后面 = 每次唤醒（自动/手动）都一定会跑到，跟教父首夜那条不同（那条只在首夜跑）。
-    //   ① 炼金术士(95)：首夜弹「只列爪牙」的网格，让说书人替他挑借到哪一只
-    //      （相克局改写见上一条：命中时本局没有借用能力，未命中时能力已由配板固定、首夜不再弹）
-    if (r == 95 && !g_boffinActing[q] && !g_bnestActing[q] && BOTC_ActingIsFirstNight(q) && !BOTC_AlcSummonerForced(q) && !BOTC_AlcJinxNoAbility(q)) {  // 【按魔典上写的身份判】（用户 2026-10-13；炼金术士×召唤师 / ×七个爪牙见上）
-        if (manual || !BOTC_AlcJinxFixedSeat(q)) {
-            BOTC_AlcBorrowOpen(q);
-        }
-    }
+    //   ① 炼金术士(95)：首夜选能力的网格已整块删除（用户 2026-12-25），能力在配板阶段固定、
+    //      首夜只在自己的夜序位告知，不再有自动 / 手动两种改选口径。
     // 【科学怪人（132）】每夜手动重新唤醒都从身份网格重新选能力，再选接收者。
     if (r == 132) {
         if (BOTC_BoffinSourceIs(q)) {
@@ -87192,6 +87114,11 @@ bool BOTC_SeatAliveQ (int q) {
 bool BOTC_SeatIsMinion (int q) {
     int r;
     if (q < 2 || q > 13) {
+        return false;
+    }
+    // 【炼金术士(95) 仍然是镇民】（用户 2026-12-25）：借到爪牙能力后说书人真值行写的是那只爪牙，
+    //   但本人不是爪牙 —— 传位 / 梼杌献祭 / 活着的爪牙名单都不能把他算进去。
+    if (BOTC_SeatTrueRole(q) == 95) {
         return false;
     }
     r = g_mark[(g_teller * 14) + q] - 1;
@@ -97532,6 +97459,14 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
     //   仍然逐项对调 / 重映射，保证换座是一次原子操作，将来窗口调整也不会漏搬。
     // -- 纯按格对调（值不是座位号）--
     t = g_alcBorrowBy[x];       g_alcBorrowBy[x] = g_alcBorrowBy[y];   g_alcBorrowBy[y] = t;
+    // 【炼金术士 · 固定能力的落座记录】（用户 2026-12-25）：这三个是座位号，换座时按对调重映射，
+    //   否则首夜告知 / 相克判定会指着换座前的旧座位。
+    if (g_alcSummonerSeat == x) { g_alcSummonerSeat = y; }
+    else if (g_alcSummonerSeat == y) { g_alcSummonerSeat = x; }
+    if (g_alcJinxSeat == x) { g_alcJinxSeat = y; }
+    else if (g_alcJinxSeat == y) { g_alcJinxSeat = x; }
+    if (g_alcStageSeat == x) { g_alcStageSeat = y; }
+    else if (g_alcStageSeat == y) { g_alcStageSeat = x; }
     b = g_goblinClaim[x];       g_goblinClaim[x] = g_goblinClaim[y];   g_goblinClaim[y] = b;
     t = g_goblinClaimDay[x];    g_goblinClaimDay[x] = g_goblinClaimDay[y]; g_goblinClaimDay[y] = t;
     b = g_gfRecAnsSet[x];       g_gfRecAnsSet[x] = g_gfRecAnsSet[y];   g_gfRecAnsSet[y] = b;
@@ -113480,43 +113415,9 @@ void BOTC_AlchemistGuess (int p, int role) {
         BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(p) + " 猜测 " + BOTC_NameStr(g_alcSeat) + " 是【" + g_roleName[role] + "】：猜错了。");
     }
 }
-void BOTC_AlcBorrowOpen (int p) {
-    int q;
-    if (p < 2 || p > 13) {
-        return;
-    }
-    // 【炼金术士(95)】（用户 2026-10-03）：这一格是**说书人**替他选借到哪只爪牙，
-    //   所以面板开在**说书人**身上；被借能力的座位（p）记在 g_pickWho[g_teller]，点完由 BOTC_PickChoose 的模式 21 应用。
-    g_pickMode[g_teller] = 21;
-    g_pickWho[g_teller] = p;
-    // 【借来的炼金术士能力】（用户 2026-11-03）：只把借到的爪牙能力挂到本座位，
-    //   不改变身份、不打「是炼金术士」token。
-    if (g_grantActing[p]) {
-        g_pickAttachSeat[g_teller] = p;
-    }
-    g_pickTeam = 2;
-    BOTC_PickFilter(g_teller, false);
-    // 【炼金术士 × 七个爪牙 · 黑名单】（用户 2026-12-25）：间谍18 / 主谋42 / 寡妇75 / 提线木偶93 /
-    //   街头风琴手140 / 蛊雕162 / 亡魂180 一律不能借 —— 这 7 条相克已经在随机配板阶段抽取并改写
-    //   （见 BOTC_AlcJinxDealPrepare / BOTC_AlchemistJinxEnsure）：命中时炼金术士本局没有任何借用能力，
-    //   所以面板不列、硬选也不生效；这里只提醒说书人相克已经处理过。
-    BOTC_PmStore(g_teller, "【炼金术士×相克】间谍 / 主谋 / 寡妇 / 提线木偶 / 街头风琴手 / 蛊雕 / 亡魂 不能借：7 条相克已在配板阶段处理（在场 / 不在场按规则强制，命中时炼金术士本局无借用能力）。");
-    // 【炼金术士 × 召唤师】（INDEX 092）：炼金获得召唤师能力时不获得伪装；只选恶魔角色，由说书人决定目标玩家。
-    if (BOTC_RoleInPlay(150)) {
-        BOTC_PmStore(g_teller, "【炼金术士×召唤师】炼金获得召唤师能力时不获得伪装；只选恶魔角色，由说书人决定哪名玩家变成邪恶恶魔。若炼金在选择前死亡，邪恶阵营获胜。");
-    }
-    for (q = 0; q < 64; q += 1) {
-        if (BOTC_RoleTeam(g_gridSlot[q]) != 2 || BOTC_AlcJinxBorrowBanned(g_gridSlot[q])) {
-            DialogControlSetVisible(g_pickBtn[q], PlayerGroupSingle(g_teller), false);
-            DialogControlSetVisible(g_pickIcon[q], PlayerGroupSingle(g_teller), false);
-            DialogControlSetVisible(g_pickName[q], PlayerGroupSingle(g_teller), false);
-        }
-    }
-    libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("选择一个角色"), PlayerGroupSingle(g_teller));
-    libNtve_gf_SetDialogItemText(g_pickClear, StringToText("取消"), PlayerGroupSingle(g_teller));
-    DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), true);
-    BOTC_BrewerOffer(p, g_pickDlg);
-}
+// 【炼金术士 · 首夜选能力面板已删除】（用户 2026-12-25）：原 BOTC_AlcBorrowOpen（模式 21）
+//   让说书人在首夜替炼金术士挑一只爪牙，现已整块移除；能力统一在配板阶段随机固定并写入
+//   借用记录 + 说书人魔典真值行，首夜只在他的夜序位告知本人。说书人要改只能手动改身份标记。
 void BOTC_AlchemistAsk (int p) {
     int q;
     int only;
@@ -121073,9 +120974,9 @@ void BOTC_AlchemistSummonerEnsure () {
     BOTC_SeatStateSync();
     BOTC_GrimRender(g_teller);
     BOTC_GrimRender(g_who[s]);
-    // 首夜不再弹「选择借到的爪牙」面板，直接告知本人他获得的能力。
-    BOTC_InfoSeat(s, "【信息】你得知召唤师");
-    BOTC_PmStore(g_teller, "【炼金术士×召唤师】" + BOTC_NameStr(s) + " 的炼金术士能力固定为【召唤师】（已打「是炼金术士」标记、魔典标记改成召唤师）；首夜不再给他选能力。");
+    // 首夜不再弹「选择借到的爪牙」面板，也不再在配板阶段私聊；改为首夜第 7 位由
+    //   BOTC_AlchemistInfoNight（非唤醒节点）告知本人。
+    BOTC_PmStore(g_teller, "【炼金术士×召唤师】" + BOTC_NameStr(s) + " 的炼金术士能力固定为【召唤师】（已打「是炼金术士」标记、魔典标记改成召唤师）；首夜不再给他选能力，首夜第 7 位会私聊告知他。");
     BOTC_PmStore(g_teller, "【炼金术士×召唤师】召唤师不在爪牙池内，开局与召唤师本人一样 0 恶魔（初始恶魔位已换成镇民），前两天没有恶魔不结束；他不获得伪装。第三夜他只选恶魔角色，由你决定哪名玩家变成邪恶恶魔：天亮时场上没有存活恶魔就按通用「无恶魔」判善良胜；若他在选择之前死亡，邪恶阵营获胜。");
 }
 
@@ -121142,10 +121043,8 @@ bool BOTC_AlcJinxIsRole (int r) {
     return false;
 }
 
-// 【说书人选能力面板黑名单】（用户 2026-12-25）：这 7 只一律不列、硬选也不生效。
-bool BOTC_AlcJinxBorrowBanned (int r) {
-    return BOTC_AlcJinxIsRole(r);
-}
+// 【说书人选能力面板黑名单 · 已随面板删除】（用户 2026-12-25）：这 7 只在配板抽能力时由
+//   BOTC_AlcJinxIsRole 判成相克局，本局不再有「说书人替他挑一只爪牙」的面板，黑名单函数一并移除。
 
 // 【主谋一定不在场是否可执行】（用户 2026-12-25）：剧本里除了主谋还有别的爪牙，才把 42 从爪牙池拿掉，
 //   否则爪牙根本发不出来（配板会直接中止）。
@@ -121241,6 +121140,7 @@ int BOTC_AlcJinxForceMinion () {
 
 // 【这一格是不是配板已经落地相克结果的炼金术士】（用户 2026-12-25）：按真身判定，
 //   酒鬼 / 提线木偶 / 悟道者「以为自己是炼金术士」那一格不算。
+//   首夜选能力面板删除后不再用于拦截弹窗，只保留给相克局「本局没有借用能力」的判定。
 bool BOTC_AlcJinxFixedSeat (int q) {
     if (!g_alcJinxFixed) {
         return false;
@@ -121249,14 +121149,6 @@ bool BOTC_AlcJinxFixedSeat (int q) {
         return false;
     }
     return (q == g_alcJinxSeat);
-}
-
-// 【相克命中 → 本局没有任何借用能力】（用户 2026-12-25）：能力入口整块关掉，手动唤醒也不弹面板。
-bool BOTC_AlcJinxNoAbility (int q) {
-    if (g_alcJinxRole < 0) {
-        return false;
-    }
-    return BOTC_AlcJinxFixedSeat(q);
 }
 
 // 【配板收尾 · 落地相克结果】（用户 2026-12-25）：随机配板与确认发放都会调用；幂等。
@@ -121291,8 +121183,8 @@ void BOTC_AlchemistJinxEnsure () {
     g_alcJinxSeat = s;
     if (g_alcJinxRole >= 0) {
         // 相克命中：本局没有任何借用能力（不写 g_alcBorrowBy、不打 token 123、不改魔典标记）。
-        BOTC_InfoSeat(s, "【信息】你本应获得" + g_roleName[g_alcJinxRole] + "的能力");
-        BOTC_PmStore(g_teller, "【炼金术士×" + g_roleName[g_alcJinxRole] + "】" + BOTC_NameStr(s) + " 本局没有借用能力（相克），首夜只告知「你本应获得" + g_roleName[g_alcJinxRole] + "的能力」。");
+        //   告知改到首夜第 7 位由 BOTC_AlchemistInfoNight 私聊（配板阶段不向玩家发任何信息）。
+        BOTC_PmStore(g_teller, "【炼金术士×" + g_roleName[g_alcJinxRole] + "】" + BOTC_NameStr(s) + " 本局没有借用能力（相克），首夜第 7 位只告知「你本应获得" + g_roleName[g_alcJinxRole] + "的能力」。");
         if (g_alcJinxRole == 42) {
             if (BOTC_RoleInPlay(42)) {
                 BOTC_PmStore(g_teller, "【炼金术士×主谋】相克要求主谋一定不在场，但魔典上仍有一名主谋：请手工换掉。");
@@ -121316,8 +121208,7 @@ void BOTC_AlchemistJinxEnsure () {
     BOTC_SeatStateSync();
     BOTC_GrimRender(g_teller);
     BOTC_GrimRender(g_who[s]);
-    BOTC_InfoSeat(s, "【信息】你得知" + g_roleName[r]);
-    BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(s) + " 的炼金术士能力在配板时固定为【" + g_roleName[r] + "】（魔典标记已换成该角色并放置「是炼金术士」标记）；首夜不再给他选能力。");
+    BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(s) + " 的炼金术士能力在配板时固定为【" + g_roleName[r] + "】（魔典标记已换成该角色并放置「是炼金术士」标记）；首夜不再给他选能力，首夜第 7 位会私聊告知他。");
 }
 
 // 【相克 · 炼金术士可公开猜测的角色】（用户 2026-12-25）：命中寡妇 / 间谍 / 亡魂 / 蛊雕 时
@@ -121738,9 +121629,9 @@ void BOTC_AlchemistStageGrant (int s) {
         return;                                    // 已经告知过，重复调用只补状态、不刷私聊
     }
     g_alcStageGrant = true;
-    BOTC_InfoSeat(s, "【信息】你是炼金术士：本局获得的能力是【" + g_roleName[r] + "】。");
+    // 告知改到首夜第 7 位由 BOTC_AlchemistInfoNight 私聊（配板阶段不向玩家发任何信息）。
     BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(s) + " 的炼金术士能力已固定为【" + g_roleName[r]
-        + "】：魔典行改成该爪牙、已打「是炼金术士」token 123，首夜不再给他选能力。");
+        + "】：魔典行改成该爪牙、已打「是炼金术士」token 123，首夜不再给他选能力，首夜第 7 位会私聊告知他。");
 }
 
 // 【配板收尾统一入口】随机配板与确认发放都会调用；幂等。
@@ -121766,6 +121657,65 @@ void BOTC_AlchemistStageEnsure () {
         BOTC_AlchemistStageCompose(s);
     }
     BOTC_AlchemistStageGrant(s);
+}
+
+// 【首夜告知】（用户 2026-12-25）：能力已经在配板阶段定死，首夜到炼金术士自己的夜序位
+//   （95 的首夜第 7 位，由 BOTC_NonWakeOrderStep 的非唤醒节点调度）只私聊告知本人。
+//   四条固定路径的文案：
+//     · 召唤师相克 → 「你得知召唤师」；
+//     · 七个爪牙相克 → 「你本应获得XXX的能力」（本局没有借用能力）；
+//     · 设置阶段型 / 普通随机借用 → 「你得知XXX」。
+//   返回 true = 这一次确实有炼金术士要告知（调用方停在这一步）；false = 本局没有可告知的对象。
+bool BOTC_AlchemistInfoNight () {
+    int s;
+    int r;
+    if (BOTC_AlcSummonerJinx()) {
+        s = g_alcSummonerSeat;
+        if (s >= 2 && s <= 13 && !BOTC_SeatDead(s) && BOTC_SeatTrueRole(s) == 95) {
+            BOTC_InfoSeat(s, "【信息】你得知召唤师");
+            BOTC_PmStore(g_teller, "【炼金术士×召唤师】首夜已告知 " + BOTC_NameStr(s) + " 他获得的是【召唤师】的能力（相克：不获得伪装，只选恶魔角色）。");
+            return true;
+        }
+    }
+    if (g_alcJinxFixed && g_alcJinxSeat >= 2 && g_alcJinxSeat <= 13) {
+        s = g_alcJinxSeat;
+        if (!BOTC_SeatDead(s) && BOTC_SeatTrueRole(s) == 95) {
+            if (g_alcJinxRole >= 0) {
+                BOTC_InfoSeat(s, "【信息】你本应获得" + g_roleName[g_alcJinxRole] + "的能力");
+                BOTC_PmStore(g_teller, "【炼金术士×" + g_roleName[g_alcJinxRole] + "】首夜已告知 " + BOTC_NameStr(s) + " 「你本应获得" + g_roleName[g_alcJinxRole] + "的能力」（相克：本局没有借用能力）。");
+                return true;
+            }
+            if (g_alcBorrowBy[s] > 0) {
+                r = g_alcBorrowBy[s] - 1;
+                BOTC_InfoSeat(s, "【信息】你得知" + g_roleName[r]);
+                BOTC_PmStore(g_teller, "【炼金术士】首夜已告知 " + BOTC_NameStr(s) + " 他获得的是【" + g_roleName[r] + "】的能力。");
+                return true;
+            }
+        }
+    }
+    if (g_alcStageSeat >= 2 && g_alcStageSeat <= 13 && g_alcStageBy > 0 && g_alcBorrowBy[g_alcStageSeat] > 0) {
+        s = g_alcStageSeat;
+        if (!BOTC_SeatDead(s) && BOTC_SeatTrueRole(s) == 95) {
+            r = g_alcStageBy - 1;
+            BOTC_InfoSeat(s, "【信息】你得知" + g_roleName[r]);
+            BOTC_PmStore(g_teller, "【炼金术士】首夜已告知 " + BOTC_NameStr(s) + " 他获得的是【" + g_roleName[r] + "】的能力（设置阶段型）。");
+            return true;
+        }
+    }
+    // 兜底：任何一格真身炼金术士身上有借用记录（含说书人手动赋予后由配板写入的情况）。
+    for (s = 2; s <= 13; s += 1) {
+        if (!g_seatOn[s] || BOTC_SeatDead(s) || g_alcBorrowBy[s] <= 0) {
+            continue;
+        }
+        if (BOTC_SeatTrueRole(s) != 95) {
+            continue;
+        }
+        r = g_alcBorrowBy[s] - 1;
+        BOTC_InfoSeat(s, "【信息】你得知" + g_roleName[r]);
+        BOTC_PmStore(g_teller, "【炼金术士】首夜已告知 " + BOTC_NameStr(s) + " 他获得的是【" + g_roleName[r] + "】的能力。");
+        return true;
+    }
+    return false;
 }
 
 // 【炼金术士 × 提线木偶】（用户 2026-11-12）：炼金术士在场时提线木偶有 25% 概率登场。
@@ -126259,6 +126209,7 @@ void BOTC_ConfirmDeal () {
     int q;
     int t;
     int k;
+    int vself;
     // 【发放前先整圈重排】（用户 2026-11-21）：只调 BuildSeatList 不会刷新 g_seatOn；洗座 / 有玩家
     //   在选剧本页退出之后，g_seatOn 可能还指着旧座位，导致开局标记和死亡结算跳过真正的在座玩家。
     BOTC_GrimRelayout();
@@ -126291,7 +126242,13 @@ void BOTC_ConfirmDeal () {
         ob = g_who[q];
         for (t = 0; t <= 13; t += 1) {
             if (t == q) {
-                g_mark[(ob * 14) + t] = BOTC_AmnesiaMaskRole(g_mark[(g_teller * 14) + t] - 1) + 1;
+                // 【炼金术士(95) 自己那份只显示炼金术士】（用户 2026-12-25）：说书人真值行写的是借到的
+                //   那只爪牙，本人视野按真身回读 95 —— 借来的能力只在首夜由私聊告知，不在魔典上露出角色标记。
+                vself = g_mark[(g_teller * 14) + t] - 1;
+                if (BOTC_SeatTrueRole(t) == 95) {
+                    vself = 95;
+                }
+                g_mark[(ob * 14) + t] = BOTC_AmnesiaMaskRole(vself) + 1;
             }
             else {
                 g_mark[(ob * 14) + t] = 0;

@@ -54,28 +54,27 @@ class CerenChipSourceTests(unittest.TestCase):
 
 
 class AlchemistTwinPairTests(unittest.TestCase):
+    """【炼金术士借到镜像双子】（用户 2026-12-25）：能力改成配板定死、首夜选能力面板已删除，
+    借到 64 的这一格首夜就按魔典标记被当成 64 唤醒（g_noAllFirst[64] = 39），
+    配对走 BOTC_WakeApply 的 r == 64 分支，不再有「模式 21 落账处当场配对」那条入口。"""
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.script = SCRIPT_PATH.read_text(encoding="utf-8-sig")
 
-    def test_borrow_applier_pairs_twin_immediately(self) -> None:
-        start = self.script.index("if (g_pickMode[ob] == 21) {")
-        end = self.script.index("if (g_pickMode[ob] == 22) {", start)
-        block = self.script[start:end]
-        self.assertIn("if (idx == 64) {", block)
-        self.assertIn("g_twinA = alcSeat;", block)
-        self.assertIn("BOTC_MiFnOpen(alcSeat, 23);", block)
+    def test_pick_mode_21_is_gone(self) -> None:
+        self.assertNotIn("if (g_pickMode[ob] == 21) {", self.script)
 
-    def test_auto_pair_gate_no_longer_required(self) -> None:
-        # 旧门槛仍留在夜首给真身镜像双子用，但炼金这条落账不再依赖它
-        self.assertIn("g_nightNum <= 1 && BOTC_RoleEffInPlay(64)", self.script)
-        start = self.script.index("if (g_pickMode[ob] == 21) {")
-        end = self.script.index("if (g_pickMode[ob] == 22) {", start)
-        code = "\n".join(
-            line for line in self.script[start:end].splitlines() if not line.strip().startswith("//")
-        )
-        self.assertNotIn("BOTC_RoleEffInPlay(64)", code)
-        self.assertNotIn("g_nightNum", code)
+    def test_wake_path_still_pairs_twin(self) -> None:
+        body = function_body(self.script, "void BOTC_WakeApply (int q, bool manual) {")
+        self.assertIn("if (r == 64) {", body)
+        self.assertIn("g_twinA = q;", body)
+        self.assertIn("BOTC_MiFnOpen(q, 23);", body)
+
+    def test_twin_first_night_slot_exists(self) -> None:
+        # 配板定死后，炼金术士的魔典标记就是 64 → 首夜第 39 位按 64 唤醒、当场配对
+        self.assertIn("g_noAllFirst[64] = 39;", self.script)
+        self.assertIn("g_roleAct[64] = 5;", self.script)
 
 
 class PsychopathRechooseTests(unittest.TestCase):
@@ -193,9 +192,10 @@ class TwinPairAlignTests(unittest.TestCase):
     def test_panel_title_and_notice_use_need_name(self) -> None:
         panel = function_body(self.script, "void BOTC_MiFnOpen (int seat, int role) {")
         self.assertIn("BOTC_TwinNeedName(seat)", panel)
-        start = self.script.index("if (g_pickMode[ob] == 21) {")
-        end = self.script.index("if (g_pickMode[ob] == 22) {", start)
-        self.assertIn("BOTC_TwinNeedName(alcSeat)", self.script[start:end])
+        # 【首夜选能力面板已删除】（用户 2026-12-25）：炼金术士借到 64 现在走 BOTC_WakeApply 的
+        #   r == 64 分支，提示文案同样按他的有效阵营取「善良 / 邪恶」。
+        wake = function_body(self.script, "void BOTC_WakeApply (int q, bool manual) {")
+        self.assertIn("BOTC_MiFnOpen(q, 23);", wake)
 
     def test_grim_fill_filters_same_align_candidate(self) -> None:
         body = function_body(self.script, "bool BOTC_TellerSeatFormClick (int q) {")

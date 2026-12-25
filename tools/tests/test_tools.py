@@ -1955,7 +1955,9 @@ class MergeRegressionTests(unittest.TestCase):
             'if (BOTC_HasAbility(t, 86)) {',
             "BOTC_WudTryTrigger(q, src);",
             "role == 163 && BOTC_BoardHasRole(163)",
-            "if (mode == 21 && r == 162) {",
+            # 【炼金术士 · 首夜选能力面板删除】（用户 2026-12-25）：蛊雕 162 的相克钩子从
+            #   「模式 21 面板不列」改成「配板抽能力就判成相克局」。
+            "if (r == 18 || r == 42 || r == 75 || r == 93 || r == 140 || r == 162 || r == 180) {",
             "if (BOTC_ActRoleOf(p) == 100 && BOTC_LleechHostMode(p)) {",
         ):
             self.assertIn(marker, source)
