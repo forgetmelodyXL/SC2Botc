@@ -36,6 +36,7 @@
 - 书生：`BOTC_PedantWakeSeat()`、`BOTC_PedantOpen()`、`BOTC_PedantResolve()`、`BOTC_PedantDawnClear()`。
 - 狐媚娘：`BOTC_VixenChoose()`、`BOTC_VixenSync()`、`BOTC_VixenExecPending()`、`BOTC_VixenNightStep()`、`BOTC_VixenClear()`。
 - 饕餮：`BOTC_BuildTaotie()`、`BOTC_TaotieOpen()`、`BOTC_TaotieToggle()`、`BOTC_TaotieSubmit()`、`BOTC_TaotieNone()`、`BOTC_TaotieClear()`；三键与麻脸巫婆【全部阻止】由 `BOTC_ClickPanelShared()` 分发，后者动作为 `BOTC_HagAllClick()`。
+- 麻脸巫婆（67）生死无常：`BOTC_HagDemonCheck()`（造出恶魔 → 记 `g_hagEarlySeat`）、`BOTC_HagDeathStepOpen()` / `BOTC_HagDeathStepResolve()` / `BOTC_HagDeathStepSkip()`（她唤醒结束后、唤醒下一位之前的插入夜序：造成死亡 / 没选完就点【唤醒下一个】＝跳过）、`BOTC_HagPhase1Open()`（阻止恶魔死亡，时机不变）、`BOTC_HagPhase2Open()`、`BOTC_HagResolve()`、`BOTC_HagPhaseClear()`；插入判定在 `BOTC_AutoWakeNext()`。
 - 提名：`BOTC_NomOpen()`、`BOTC_NomClose()`、`BOTC_NomPick()`、`BOTC_NomTally()`、`BOTC_NomFreeFunc()`、`BOTC_NomSelfFunc()`、`BOTC_NomFullNotice()`、`BOTC_PhaseSet()`。
 - 小提琴手（183）中途加入与比赛：`BOTC_FiddlerStart()`、`BOTC_FiddlerCancel()`、`BOTC_FiddlerDemonPick()`、`BOTC_FiddlerFoePick()`、`BOTC_FiddlerVoteStart()`、`BOTC_FiddlerPick()`、`BOTC_FiddlerVoteEnd()`、`BOTC_FiddlerReset()`、`BOTC_FiddlerTimer_Func()`、`BOTC_LegMidRole()`。
 - 存档：`BOTC_BankInit()`、`BOTC_MyBank()`、`BOTC_BankEnsure()`、`BOTC_StatsSnapTake()`、`BOTC_StatsRecord()`、`BOTC_StatsRender()`、`BOTC_StatsSaveTick()`、`BOTC_StatsSaveFlush()`。

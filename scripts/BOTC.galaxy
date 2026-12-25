@@ -2707,6 +2707,14 @@ bool        g_hagAllBlock;      // 第①步「全部阻止」按钮已点击
 bool        g_hagPhase;         // 生死无常正在跑（所有夜序完毕后插入的步骤）
 int[12]     g_hagExtraList;     // 第②步说书人选择的额外死亡座位列表
 int         g_hagExtraN;        // 第②步额外死亡数量
+// 【生死无常 · 插入夜序】（用户 2026-12-25）：麻脸巫婆造出恶魔、结束这次唤醒之后、唤醒下一个玩家之前，
+//   先单独插一步「说书人决定死亡」（原第②步），选完再继续唤醒下一位；
+//   「阻止恶魔死亡」（第①步）仍在所有恶魔行动结束后的那一步，时机不变。
+//   g_hagEarlyNight = 已经在这一夜插过这一步（0 = 没有）；g_hagEarlySeat = 造出恶魔的麻脸巫婆座位；
+//   g_hagEarlyOpen = 插入的「造成死亡」面板正在跑（结算走 BOTC_HagDeathStepResolve，不动恶魔刀候选）。
+int         g_hagEarlyNight;
+int         g_hagEarlySeat;
+bool        g_hagEarlyOpen;
 int         g_cannSeat;         // 食人族坐在哪（0 = 没有）
 int         g_cannKind;         // 0 = 没有 / 38 = 疯子
 int         g_cannSrc;          // 触发这次选择的死者
@@ -4082,6 +4090,10 @@ void   BOTC_HagKill (int p, int a, int b);     // 说书人定了谁死
 void   BOTC_HagPhase1Open ();                  // 【生死无常 · 第①步】多选阻止哪些恶魔目标不死
 void   BOTC_HagPhase2Open ();                  // 【生死无常 · 第②步】多选任意玩家造成额外死亡
 void   BOTC_HagResolve ();                     // 【生死无常 · 结算】统一落地（从全局数组读额外死亡列表）
+void   BOTC_HagDeathStepOpen ();               // 【生死无常 · 插入夜序】麻脸巫婆唤醒结束后单独一步：造成死亡
+void   BOTC_HagDeathStepResolve ();            // 插入夜序那一步的结算：只落地额外死亡（token 93）
+void   BOTC_HagDeathStepSkip ();               // 插入夜序那一步没选完就点【唤醒下一个】：跳过、不落地死亡
+void   BOTC_HagPhaseClear ();                  // 清空两轮面板的临时状态（不动 g_hagNoDemonKill）
 void   BOTC_HagBelieveOpen (int who, int kind); // 酒鬼 / 疯子：再选一次他以为的身份
 void   BOTC_HagBelieve (int role);
 int    BOTC_CannSeat ();                       // 【食人族（74）】坐在哪（0 = 没有）
@@ -13707,6 +13719,11 @@ void BOTC_HagAllClick () {
     g_skillPicking[g_teller] = false;
     if (g_taotieDlg > 0) { DialogSetVisible(g_taotieDlg, PlayerGroupSingle(g_teller), false); }
     DialogControlSetVisible(g_taotieHagAll, PlayerGroupSingle(g_teller), false);
+    // 【插入夜序已做过「造成死亡」】（用户 2026-12-25）：全部阻止之后不再重复弹第②步，直接结算恶魔刀
+    if (g_hagEarlyNight == g_nightNum) {
+        BOTC_HagResolve();
+        return;
+    }
     BOTC_HagPhase2Open();
 }
 
@@ -25054,6 +25071,9 @@ void BOTC_ResetGameVars () {
     g_cannSrc = 0;
     g_hagNoDemonKill = false;
     g_hagJudgeNight = 0;           // 【生死无常 · 本夜幂等】换局清空
+    g_hagEarlyNight = 0;           // 【生死无常 · 插入夜序】换局清空
+    g_hagEarlySeat = 0;
+    g_hagEarlyOpen = false;
     g_dreamerTarget = 0;
     g_lunTar = 0;
     g_lunSeat = 0;
@@ -64157,11 +64177,12 @@ void BOTC_TaotieToggle (int cp, int seat) {
         BOTC_Notice(cp, "这个座位没有玩家。");
         return;
     }
-    // 【麻脸巫婆 · 生死无常第②步】（用户 2026-12-11）：造成额外死亡时，禁止选择
+    // 【麻脸巫婆 · 生死无常第②步 / 插入夜序】（用户 2026-12-11；2026-12-25 插入夜序）：
+    //   造成额外死亡时，禁止选择
     //   ① 恶魔今晚刀命中的目标（g_hagCand[seat]，这些由第①步统一处理）
     //   ② 已经死亡的玩家（不能再被「额外杀死」）
-    //   第①步（g_hagCandN > 0）时不受此限，候选目标正是要阻止的对象。
-    if (g_hagPhase && g_hagCandN <= 0) {
+    //   第①步（g_hagPhase && g_hagCandN > 0 且不是插入夜序那一步）时不受此限，候选目标正是要阻止的对象。
+    if (g_hagEarlyOpen || (g_hagPhase && g_hagCandN <= 0)) {
         if (g_hagCand[seat]) {
             BOTC_Notice(cp, "不能选择 " + BOTC_NameStr(seat) + "：TA 是恶魔今晚刀命中的目标，由第一步统一处理。");
             return;
@@ -64214,6 +64235,23 @@ void BOTC_TaotieSubmit (int cp) {
     // 【麻脸巫婆 · 生死无常】特殊分支：现在在跑生死无常的圆桌多选
     //   第①步（阻止恶魔目标）完成后 → 把选中的目标记入 g_hagBlocked[]，然后自动弹第②步
     //   第②步（造成额外死亡）完成后 → 调用 BOTC_HagResolve 统一结算
+    //   【插入夜序】（用户 2026-12-25）：麻脸巫婆唤醒结束后单独插的那一步只结算额外死亡，
+    //     恶魔刀候选 g_hagCand[] 与 g_hagNoDemonKill 原样留给之后「阻止恶魔死亡」那一步。
+    if (g_hagEarlyOpen && cp == g_teller) {
+        n = g_taotieN[cp];
+        for (i = 0; i < 12; i += 1) {
+            chosen[i] = g_taotieOrder[(cp * 12) + i];
+        }
+        g_taotieOpen[cp] = false;
+        g_skillPicking[1] = false;
+        if (g_taotieDlg > 0) { DialogSetVisible(g_taotieDlg, PlayerGroupSingle(cp), false); }
+        g_hagExtraN = n;
+        for (i = 0; i < 12; i += 1) {
+            g_hagExtraList[i] = chosen[i];
+        }
+        BOTC_HagDeathStepResolve();
+        return;
+    }
     if (g_hagPhase && cp == g_teller) {
         n = g_taotieN[cp];
         for (i = 0; i < 12; i += 1) {
@@ -64233,6 +64271,11 @@ void BOTC_TaotieSubmit (int cp) {
             }
             // 第①步完成：清零候选计数，避免第②步点确认时被误判为第①步
             g_hagCandN = 0;
+            // 【插入夜序已做过「造成死亡」】（用户 2026-12-25）：不再自动弹第②步，直接结算恶魔刀
+            if (g_hagEarlyNight == g_nightNum) {
+                BOTC_HagResolve();
+                return;
+            }
             // 自动弹第②步
             BOTC_HagPhase2Open();
             return;
@@ -79375,6 +79418,7 @@ void BOTC_AutoWakeNext () {
     int poppyOrd2;
     int bs;
     int twinB;
+    int hagOrd2;
     if (!g_isNight) {
         BOTC_Notice(g_teller, "白天不能唤醒：先点【进入夜晚】，夜里才唤醒。");
         return;
@@ -79389,6 +79433,11 @@ void BOTC_AutoWakeNext () {
     if (g_mdOpen || g_mdAsk) {
         BOTC_Notice(g_teller, "先在技能目标面板里确认或取消（小怪宝 / 军团 / 造谣者 / 赏金猎人），再继续唤醒。");
         return;
+    }
+    // 【生死无常 · 插入夜序 · 跳过】（用户 2026-12-25 调整）：面板还开着、没选完就点【唤醒下一个】
+    //   → 视为跳过这一步（关弹窗、不落地任何额外死亡、同夜不再重复插入），然后照常唤醒下一位。
+    if (g_hagEarlyOpen) {
+        BOTC_HagDeathStepSkip();
     }
     if (g_dwLegAsk) {
         BOTC_Notice(g_teller, "先在【军团 · 是否全部一同死亡】弹窗中选择确认或取消；两种选择都会解散军团私聊。");
@@ -80049,11 +80098,32 @@ void BOTC_AutoWakeNext () {
             return;
         }
     }
+    // 【麻脸巫婆 · 生死无常 · 插入夜序（用户 2026-12-25）】：
+    //   她造出恶魔、结束这次唤醒之后、唤醒下一个玩家之前，先插一步「说书人决定死亡」（原第②步）。
+    //   排序口径与 g_insertWake 插入队列一致：该座位自己的唤醒键（ord × 100 + 50）作为插入键，
+    //   · 排在插入队列里的座位（此时 bestOrd 被清 0）、说书人手动唤醒（在函数开头先结算）之后；
+    //   · 不越过位次比她更早、当晚还没唤醒的角色和步骤；
+    //   · 位次在她之后的角色（含刚造出来的恶魔）都等这一步选完才继续。
+    if (g_hagNoDemonKill && !g_hagPhase && g_hagEarlyNight != g_nightNum && g_nightNum >= 2) {
+        hagOrd2 = BOTC_WakeKeyOfSeat(g_hagEarlySeat);
+        if (hagOrd2 <= 0) {
+            hagOrd2 = BOTC_NightOrder(67) * 100;
+        }
+        if (hagOrd2 <= 0) {
+            hagOrd2 = 100;
+        }
+        if (best < 2 || (bestOrd > 0 && bestOrd >= hagOrd2)) {
+            BOTC_HagDeathStepOpen();
+            BOTC_WakeRender();
+            return;
+        }
+    }
     // 【麻脸巫婆 · 生死无常（改版 2026-12-11 三改）】：
     //   从第二晚起，当夜序推进到典狱长（69）之后、书生（70）之前时插入这一步。
     //   ① 弹窗 1：多选阻止哪些恶魔目标不死
     //   ② 弹窗 2：多选任意玩家造成额外死亡
     //   场上没有典狱长/书生时，兜底在所有行动完毕（best < 2）时插入。
+    //   【用户 2026-12-25】：第②步已提前到麻脸巫婆唤醒结束后的插入夜序，这里只剩第①步（阻止恶魔死亡）。
     if (g_hagNoDemonKill && !g_hagPhase && g_nightNum >= 2) {
         // 下一个该唤醒的角色夜序已经 >= 70（书生），说明典狱长（69）已行动完
         // 或场上根本没有典狱长——此时插入生死无常弹窗
@@ -86886,6 +86956,9 @@ void BOTC_NightSkillReset () {
     }
     g_hagPhase = false;                 // 【麻脸巫婆 · 生死无常】弹窗阶段重置
     g_hagJudgeNight = 0;                // 【生死无常 · 本夜幂等】跨夜放开，下一夜可再判定一次
+    g_hagEarlyNight = 0;                // 【生死无常 · 插入夜序】跨夜放开：下一夜再造出恶魔可再插一次
+    g_hagEarlySeat = 0;
+    g_hagEarlyOpen = false;
     g_nwFakeBy = 0;                     // 【守夜人 × 涡流/活尸】待选假守夜人清空（用户 2026-12-13）
     g_nwFakeTo = 0;
     g_skillPicking[1] = false;          // 守夜人涡流挂起给说书人开的点座位通道，跨夜必须收掉
@@ -88297,7 +88370,15 @@ void BOTC_HagDemonCheck (int role) {
         return;
     }
     g_hagNoDemonKill = true;
-    BOTC_PmStore(g_teller, "【提醒】麻脸巫婆造出了一只恶魔（" + g_roleName[role] + "）。今晚恶魔自己的刀不立即结算；等所有恶魔行动结束后，夜序会自动插入「生死无常」步骤，由你多选阻止哪些恶魔目标不死、多选任意玩家造成额外死亡。详细规则请按弹窗提示操作。");
+    // 【插入夜序】（用户 2026-12-25）：记下造出恶魔的麻脸巫婆座位 —— 她这次唤醒结束、唤醒下一位之前
+    //   先插一步「生死无常 · 造成死亡」；「阻止恶魔死亡」仍在所有恶魔行动结束后。
+    g_hagEarlySeat = g_hagActor;
+    if (g_hagEarlySeat < 2 || g_hagEarlySeat > 13) {
+        g_hagEarlySeat = BOTC_SeatOfRole(67);
+    }
+    BOTC_PmStore(g_teller, "【提醒】麻脸巫婆造出了一只恶魔（" + g_roleName[role] + "）。今晚恶魔自己的刀不立即结算。" +
+        "她这次唤醒结束、唤醒下一位之前会先插入一步「生死无常 · 造成死亡」，由你多选要额外杀死的玩家（可点【一个也不选】）；" +
+        "「阻止恶魔死亡」仍在所有恶魔行动结束后弹出。");
 }
 
 // 【生死无常 · 第①步弹窗】：多选原本要被恶魔杀死的目标，选择要阻止谁不死
@@ -88321,6 +88402,15 @@ void BOTC_HagPhase1Open () {
         }
     }
     if (g_hagCandN <= 0) {
+        // 【插入夜序已做过「造成死亡」】（用户 2026-12-25）：麻脸巫婆那一路的额外死亡
+        //   已在她唤醒结束后的插入夜序里结算过，这一步不再重复弹第②步，直接收口。
+        if (g_hagEarlyNight == g_nightNum) {
+            BOTC_PmStore(g_teller, "【提醒】麻脸巫婆 · 生死无常：今晚没有任何玩家被恶魔刀命中（候选为 0）；「造成死亡」已在插入的夜序里结算过，这一步不再重复弹窗。");
+            BOTC_HagPhaseClear();
+            g_hagNoDemonKill = false;
+            BOTC_CheckWin();
+            return;
+        }
         // 没有候选目标 → 直接跳到第②步，但先告诉说书人今晚没有恶魔刀命中
         BOTC_PmStore(g_teller, "【提醒】麻脸巫婆 · 生死无常：今晚没有任何玩家被恶魔刀命中（候选为 0），直接进入第②步选择额外死亡目标。");
         BOTC_HagPhase2Open();
@@ -88352,6 +88442,103 @@ void BOTC_HagPhase2Open () {
     // 隐藏「全部阻止」按钮
     DialogControlSetVisible(g_taotieHagAll, PlayerGroupSingle(cp), false);
     g_hagPhase = true;
+}
+
+// 【生死无常 · 插入夜序】（用户 2026-12-25）：麻脸巫婆造出恶魔、结束这次唤醒之后、唤醒下一个玩家之前，
+//   单独插一步先把「说书人决定死亡」（原第②步）做完；选完再继续唤醒下一位。
+//   这一步只结算额外死亡，「阻止恶魔死亡」（第①步）仍在所有恶魔行动结束后的那一步弹出。
+void BOTC_HagDeathStepOpen () {
+    int i;
+    int cp;
+    g_hagEarlyNight = g_nightNum;
+    g_hagEarlyOpen = true;
+    g_hagPhase = true;                  // 面板期间挡住其它「生死无常」步骤
+    g_hagExtraN = 0;
+    for (i = 0; i < 12; i += 1) {
+        g_hagExtraList[i] = 0;
+    }
+    cp = g_teller;
+    BOTC_TaotieOpen(1);
+    libNtve_gf_SetDialogItemText(g_taotieTitle, StringToText("【生死无常 · 造成死亡】多选要让麻脸巫婆额外杀死的玩家（可点【一个也不选】）"), PlayerGroupSingle(cp));
+    BOTC_Notice(cp, "【提醒】麻脸巫婆 · 生死无常：她刚造出了恶魔。请现在多选要让麻脸巫婆额外杀死的玩家（点【一个也不选】则不额外造成死亡），选完再继续唤醒下一位。「阻止恶魔死亡」仍在所有恶魔行动结束之后弹出。");
+    // 插入的这一步没有「阻止」语义 → 藏掉第①步的【全部阻止】按钮
+    DialogControlSetVisible(g_taotieHagAll, PlayerGroupSingle(cp), false);
+}
+
+// 插入夜序那一步的结算：只落地「说书人额外造成的死亡」（token 93），
+//   不碰 g_hagNoDemonKill / g_hagCand[]，恶魔刀仍留给之后「阻止恶魔死亡」那一步。
+void BOTC_HagDeathStepResolve () {
+    int i;
+    int q;
+    int killN;
+    killN = 0;
+    for (i = 0; i < g_hagExtraN; i += 1) {
+        q = g_hagExtraList[i];
+        if (q < 2 || q > 13) {
+            continue;
+        }
+        if (!g_seatOn[q]) {
+            continue;
+        }
+        if (BOTC_SeatDead(q)) {
+            continue;
+        }
+        BOTC_MarkDeathByTok(q, 93);
+        BOTC_PmStore(g_teller, "【结果】麻脸巫婆：" + BOTC_NameStr(q) + " 死于她的能力（死亡（麻脸巫婆））。");
+        killN = killN + 1;
+    }
+    g_hagExtraN = 0;
+    for (i = 0; i < 12; i += 1) {
+        g_hagExtraList[i] = 0;
+    }
+    g_hagEarlyOpen = false;
+    g_hagPhase = false;
+    if (killN == 0) {
+        BOTC_PmStore(g_teller, "【结果】麻脸巫婆 · 生死无常：这一步没有额外造成任何死亡，继续唤醒下一位。");
+    }
+    else {
+        BOTC_PmStore(g_teller, "【结果】麻脸巫婆 · 生死无常：额外死亡已结算，继续唤醒下一位；「阻止恶魔死亡」仍在所有恶魔行动之后弹出。");
+    }
+    BOTC_CheckWin();
+}
+
+// 【生死无常 · 插入夜序 · 跳过】（用户 2026-12-25 调整）：面板还开着、没选完就点【唤醒下一个】
+//   → 视为跳过这一步：关掉弹窗、不落地任何额外死亡，g_hagEarlyNight 已经记成当晚（同夜不再重复插入），
+//     之后照常唤醒下一位；恶魔刀仍由「阻止恶魔死亡」那一步处理。
+void BOTC_HagDeathStepSkip () {
+    int i;
+    g_taotieOpen[g_teller] = false;
+    g_skillPicking[1] = false;
+    if (g_taotieDlg > 0) {
+        DialogSetVisible(g_taotieDlg, PlayerGroupSingle(g_teller), false);
+    }
+    DialogControlSetVisible(g_taotieHagAll, PlayerGroupSingle(g_teller), false);
+    g_hagExtraN = 0;
+    for (i = 0; i < 12; i += 1) {
+        g_hagExtraList[i] = 0;
+    }
+    g_hagEarlyOpen = false;
+    g_hagPhase = false;
+    BOTC_PmStore(g_teller, "【提醒】麻脸巫婆 · 生死无常：这次【唤醒下一个】视为跳过「造成死亡」这一步 —— 不落地任何额外死亡，今晚不再重复插入；恶魔刀仍由之后「阻止恶魔死亡」那一步处理。");
+}
+
+// 【生死无常】清空两轮面板的临时状态（不动 g_hagNoDemonKill，恶魔刀是否延后由调用方决定）
+void BOTC_HagPhaseClear () {
+    int i;
+    g_hagPhase = false;
+    g_hagEarlyOpen = false;
+    g_hagCandN = 0;
+    g_hagExtraN = 0;
+    g_hagAllBlock = false;
+    for (i = 0; i <= 13; i += 1) {
+        g_hagCand[i] = false;
+        g_hagCandSrc[i] = 0;
+        g_hagCandRole[i] = 0;
+        g_hagBlocked[i] = false;
+    }
+    for (i = 0; i < 12; i += 1) {
+        g_hagExtraList[i] = 0;
+    }
 }
 
 // 【生死无常 · 结算】：第①步阻止 + 第②步额外死亡，一起落地
@@ -88399,19 +88586,7 @@ void BOTC_HagResolve () {
         killN = killN + 1;
     }
     // 清空生死无常状态
-    g_hagPhase = false;
-    g_hagCandN = 0;
-    g_hagExtraN = 0;
-    g_hagAllBlock = false;
-    for (i = 0; i <= 13; i += 1) {
-        g_hagCand[i] = false;
-        g_hagCandSrc[i] = 0;
-        g_hagCandRole[i] = 0;
-        g_hagBlocked[i] = false;
-    }
-    for (i = 0; i < 12; i += 1) {
-        g_hagExtraList[i] = 0;
-    }
+    BOTC_HagPhaseClear();
     // 【关键】清零「麻脸巫婆已造恶魔」标记，否则下次点【唤醒下一个】时
     //   BOTC_AutoWakeNext 里 g_hagNoDemonKill && !g_hagPhase 仍为真，会重新弹出生死无常第①步
     //   （此时 g_hagCandN 已清零，第①步会直接跳到第②步，造成「造成死亡弹窗」重复打开）
