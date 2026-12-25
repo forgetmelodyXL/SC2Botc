@@ -737,6 +737,17 @@ bool        g_alcSummonerDeal;  // 本局配板是否按这条相克执行（剧
 bool        g_alcSummonerOn;    // 炼金术士的能力是否已经固定为召唤师（配板收尾写入）
 int         g_alcSummonerSeat;  // 固定为召唤师的炼金术士座位（0 = 无）
 bool        g_alcSummonerDone;  // 炼金术士是否已经做出选择（选完角色后死亡不再判邪恶胜）
+// ---- 【相克 · 炼金术士 × 七个爪牙】（用户 2026-12-25）----
+//   随机配板先抽一次「炼金术士本应获得的爪牙能力」（本剧本爪牙池，与说书人面板同一份清单）：
+//   命中 寡妇18 / 间谍75 / 亡魂180 / 提线木偶93 / 主谋42 / 街头风琴手140 / 蛊雕162 时按相克改写 ——
+//   炼金术士本局**没有借用能力**（不改魔典标记、不打 token 123、不保留任何选能力入口），
+//   对应的爪牙一定在场（主谋改为一定不在场），首夜只告知「你本应获得XXX的能力」；
+//   街头风琴手那条另外追加「两人都清醒 → 双方都醉酒」。7 只全部从说书人的选能力面板黑名单掉。
+int         g_alcJinxPick;      // 配板抽中的「本应获得」的爪牙能力（-1 = 本局没抽）
+int         g_alcJinxRole;      // 命中的相克角色（-1 = 未命中相克）
+bool        g_alcJinxFixed;     // 配板收尾是否已经把相克结果落到真身 95 身上
+int         g_alcJinxSeat;      // 落地的那名炼金术士座位（0 = 无）
+bool        g_alcJinxOrganOn;   // 街头风琴手相克：已经按「双方都醉酒」私聊过一次
 int[14]     g_goblinClaimDay;   // 【哥布林(99)】按格子记录：今天这个座位公开声明过（0 = 没声明）
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 bool[14]    g_goblinClaim;      // 今天这个座位声明过哥布林（同一天每人一次，任何人可声称）
@@ -5567,6 +5578,18 @@ bool   BOTC_AlcSummonerJinx ();
 bool   BOTC_AlcSummonerForced (int q);
 void   BOTC_AlcSummonerPickResolve (int p, int role);
 bool   BOTC_AlcSummonerDeathJudge ();
+// 【相克 · 炼金术士 × 七个爪牙】（用户 2026-12-25）：配板抽能力 / 强制在场 / 首夜告知 / 黑名单。
+void   BOTC_AlcJinxDealPrepare ();
+bool   BOTC_AlcJinxIsRole (int r);
+bool   BOTC_AlcJinxBorrowBanned (int r);
+bool   BOTC_AlcJinxBanMastermind ();
+int    BOTC_AlcJinxForceMinion ();
+void   BOTC_AlchemistJinxEnsure ();
+bool   BOTC_AlcJinxFixedSeat (int q);
+bool   BOTC_AlcJinxNoAbility (int q);
+int    BOTC_AlcGuessRole ();
+bool   BOTC_AlcGuessRoleAllowed (int role);
+bool   BOTC_AlcOrganJinxSync ();
 bool   BOTC_HasAbility (int q, int role);      // 【统一判定】这个座位到底有没有 X 这个能力（真身 / 哲学家70 / 食人族97 / 炼金术士119）
 string BOTC_CustomCatName (int cat);
 int    BOTC_CustomBankCount (bank bk, string sec, bool bak);   // 【存档】这个 bank 的某个章节里存了几个角色
@@ -9462,6 +9485,10 @@ void BOTC_PmDealClear (int p) {
     BOTC_PmDropPrefix(p, "【卡扎力】");
     BOTC_PmDropPrefix(p, "【赏金猎人】");
     BOTC_PmDropPrefix(p, "【赏金猎人×卡扎力】");
+    // 【相克 · 炼金术士 × 七个爪牙】（用户 2026-12-25）：配板抽能力 / 强制在场 / 固定能力的提示
+    //   也要能在重新发牌时整段清掉（BOTC_Deal 与 BOTC_AlchemistJinxEnsure 都会写）。
+    BOTC_PmDropPrefix(p, "【炼金术士×");
+    BOTC_PmDropPrefix(p, "【炼金术士】");
 }
 
 // 【看某玩家】（用户 2026-09-30 重做）：点一下就在按钮那儿弹出下拉列表（自带滚轮），
@@ -24544,6 +24571,12 @@ void BOTC_ResetGameVars () {
             g_alcSummonerOn = false;
             g_alcSummonerSeat = 0;
             g_alcSummonerDone = false;
+            // 【相克 · 炼金术士 × 七个爪牙】（用户 2026-12-25）：换局一起清掉，配板会重新抽一次
+            g_alcJinxPick = -1;
+            g_alcJinxRole = -1;
+            g_alcJinxFixed = false;
+            g_alcJinxSeat = 0;
+            g_alcJinxOrganOn = false;
         }
         // 【-laugh 个人冷却】（用户 2026-11-13）：新一局清掉个人冷却与连续使用计数
         g_laughPCd[i] = 0;
@@ -44480,9 +44513,10 @@ void BOTC_PickChoose (int ob, int idx) {
                 BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(alcSeat) + " 中毒/醉酒：能力失效，未借到任何能力（他原本选择了「" + g_roleName[idx] + "」）。");
                 return;
             }
-            // 【炼金术士 × 间谍/寡妇相克】（用户 2026-11-06）：不能借用，改为该角色一定在场，让他重选。
-            if (idx == 18 || idx == 75) {
-                BOTC_PmStore(g_teller, "【炼金术士×间谍/寡妇】按相克规则不能借用该能力，改为该角色一定在场；请重新选择另一只爪牙。");
+            // 【炼金术士 × 七个爪牙相克】（用户 2026-12-25）：这 7 只不能借用，改为该角色一定在场 /
+            //   一定不在场，且命中时炼金术士本局没有借用能力 —— 面板已隐藏，这里再兜一层。
+            if (BOTC_AlcJinxBorrowBanned(idx)) {
+                BOTC_PmStore(g_teller, "【炼金术士×相克】按相克规则不能借用【" + g_roleName[idx] + "】的能力；请重新选择另一只爪牙。");
                 BOTC_AlcBorrowOpen(alcSeat);
                 return;
             }
@@ -54825,6 +54859,9 @@ void BOTC_OrganOpen (int q) {
         return;
     }
     g_organSeat = q;
+    // 【相克 · 炼金术士 × 街头风琴手】（用户 2026-12-25）：两人都清醒 → 双方都醉酒（只补一次，
+    //   已醉酒的一方不再额外叠加）。
+    BOTC_AlcOrganJinxSync();
     if (q >= 2 && BOTC_SeatIsComputer(q)) {
         BOTC_OrganChoose(0);
         return;
@@ -57336,6 +57373,11 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
         return BOTC_BrewerRoleAllowed(r);
     }
     if (mode == 63 && (!BOTC_RoleIdValid(r) || r == 143)) {
+        return false;
+    }
+    // 【炼金术士借能力面板 · 相克黑名单】（用户 2026-12-25）：间谍18 / 主谋42 / 寡妇75 / 提线木偶93 /
+    //   街头风琴手140 / 蛊雕162 / 亡魂180 一律不列（这 7 条相克已在配板阶段改写）。
+    if (mode == 21 && BOTC_AlcJinxBorrowBanned(r)) {
         return false;
     }
     if (mode == 63 && g_brewerRole == 95 && (r == 18 || r == 75)) {
@@ -60843,8 +60885,9 @@ void BOTC_DeclareOpen (int p) {
         s = s + g_roleName[84];
         k = k + 1;
     }
-    // 【炼金术士(95) × 间谍/寡妇】：板子同时提供炼金术士与间谍 / 寡妇时保留公开声称入口。
-    if ((amne || BOTC_BoardHasRole(95)) && (amne || BOTC_BoardHasRole(18) || BOTC_BoardHasRole(75)) && !nom) {
+    // 【炼金术士(95) × 间谍/寡妇/蛊雕/亡魂】：板子同时提供炼金术士与这几只时保留公开声称入口。
+    //   【相克扩展】（用户 2026-12-25）：亡魂 180 / 蛊雕 162 同样开放「每次处决后公开猜测」。
+    if ((amne || BOTC_BoardHasRole(95)) && (amne || BOTC_BoardHasRole(18) || BOTC_BoardHasRole(75) || BOTC_BoardHasRole(162) || BOTC_BoardHasRole(180)) && !nom) {
         BOTC_DeclareSlot(p, 62, 95, k, g_roleName[95]);
         if (StringLength(s) > 0) { s = s + " / "; }
         s = s + g_roleName[95];
@@ -80803,8 +80846,13 @@ void BOTC_WakeApply (int q, bool manual) {
     //   本函数里 r 就是「魔典上写的身份」（他以为自己是的那只），按 r 判才对。
     //   【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：能力已经在配板收尾固定为召唤师并直接告知，
     //   首夜不再让说书人挑「借到哪只爪牙」，这里跳过弹窗（BOTC_AlcSummonerForced 判真身 95）。
-    if (r == 95 && !g_boffinActing[q] && !g_bnestActing[q] && BOTC_ActingIsFirstNight(q) && !BOTC_AlcSummonerForced(q)) {
-        BOTC_AlcBorrowOpen(q);
+    //   【相克 · 炼金术士 × 七个爪牙】（用户 2026-12-25）：配板已经抽定相克结果 ——
+    //   命中时他本局没有任何借用能力（BOTC_AlcJinxNoAbility，手动唤醒也不弹）；
+    //   未命中时能力已固定（BOTC_AlcJinxFixedSeat），首夜自动跳过、只有说书人手动唤醒才允许改选。
+    if (r == 95 && !g_boffinActing[q] && !g_bnestActing[q] && BOTC_ActingIsFirstNight(q) && !BOTC_AlcSummonerForced(q) && !BOTC_AlcJinxNoAbility(q)) {
+        if (manual || !BOTC_AlcJinxFixedSeat(q)) {
+            BOTC_AlcBorrowOpen(q);
+        }
     }
     // 【横行霸道 · 将军(96)】（用户 2026-10-03）：**每夜**唤醒他时都弹面板（说书人三选一：善良优势 / 邪恶优势 / 均势）
     if (r == 96) {  // 【按魔典上写的身份判】（用户 2026-10-13，酒鬼 / 提线木偶 版本也要弹）
@@ -80861,8 +80909,11 @@ void BOTC_WakeApply (int q, bool manual) {
     // ===== 【横行霸道 · 新角色的唤醒动作】=====（用户 2026-10-03）
     //   挂在这行后面 = 每次唤醒（自动/手动）都一定会跑到，跟教父首夜那条不同（那条只在首夜跑）。
     //   ① 炼金术士(95)：首夜弹「只列爪牙」的网格，让说书人替他挑借到哪一只
-    if (r == 95 && !g_boffinActing[q] && !g_bnestActing[q] && BOTC_ActingIsFirstNight(q) && !BOTC_AlcSummonerForced(q)) {  // 【按魔典上写的身份判】（用户 2026-10-13；炼金术士×召唤师见上）
-        BOTC_AlcBorrowOpen(q);
+    //      （相克局改写见上一条：命中时本局没有借用能力，未命中时能力已由配板固定、首夜不再弹）
+    if (r == 95 && !g_boffinActing[q] && !g_bnestActing[q] && BOTC_ActingIsFirstNight(q) && !BOTC_AlcSummonerForced(q) && !BOTC_AlcJinxNoAbility(q)) {  // 【按魔典上写的身份判】（用户 2026-10-13；炼金术士×召唤师 / ×七个爪牙见上）
+        if (manual || !BOTC_AlcJinxFixedSeat(q)) {
+            BOTC_AlcBorrowOpen(q);
+        }
     }
     // 【科学怪人（132）】每夜手动重新唤醒都从身份网格重新选能力，再选接收者。
     if (r == 132) {
@@ -112277,7 +112328,8 @@ void BOTC_AlchemistGuess (int p, int role) {
     if (p < 1 || p > 13) {
         return;
     }
-    if (role != 18 && role != 75) {
+    // 【相克 · 炼金术士 × 寡妇 / 间谍 / 亡魂 / 蛊雕】（用户 2026-12-25）：相克命中时只能猜命中那一只。
+    if (!BOTC_AlcGuessRoleAllowed(role)) {
         return;
     }
     if (g_alcSeat < 2 || g_alcSeat > 13) {
@@ -112323,37 +112375,17 @@ void BOTC_AlcBorrowOpen (int p) {
     }
     g_pickTeam = 2;
     BOTC_PickFilter(g_teller, false);
-    // 【炼金术士 × 间谍/寡妇相克】（用户 2026-11-06）：这两只不能被借用 ----
-    //   按相克规则，本应获得间谍/寡妇能力时改为该角色一定在场，炼金术士不获得该能力。
-    //   这里直接把两个按钮藏掉；若本局确实没有该角色，提醒说书人按「一定在场」处理。
-    if (!BOTC_RoleInPlay(18) || !BOTC_RoleInPlay(75)) {
-        BOTC_PmStore(g_teller, "【炼金术士×间谍/寡妇】相克：炼金术士不能借用间谍或寡妇的能力，改为该角色一定在场（可手工调整魔典）。");
-    }
-    // 【炼金术士 × 街头风琴手】（INDEX 120）：若炼金获得街头风琴手能力，街头风琴手一定在场；
-    //   若两者都清醒，改为都醉酒。街头风琴手是镇民不在爪牙面板中，此处仅提示说书人注意。
-    if (BOTC_RoleInPlay(140)) {
-        BOTC_PmStore(g_teller, "【炼金术士×街头风琴手】若炼金获得街头风琴手能力，街头风琴手一定在场；若两者都清醒，改为都醉酒。");
-    }
+    // 【炼金术士 × 七个爪牙 · 黑名单】（用户 2026-12-25）：间谍18 / 主谋42 / 寡妇75 / 提线木偶93 /
+    //   街头风琴手140 / 蛊雕162 / 亡魂180 一律不能借 —— 这 7 条相克已经在随机配板阶段抽取并改写
+    //   （见 BOTC_AlcJinxDealPrepare / BOTC_AlchemistJinxEnsure）：命中时炼金术士本局没有任何借用能力，
+    //   所以面板不列、硬选也不生效；这里只提醒说书人相克已经处理过。
+    BOTC_PmStore(g_teller, "【炼金术士×相克】间谍 / 主谋 / 寡妇 / 提线木偶 / 街头风琴手 / 蛊雕 / 亡魂 不能借：7 条相克已在配板阶段处理（在场 / 不在场按规则强制，命中时炼金术士本局无借用能力）。");
     // 【炼金术士 × 召唤师】（INDEX 092）：炼金获得召唤师能力时不获得伪装；只选恶魔角色，由说书人决定目标玩家。
     if (BOTC_RoleInPlay(150)) {
         BOTC_PmStore(g_teller, "【炼金术士×召唤师】炼金获得召唤师能力时不获得伪装；只选恶魔角色，由说书人决定哪名玩家变成邪恶恶魔。若炼金在选择前死亡，邪恶阵营获胜。");
     }
-    // 【炼金术士 × 蛊雕】（INDEX 170）：本应获得蛊雕能力时，改为蛊雕一定在场。
-    if (BOTC_RoleInPlay(162)) {
-        BOTC_PmStore(g_teller, "【炼金术士×蛊雕】相克：改为蛊雕一定在场；每次处决后炼金可公开猜测蛊雕，猜对则恶魔当晚必须选择蛊雕。");
-    }
-    // 【炼金术士 × 亡魂】（INDEX 180）：本应获得亡魂能力时不会拥有该能力，改为亡魂一定在场；
-    //   每次处决后存活的炼金术士可以公开猜测一名存活玩家是亡魂，猜对则恶魔当晚必须选择亡魂。
-    //   项目里没有自动结算这条猜测的流程（与蛊雕同口径），这里只提醒说书人手工处理。
-    if (BOTC_RoleInPlay(180)) {
-        BOTC_PmStore(g_teller, "【炼金术士×亡魂】相克：炼金不获得亡魂能力，改为亡魂一定在场；每次处决后存活的炼金可公开猜测谁是亡魂，猜对则恶魔当晚必须选择亡魂。");
-    }
-    // 【炼金术士 × 主谋】（INDEX 047）：本应获得主谋能力时，改为主谋一定不在场。
-    if (BOTC_RoleInPlay(42)) {
-        BOTC_PmStore(g_teller, "【炼金术士×主谋】若炼金本应获得主谋能力，改为主谋一定不在场（请说书人确保恶魔不是主谋）。");
-    }
     for (q = 0; q < 64; q += 1) {
-        if (BOTC_RoleTeam(g_gridSlot[q]) != 2 || g_gridSlot[q] == 18 || g_gridSlot[q] == 75 || g_gridSlot[q] == 162 || g_gridSlot[q] == 180) {
+        if (BOTC_RoleTeam(g_gridSlot[q]) != 2 || BOTC_AlcJinxBorrowBanned(g_gridSlot[q])) {
             DialogControlSetVisible(g_pickBtn[q], PlayerGroupSingle(g_teller), false);
             DialogControlSetVisible(g_pickIcon[q], PlayerGroupSingle(g_teller), false);
             DialogControlSetVisible(g_pickName[q], PlayerGroupSingle(g_teller), false);
@@ -112366,6 +112398,7 @@ void BOTC_AlcBorrowOpen (int p) {
 }
 void BOTC_AlchemistAsk (int p) {
     int q;
+    int only;
     if (p < 1 || p > 13) {
         return;
     }
@@ -112377,6 +112410,12 @@ void BOTC_AlchemistAsk (int p) {
     }
     if (g_alcClaimDay[p] == g_nightNum) {
         BOTC_Notice(p, "【炼金术士】你今天已经声称过了，每人每天只能声称一次。");
+        return;
+    }
+    // 【相克命中但不开放公开猜测】（用户 2026-12-25）：主谋 / 提线木偶 / 街头风琴手这三条
+    //   只改写能力与在场状态，没有「每次处决后公开猜测」的环节。
+    if (g_alcJinxFixed && g_alcJinxRole >= 0 && BOTC_AlcGuessRole() < 0) {
+        BOTC_Notice(p, "【炼金术士】本局你没有可以公开猜测的角色。");
         return;
     }
     g_alcChoice[p] = true;
@@ -112401,9 +112440,18 @@ void BOTC_AlchemistAsk (int p) {
         DialogControlSetVisible(g_pickIcon[q], PlayerGroupSingle(p), false);
         DialogControlSetVisible(g_pickName[q], PlayerGroupSingle(p), false);
     }
-    BOTC_DeclareSlot(p, 57, 18, 0, g_roleName[18]);
-    BOTC_DeclareSlot(p, 58, 75, 1, g_roleName[75]);
-    libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("猜间谍还是寡妇？"), PlayerGroupSingle(p));
+    // 【相克 · 炼金术士 × 寡妇 / 间谍 / 亡魂 / 蛊雕】（用户 2026-12-25）：相克命中时只摆那一只，
+    //   没有相克时仍是原来的「间谍 / 寡妇」二选一。
+    only = BOTC_AlcGuessRole();
+    if (only >= 0) {
+        BOTC_DeclareSlot(p, 57, only, 0, g_roleName[only]);
+        libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("公开猜测一名存活玩家是" + g_roleName[only] + "？"), PlayerGroupSingle(p));
+    }
+    else {
+        BOTC_DeclareSlot(p, 57, 18, 0, g_roleName[18]);
+        BOTC_DeclareSlot(p, 58, 75, 1, g_roleName[75]);
+        libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("猜间谍还是寡妇？"), PlayerGroupSingle(p));
+    }
     libNtve_gf_SetDialogItemText(g_pickClear, StringToText("取消"), PlayerGroupSingle(p));
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(p), true);
     BOTC_DeclareRender();              // 按钮文字切到「声称中」
@@ -112413,7 +112461,9 @@ void BOTC_AlchemistPickRole (int p, int role) {
         return;
     }
     g_alcChoice[p] = false;
-    if (role != 18 && role != 75) {
+    // 【相克 · 炼金术士 × 寡妇 / 间谍 / 亡魂 / 蛊雕】（用户 2026-12-25）：相克命中时只能猜命中那一只；
+    //   没有相克时仍是原来的「间谍 / 寡妇」二选一。
+    if (!BOTC_AlcGuessRoleAllowed(role)) {
         g_alcPick[p] = false;
         g_alcRolePick[p] = 0;
         BOTC_DeclareRender();
@@ -119959,6 +120009,257 @@ bool BOTC_AlcSummonerDeathJudge () {
     return true;
 }
 
+// 【相克 · 炼金术士(95) × 七个爪牙】（用户 2026-12-25）----
+//   寡妇18 / 间谍75 / 亡魂180 / 提线木偶93 / 主谋42 / 街头风琴手140 / 蛊雕162：
+//   · 随机配板先抽一次「炼金术士本应获得的爪牙能力」（本剧本爪牙池，与说书人面板同一份清单）；
+//   · 命中这 7 只之一 → 按相克改写：炼金术士本局**没有借用能力**（不写 g_alcBorrowBy、不打 token 123、
+//     不改魔典标记、不保留任何选能力入口），对应爪牙一定在场（主谋改为一定不在场）；
+//     首夜只告知「你本应获得XXX的能力」；寡妇 / 间谍 / 亡魂 / 蛊雕另外开放「每次处决后公开猜测」；
+//     街头风琴手另外追加「两人都清醒 → 双方都醉酒」；
+//   · 没有命中 → 把抽到的爪牙能力固定给他，首夜直接告知，不再让说书人挑；
+//   · 召唤师那条相克优先，同一局只命中一条（g_alcSummonerDeal 成立时这里整段不生效）。
+bool BOTC_AlcJinxIsRole (int r) {
+    if (r == 18 || r == 42 || r == 75 || r == 93 || r == 140 || r == 162 || r == 180) {
+        return true;
+    }
+    return false;
+}
+
+// 【说书人选能力面板黑名单】（用户 2026-12-25）：这 7 只一律不列、硬选也不生效。
+bool BOTC_AlcJinxBorrowBanned (int r) {
+    return BOTC_AlcJinxIsRole(r);
+}
+
+// 【主谋一定不在场是否可执行】（用户 2026-12-25）：剧本里除了主谋还有别的爪牙，才把 42 从爪牙池拿掉，
+//   否则爪牙根本发不出来（配板会直接中止）。
+bool BOTC_AlcJinxBanMastermind () {
+    int i;
+    int r;
+    if (g_alcJinxRole != 42) {
+        return false;
+    }
+    for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
+        r = g_boardRole[(g_board * 256) + i];
+        if (r == 42 || !BOTC_RoleIdValid(r)) {
+            continue;
+        }
+        if (BOTC_RoleTeam(r) == 2) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 【配板 · 抽「本应获得的爪牙能力」】（用户 2026-12-25）：从本剧本爪牙池（去重）均匀抽一次；
+//   命中 7 只之一就记成相克局。召唤师相克优先，剧本同时含 95 与 150 时这条整段不跑。
+void BOTC_AlcJinxDealPrepare () {
+    int i;
+    int j;
+    int r;
+    int seen;
+    int n;
+    g_alcJinxPick = -1;
+    g_alcJinxRole = -1;
+    g_alcJinxFixed = false;
+    g_alcJinxSeat = 0;
+    g_alcJinxOrganOn = false;
+    if (g_alcSummonerDeal) {
+        return;
+    }
+    if (!BOTC_BoardHasRole(95)) {
+        return;
+    }
+    n = 0;
+    for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
+        r = g_boardRole[(g_board * 256) + i];
+        if (!BOTC_RoleIdValid(r)) {
+            continue;
+        }
+        if (BOTC_RoleTeam(r) != 2) {
+            continue;
+        }
+        seen = 0;
+        for (j = 0; j < i; j += 1) {
+            if (g_boardRole[(g_board * 256) + j] == r) {
+                seen = 1;
+            }
+        }
+        if (seen != 0) {
+            continue;
+        }
+        n = n + 1;
+        if (RandomInt(1, n) == 1) {
+            g_alcJinxPick = r;
+        }
+    }
+    if (g_alcJinxPick < 0) {
+        return;
+    }
+    if (BOTC_AlcJinxIsRole(g_alcJinxPick)) {
+        g_alcJinxRole = g_alcJinxPick;
+    }
+}
+
+// 【配板 · 强制在场的相克角色】（用户 2026-12-25）：第一个爪牙名额直接发这只；
+//   返回 -1 = 不需要强制（没命中相克 / 主谋相反 / 已经发出去过）。
+int BOTC_AlcJinxForceMinion () {
+    if (g_alcJinxRole < 0 || g_alcJinxRole == 42) {
+        return -1;
+    }
+    if (!BOTC_BoardHasRole(g_alcJinxRole)) {
+        return -1;
+    }
+    if (g_scrUsed[g_alcJinxRole]) {
+        return -1;
+    }
+    return g_alcJinxRole;
+}
+
+// 【这一格是不是配板已经落地相克结果的炼金术士】（用户 2026-12-25）：按真身判定，
+//   酒鬼 / 提线木偶 / 悟道者「以为自己是炼金术士」那一格不算。
+bool BOTC_AlcJinxFixedSeat (int q) {
+    if (!g_alcJinxFixed) {
+        return false;
+    }
+    if (g_alcJinxSeat < 2 || g_alcJinxSeat > 13) {
+        return false;
+    }
+    return (q == g_alcJinxSeat);
+}
+
+// 【相克命中 → 本局没有任何借用能力】（用户 2026-12-25）：能力入口整块关掉，手动唤醒也不弹面板。
+bool BOTC_AlcJinxNoAbility (int q) {
+    if (g_alcJinxRole < 0) {
+        return false;
+    }
+    return BOTC_AlcJinxFixedSeat(q);
+}
+
+// 【配板收尾 · 落地相克结果】（用户 2026-12-25）：随机配板与确认发放都会调用；幂等。
+//   命中相克：本局没有借用能力，首夜只告知「你本应获得XXX的能力」，其余效果按规则内部处理；
+//   没有命中：把抽到的爪牙能力固定给他并直接告知（首夜不再由说书人挑）。
+void BOTC_AlchemistJinxEnsure () {
+    int q;
+    int s;
+    int r;
+    if (g_alcJinxFixed || g_alcJinxPick < 0) {
+        return;
+    }
+    if (g_alcSummonerDeal) {
+        return;
+    }
+    s = 0;
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) {
+            continue;
+        }
+        if (BOTC_SeatTrueRole(q) != 95) {
+            continue;
+        }
+        s = q;
+        break;
+    }
+    if (s < 2) {
+        BOTC_PmStore(g_teller, "【炼金术士×相克】本局没有发出真身炼金术士 → 炼金术士那一段不落地（相克角色的在场 / 不在场已按配板规则处理）。");
+        return;
+    }
+    g_alcJinxFixed = true;
+    g_alcJinxSeat = s;
+    if (g_alcJinxRole >= 0) {
+        // 相克命中：本局没有任何借用能力（不写 g_alcBorrowBy、不打 token 123、不改魔典标记）。
+        BOTC_InfoSeat(s, "【信息】你本应获得" + g_roleName[g_alcJinxRole] + "的能力");
+        BOTC_PmStore(g_teller, "【炼金术士×" + g_roleName[g_alcJinxRole] + "】" + BOTC_NameStr(s) + " 本局没有借用能力（相克），首夜只告知「你本应获得" + g_roleName[g_alcJinxRole] + "的能力」。");
+        if (g_alcJinxRole == 42) {
+            if (BOTC_RoleInPlay(42)) {
+                BOTC_PmStore(g_teller, "【炼金术士×主谋】相克要求主谋一定不在场，但魔典上仍有一名主谋：请手工换掉。");
+            }
+        }
+        else if (!BOTC_RoleInPlay(g_alcJinxRole)) {
+            BOTC_PmStore(g_teller, "【炼金术士×" + g_roleName[g_alcJinxRole] + "】相克要求他一定在场，但本局爪牙名额没有落到他身上：请手工在魔典上补一名" + g_roleName[g_alcJinxRole] + "。");
+        }
+        if (g_alcJinxRole == 140) {
+            BOTC_AlcOrganJinxSync();
+        }
+        return;
+    }
+    // 没有命中相克：把抽到的能力固定给他（与说书人手动选同一套落地口径）。
+    r = g_alcJinxPick;
+    g_alcBorrowBy[s] = r + 1;
+    if (g_faceShow[s] != 96 && g_grantRoleBy[s] != 96) {
+        g_mark[(g_teller * 14) + s] = r + 1;
+        g_tokOn[(((g_teller * 14) + s) * 256) + 123] = true;
+    }
+    BOTC_SeatStateSync();
+    BOTC_GrimRender(g_teller);
+    BOTC_GrimRender(g_who[s]);
+    BOTC_InfoSeat(s, "【信息】你得知" + g_roleName[r]);
+    BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(s) + " 的炼金术士能力在配板时固定为【" + g_roleName[r] + "】（魔典标记已换成该角色并放置「是炼金术士」标记）；首夜不再给他选能力。");
+}
+
+// 【相克 · 炼金术士可公开猜测的角色】（用户 2026-12-25）：命中寡妇 / 间谍 / 亡魂 / 蛊雕 时
+//   只能猜命中那一只；-1 = 没有相克（沿用原来的间谍 / 寡妇二选一）。
+int BOTC_AlcGuessRole () {
+    if (!g_alcJinxFixed) {
+        return -1;
+    }
+    if (g_alcJinxSeat < 2 || g_alcJinxSeat > 13) {
+        return -1;
+    }
+    if (g_alcJinxRole == 18 || g_alcJinxRole == 75 || g_alcJinxRole == 162 || g_alcJinxRole == 180) {
+        return g_alcJinxRole;
+    }
+    return -1;
+}
+
+// 【这一只现在能不能猜】（用户 2026-12-25）：相克命中 → 只允许命中那一只（其余三条相克一律不开猜测）；
+//   没有相克 → 沿用原来的间谍 / 寡妇二选一。
+bool BOTC_AlcGuessRoleAllowed (int role) {
+    int only;
+    if (g_alcJinxFixed && g_alcJinxSeat >= 2 && g_alcJinxSeat <= 13 && g_alcJinxRole >= 0) {
+        only = BOTC_AlcGuessRole();
+        return (only >= 0 && role == only);
+    }
+    if (role == 18 || role == 75) {
+        return true;
+    }
+    return false;
+}
+
+// 【相克 · 炼金术士 × 街头风琴手 · 双方都醉酒】（用户 2026-12-25）：两人都清醒时按通用「醉酒」token 24
+//   给双方各打一枚（与其它醉酒来源正常叠加，已经醉酒 / 中毒的一方不再额外叠加）。
+bool BOTC_AlcOrganJinxSync () {
+    int a;
+    int o;
+    if (g_alcJinxRole != 140) {
+        return false;
+    }
+    a = g_alcJinxSeat;
+    if (a < 2 || a > 13) {
+        return false;
+    }
+    o = BOTC_SeatOfRole(140);
+    if (o < 2 || o == a) {
+        return false;
+    }
+    if (BOTC_SeatDead(a) || BOTC_SeatDead(o)) {
+        return false;
+    }
+    if (BOTC_SeatImpaired(a) || BOTC_SeatImpaired(o)) {
+        return false;                      // 已经有一方不清醒 → 不再额外叠加
+    }
+    g_tokOn[(((g_teller * 14) + a) * 256) + 24] = true;
+    g_tokOn[(((g_teller * 14) + o) * 256) + 24] = true;
+    if (!g_alcJinxOrganOn) {
+        g_alcJinxOrganOn = true;
+        BOTC_PmStore(g_teller, "【炼金术士×街头风琴手】" + BOTC_NameStr(a) + " 与 " + BOTC_NameStr(o) + " 都清醒 → 按相克双方都醉酒（各打一枚「醉酒」token）。");
+        BOTC_InfoSeat(a, "【信息】你与街头风琴手都处于醉酒状态。");
+        BOTC_InfoSeat(o, "【信息】你与炼金术士都处于醉酒状态。");
+    }
+    BOTC_SeatStateSync();
+    BOTC_GrimRender(g_teller);
+    return true;
+}
+
 // 【炼金术士 × 提线木偶】（用户 2026-11-12）：炼金术士在场时提线木偶有 25% 概率登场。
 //   随机配板不会主动抽 93，触发时把一名普通爪牙的牌换成提线木偶（仍占爪牙名额）；
 //   假身份与邻座由 BOTC_MarionetteRoleSync / BOTC_MarionetteSeatAlign 接着处理。
@@ -119992,6 +120293,10 @@ void BOTC_AlchemistMarionetteEnsure () {
         }
         if (r == 95 || r == 111 || r == 150) {
             continue;                             // 炼金术士自己 / 小怪宝 / 召唤师
+        }
+        // 【相克 · 炼金术士 × 七个爪牙】（用户 2026-12-25）：相克强制在场的那只不能被换掉。
+        if (r == g_alcJinxRole) {
+            continue;
         }
         n = n + 1;
         if (RandomInt(1, n) == 1) {
@@ -120177,6 +120482,10 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
         if (r == 150 && g_alcSummonerDeal) {
             continue;
         }
+        // 【相克 · 炼金术士 × 主谋】（用户 2026-12-25）：相克命中时主谋一定不在场，爪牙抽取一律跳过 42。
+        if (r == 42 && BOTC_AlcJinxBanMastermind()) {
+            continue;
+        }
         // 【召唤师（150）· 随机配板 5%】（用户 2026-12-23）：含召唤师的剧本不再必出；
         //   与无神论者局的莽夫（37）/ 政客（97）/ 异教领袖（106）/ 食人魔（148）同一口径：
         //   候选出现时 95% 跳过，只有 5% 进入本轮抽取。只影响随机配板，手动配板 / 改身份不受影响。
@@ -120248,6 +120557,10 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
             if (r == 150 && g_alcSummonerDeal) {
                 continue;
             }
+            // 【相克 · 炼金术士 × 主谋】（用户 2026-12-25）：主谋一定不在场，兜底也不得抽 42。
+            if (r == 42 && BOTC_AlcJinxBanMastermind()) {
+                continue;
+            }
             // 【召唤师（150）· 5% 兜底也不绕过】（用户 2026-12-23）：候选只剩他时仍按 5% 判定。
             if (r == 150) {
                 if (RandomInt(1, 100) > 5) {
@@ -120296,6 +120609,10 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
             }
             // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：召唤师不在场，兜底也不得抽 150。
             if (r == 150 && g_alcSummonerDeal) {
+                continue;
+            }
+            // 【相克 · 炼金术士 × 主谋】（用户 2026-12-25）：主谋一定不在场，兜底也不得抽 42。
+            if (r == 42 && BOTC_AlcJinxBanMastermind()) {
                 continue;
             }
             // 【召唤师（150）· 5% 兜底也不绕过】（用户 2026-12-23）：候选只剩他时仍按 5% 判定。
@@ -120361,6 +120678,10 @@ int BOTC_PickBoardLastResort (int t, int exclude) {
             }
             // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：召唤师不在场，补位也不得抽 150。
             if (r == 150 && g_alcSummonerDeal) {
+                continue;
+            }
+            // 【相克 · 炼金术士 × 主谋】（用户 2026-12-25）：主谋一定不在场，补位也不得抽 42。
+            if (r == 42 && BOTC_AlcJinxBanMastermind()) {
                 continue;
             }
             // 【召唤师（150）· 5% 补位同样受限】（用户 2026-12-23）：不能靠兜底把 150 变成必出。
@@ -121624,6 +121945,9 @@ void BOTC_SetupAdjustRun (int ocTarget) {
     // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25 纠偏）：先把炼金术士的能力固定成召唤师，
     //   再跑召唤师初始化 —— 它会认出这一格、照常移除初始恶魔并置待召唤，本局开局 0 恶魔。
     BOTC_AlchemistSummonerEnsure();
+    // 【相克 · 炼金术士 × 七个爪牙】（用户 2026-12-25）：相克命中 → 本局不获得能力、首夜只告知
+    //   「你本应获得XXX的能力」；未命中 → 把配板抽到的爪牙能力固定给他，首夜不再由说书人挑。
+    BOTC_AlchemistJinxEnsure();
     BOTC_SummonerInitialSetup();
     // 炼金术士 × 提线木偶：提线木偶可能被强制登场。
     BOTC_AlchemistMarionetteEnsure();
@@ -121821,6 +122145,10 @@ void BOTC_Deal () {
     //   本局炼金术士的能力固定为召唤师、召唤师不参与爪牙抽取（见 BOTC_PickBoardRoleKind / LastResort）；
     //   真正的固定动作与告知在配板收尾 BOTC_AlchemistSummonerEnsure。
     BOTC_AlcSummonerDealPrepare();
+    // 【相克 · 炼金术士 × 七个爪牙】（用户 2026-12-25）：抽一次「本应获得的爪牙能力」，命中相克就
+    //   改写成本局没有借用能力 + 对应角色一定在场（主谋一定不在场）；强制在场在下面的爪牙抽取里落地，
+    //   首夜告知与能力固定见 BOTC_AlchemistJinxEnsure。召唤师那条优先，同一局只命中一条。
+    BOTC_AlcJinxDealPrepare();
     poppy = 0;                     // 重新发牌：军团局的罂粟种植者标记先清掉
     bounty = 0;                    // 重新发牌：军团局的赏金猎人标记先清掉
     // 【随机发牌 · 清空上一次的提示】（用户 2026-11-04 / 2026-11-06）：反复随机发牌不把说书人私聊窗刷满
@@ -122171,7 +122499,20 @@ void BOTC_Deal () {
         }
         // 爪牙：同样按板子抽（男爵 = 20，只有暗流涌动有他）
         for (i = 0; i < mc; i += 1) {
-            pick = BOTC_PickBoardRole(2);
+            // 【相克 · 炼金术士 × 爪牙】（用户 2026-12-25）：第一个爪牙名额直接发相克角色，
+            //   保证「寡妇 / 间谍 / 亡魂 / 提线木偶 / 街头风琴手 / 蛊雕一定在场」；
+            //   仍然占一个爪牙名额，总人数与阵营配比不变。
+            pick = -1;
+            if (i == 0) {
+                pick = BOTC_AlcJinxForceMinion();
+                if (pick >= 0) {
+                    g_scrUsed[pick] = true;
+                    BOTC_PmStore(g_teller, "【炼金术士×" + g_roleName[pick] + "】相克：炼金术士本应获得【" + g_roleName[pick] + "】的能力，改为他一定在场（配板已直接发这张牌）。");
+                }
+            }
+            if (pick < 0) {
+                pick = BOTC_PickBoardRole(2);
+            }
             if (pick < 0) {
                 pick = BOTC_PickBoardLastResort(2, -1);
             }
@@ -124411,6 +124752,9 @@ void BOTC_ConfirmDeal () {
     // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：确认发放这一刻再兜一次（幂等），
     //   保证手工改过座位之后炼金术士的召唤师能力与魔典标记仍然成立。
     BOTC_AlchemistSummonerEnsure();
+    // 【相克 · 炼金术士 × 七个爪牙】（用户 2026-12-25）：相克命中 → 本局不获得能力、首夜只告知
+    //   「你本应获得XXX的能力」；未命中 → 把配板抽到的爪牙能力固定给他，首夜不再由说书人挑。
+    BOTC_AlchemistJinxEnsure();
     BOTC_SummonerInitialSetup();
     BOTC_XaanSetupSync();          // 【限】初始外来者数量在确认发放的这一刻锁定
     for (q = 2; q <= 13; q += 1) {
