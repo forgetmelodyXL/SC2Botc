@@ -88,6 +88,7 @@
 - P0 只读镜像：假座位本该收到的玩家情报统一经 `BOTC_InfoSend()` / `BOTC_InfoSeat()` 进入 `BOTC_TestSeatSink()`，以【测试·座位N】前缀写进说书人私聊（N 取 `BOTC_SeatNum()`，即 `g_lab[格] + g_nameNumShift`，与实际座位号一致：格子 2 写座位 1、格子 13 写座位 12；2026-12-24 修正，原来直接写逻辑格导致整体 +1）。写入的是说书人自己的 `g_pmLog`，赛后复盘 / 日志里同样可见；镜像不改任何游戏数据。
 - P1 代理面板：`g_proxySeat` 记录说书人当前代理的假座位；`BOTC_SeatGroup()` 把该格的面板 / 按钮发给说书人，`BOTC_SeatPid()` 把该格的提示转给说书人，`BOTC_SkillPickerForPlayer()` 在点魔典目标时识别代理格，确认后仍按该座位结算。
 - 代理格在收回唤醒、天亮 `BOTC_SkillRetractAll()`、人数补到 6 人（`BOTC_TestModeSync()`）和新一局 `BOTC_ResetGameVars()` 时清空。
+- 【代理座位不再由脚本自动行动】（用户 2026-12-26）：假座位在引擎里仍是电脑玩家（`g_who[i] = i`），`BOTC_SeatIsComputer()` 原来把「电脑座位脚本替他选目标」那一套也放进来了，于是同一格既收到发给说书人的「是否发动能力」询问、又被脚本答完并结算（哲学家选酒鬼后询问框停在魔典上）。新增 `BOTC_SeatAutoPlay()`（电脑座位 && 不是测试模式代理座位）作为唯一闸门，六处自动行动统一改用它：唤醒后自动选目标 `BOTC_WakeApply()`、街头风琴手 `BOTC_OrganOpen()`、哈迪寂亚生 / 死 `BOTC_HdStep()`、理发师交换 `BOTC_BarberOpen()`、蛊雕改向 `BOTC_GudiaoOpen()`、科学怪人嵌套 `BOTC_BoffinNestedOpen()`（嵌套网格同时改按 `BOTC_SeatPid()` 投递）。「只报真人」的读点（场数播报、萌新提醒、句柄列表）仍用 `BOTC_SeatIsComputer()`，口径不变。
 - 限制：间谍（18）/ 寡妇（75）的「看真魔典 / 伪造魔典」展示面板（`BOTC_SpyPeekShow()` 里的 `g_grimDlg`）仍按 `PlayerGroupSingle(g_who[格])` 显示，未纳入代理。代理假座位时，说书人能看到【选真 / 假魔典】与随之而来的【是否抄录】弹窗（后者走 `BOTC_SeatGroup()`），但看不到随后摊开的魔典画面；代理面板目前只覆盖技能面板、目标点击与提示收件人。
 - 测试入口不复用 `BOTC_DevPlayer`：与正式玩家权限判断分开。
 

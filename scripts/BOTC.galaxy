@@ -4952,6 +4952,7 @@ void   BOTC_WakeAbilityChoiceOpen (int q);
 void   BOTC_WakeAbilityChoicePick (int idx);
 void   BOTC_WakeAbilityChoiceCancel ();
 bool   BOTC_SeatIsComputer (int q);            // 这个座位是不是电脑（电脑没人点面板 ---- 脚本替他选目标）
+bool   BOTC_SeatAutoPlay (int q);              // 这个座位是否真的交给脚本自动行动（测试模式代理座位返回 false）
 void   BOTC_TestAutoSkill (int p);
 int    BOTC_AIPhiloRandomRole (int mode);
 bool   BOTC_CanWakeAt (int q);
@@ -55036,7 +55037,7 @@ void BOTC_OrganOpen (int q) {
     // 【相克 · 炼金术士 × 街头风琴手】（用户 2026-12-25）：两人都清醒 → 双方都醉酒（只补一次，
     //   已醉酒的一方不再额外叠加）。
     BOTC_AlcOrganJinxSync();
-    if (q >= 2 && BOTC_SeatIsComputer(q)) {
+    if (q >= 2 && BOTC_SeatAutoPlay(q)) {
         BOTC_OrganChoose(0);
         return;
     }
@@ -62834,7 +62835,8 @@ void BOTC_HdStep () {
     BOTC_PubAnnounce(BOTC_NameStr(t) + "，<c val=\"FF0000\">选择生，亦或是死。</c>");
     BOTC_Notice(BOTC_SeatPid(t), "哈迪寂亚选择了你：点【活着】或【死亡】。");
     // 【电脑座位：脚本自动替他选生 / 死】（用户 2026-09-26）
-    if (BOTC_SeatIsComputer(t)) {
+    //   测试模式的假座位不在这里：说书人会收到同一块的「活着 / 死亡」面板，由他自己选。
+    if (BOTC_SeatAutoPlay(t)) {
         g_hdAutoSeat = t;
         TimerStart(g_tHdAuto, 2.0, false, c_timeGame);
     }
@@ -70824,7 +70826,8 @@ void BOTC_BoffinNestedOpen (int src) {
     outerRole = g_boffinRoleBy[src] - 1;
     g_boffinEditSource = src;
     // 哲学家能力由恶魔玩家自己选择；电脑恶魔由脚本替他选。
-    if (outerRole == 56 && BOTC_SeatIsComputer(q)) {
+    //   测试模式的假座位不再自动选：网格按 BOTC_SeatPid 投递给说书人代点。
+    if (outerRole == 56 && BOTC_SeatAutoPlay(q)) {
         pick = BOTC_AIPhiloRandomRole(-2);
         if (pick >= 0) {
             BOTC_BoffinNestedPick(src, pick);
@@ -70834,12 +70837,12 @@ void BOTC_BoffinNestedOpen (int src) {
         }
         return;
     }
-    // 炼金术士能力仍由说书人选择；哲学家能力显示给恶魔本人。
+    // 炼金术士能力仍由说书人选择；哲学家能力显示给恶魔本人（测试模式假座位改成说书人代理）。
     if (outerRole == 95) {
         cp = g_teller;
     }
     else {
-        cp = g_who[q];
+        cp = BOTC_SeatPid(q);
     }
     g_pickWho[cp] = src;
     if (outerRole == 56) {
@@ -73019,7 +73022,7 @@ void BOTC_BarberOpen (int q) {
     BOTC_SkillOpen(dm);
     libNtve_gf_SetDialogItemText(g_skillTitle[dm], StringToText("选择两名玩家"), BOTC_SeatGroup(dm));
     BOTC_NoticeKeep(g_teller, "【理发师】已打开 " + BOTC_NameStr(dm) + " 的交换面板：选两名玩家（不能选其他恶魔，选自己可以），【确认】交换、【取消】放弃。");
-    if (BOTC_SeatIsComputer(dm)) {
+    if (BOTC_SeatAutoPlay(dm)) {
         BOTC_TestAutoSkill(dm);
     }
 }
@@ -80563,6 +80566,23 @@ bool BOTC_SeatIsComputer (int q) {
     return (PlayerType(g_who[q]) != 1);   // 1 = 真人；q 是格子 → 问"这格现在坐的人"（物理座位）
 }
 
+// 【这个座位是否真的交给脚本自动行动】（用户 2026-12-26）：原来「电脑座位」与「测试模式补出来的假座位」
+//   是同一个判断（BOTC_SeatIsComputer），于是测试模式下同一格会同时走两条路：
+//   ① 说书人代理面板（BOTC_SeatGroup / BOTC_SeatPid 把「是否发动能力」等询问发给说书人）；
+//   ② 脚本自动替他行动（BOTC_TestAutoSkill / 哈迪寂亚 / 街头风琴手 / 理发师 / 蛊雕）。
+//   表现就是询问框刚弹到说书人屏幕上，脚本已经替这一格答完并结算完，框还停在那儿等一个没人要的答案。
+//   测试模式的假座位由说书人代看代点（见 BOTC_WakeApply / BOTC_SkillOpen 里的 g_proxySeat），
+//   所以这里把它们排除；正常局电脑座位根本不进魔典（BOTC_BuildSeatList），行为不变。
+bool BOTC_SeatAutoPlay (int q) {
+    if (!BOTC_SeatIsComputer(q)) {
+        return false;
+    }
+    if (BOTC_TestSoloOn() && !BOTC_SeatHasHuman(q)) {
+        return false;
+    }
+    return true;
+}
+
 // 【首夜固定信息弹窗 · 离开这一步时收掉】（用户 2026-11-09）：
 //   疯子假爪牙（0）/ 提线木偶追问（15）/ 书生 × 疯子（16）/ 国王 × 疯子（18）这几块框
 //   由「首夜固定信息」步骤直接弹出，本人并没有被唤醒，所以收回唤醒那套按座位匹配的
@@ -81440,7 +81460,9 @@ void BOTC_WakeApply (int q, bool manual) {
     }
     // 【电脑玩家：唤醒之后自动替他选目标】（用户 2026-09-20）
     //   间谍（18）/ 寡妇（75）（用户 2026-11-20）：唤醒后先说书人选魔典，寡妇看完再进下毒
-    if (BOTC_SeatIsComputer(q) && r != 162 && r != 18 && r != 75 && (r != 39 || BOTC_GodfatherCanKill()) && !(r == 135 && BOTC_ActingIsFirstNight(q))) {  // 教父不能动 / 卡扎力首夜只私聊
+    //   【测试模式假座位不自动行动】（用户 2026-12-26）：那一格的面板 / 询问已发给说书人，
+    //     脚本再替他答一遍会把「是否发动能力」框留在屏幕上，见 BOTC_SeatAutoPlay()。
+    if (BOTC_SeatAutoPlay(q) && r != 162 && r != 18 && r != 75 && (r != 39 || BOTC_GodfatherCanKill()) && !(r == 135 && BOTC_ActingIsFirstNight(q))) {  // 教父不能动 / 卡扎力首夜只私聊
         BOTC_TestAutoSkill(q);
         if (g_gambleWait[q]) {
             BOTC_TestAutoSkill(q);    // 赌徒：第一次是选人，第二次才是猜角色
@@ -83940,7 +83962,7 @@ void BOTC_GudiaoOpen (int p) {
     //   之后不再询问，直接按当前方向结算。
     //   注意：中毒/醉酒 / 活尸 / 电脑玩家仍要询问改向 ----
     //   玩家点「是」时，虽然方向不会变，但每局限一次的能力按新规则被消耗（放219记账）。
-    if (g_tokOn[(((g_teller * 14) + p) * 256) + 199] || g_tokOn[(((g_teller * 14) + p) * 256) + 219] || BOTC_SeatIsComputer(p)) {
+    if (g_tokOn[(((g_teller * 14) + p) * 256) + 199] || g_tokOn[(((g_teller * 14) + p) * 256) + 219] || BOTC_SeatAutoPlay(p)) {
         BOTC_GudiaoApply(p, false);
         return;
     }
