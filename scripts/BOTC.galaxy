@@ -38976,6 +38976,13 @@ bool BOTC_SpecToolCancel () {
 
 void BOTC_SpecOpen () {
     int i;
+    // 【毕业考试（18）· 说书人工具面板入口关闭】（用户 2026-12-25）：本板从源头拒绝打开工具面板 ——
+    //   点【说书人工具】只回一句提示，不摊开面板、不进入任何收件人 / 等待状态。
+    //   面板内的按钮级拦截 BOTC_ToolPanelBlocked() 仍保留作兜底（面板只在别的剧本里才可能打开）。
+    if (BOTC_BoardManualOnly()) {
+        BOTC_Notice(g_teller, "本剧本不使用说书人工具，请手动处理。");
+        return;
+    }
     // 【博学小助手】与说书人工具互斥：打开工具面板就收掉博学面板（反向见 BOTC_ScholarOpen）。
     DialogSetVisible(g_scholarDlg, PlayerGroupAll(), false);
     // 【再点【说书人工具】= 关闭面板】（用户 2026-11-08）：面板已经打开时再点按钮直接收起，
@@ -93704,9 +93711,12 @@ void BOTC_BoardManualNotice (int seat, int kind, string what) {
 
 // 【毕业考试（18）· 局内说书人工具全部禁用】（用户 2026-12-25）：本板不走任何自动说书，
 //   说书人工具面板里的按钮点下去一律不执行、不进入等待状态，只回一条统一提示。
-//   拦的是「局内」按钮：【说书人工具】入口 / 自定义文本 / 玩家号 + 身份 / 发送互认 / 快捷发送互认 /
-//   赋予能力 / 伪造魔典 / 锁定胜负 / 添加传奇或奇遇（可中途添加）/ 博学小助手 / 代理座位 /
-//   全体指认 / 小提琴手，以及【发送特定信息】子模式里的身份卡、【清空全部】、【发送给他】。
+//   **面板入口已经不在这里**：2026-12-25 起板 18 由 BOTC_SpecOpen() 从源头拒绝打开面板，
+//   点【说书人工具】只提示一句话，不会先摊开再逐个按钮拦；本函数因此退化为兜底，
+//   只在面板已经打开的极端情况下（例如外部改动板号）继续生效，不再为入口保留分支。
+//   拦的是【自定义文本】/【玩家号 + 身份】/【发送互认】/【快捷发送互认】/【赋予能力】/【伪造魔典】/
+//   【锁定胜负】/【添加传奇角色（可中途添加）】/【博学小助手】/【全体指认】，
+//   以及【发送特定信息】子模式里的身份卡、【清空全部】、【发送给他】。
 //   **面板的【关闭】与赛前的【添加传奇/奇遇角色】浮钮不在其中**：
 //   前者只是收面板，后者是开局前的赛前设置（板 18 的骗人精要在开局前从这里关掉）。
 //   选剧本、手动配板与【游戏正式开始】属于另外的面板，也不经过这里。
@@ -93721,7 +93731,6 @@ bool BOTC_ToolPanelBlocked (int p, int c) {
         return false;
     }
     hit = false;
-    if (c == g_specBtn) { hit = true; }           // 魔典上的【说书人工具】入口
     if (c == g_specBtn1) { hit = true; }          // 自定义文本
     if (c == g_specBtn2) { hit = true; }          // 玩家号 + 身份
     if (c == g_specRecogBtn) { hit = true; }      // 发送互认
@@ -93729,7 +93738,7 @@ bool BOTC_ToolPanelBlocked (int p, int c) {
     if (c == g_specGrantBtn) { hit = true; }      // 赋予能力
     if (c == g_fakeOpenBtn) { hit = true; }       // 伪造魔典
     if (c == g_winAdminLockBtn) { hit = true; }   // 锁定胜负（会把手动宣布一起锁死）
-    if (c == g_specLegacyBtn) { hit = true; }     // 添加传奇 / 奇遇（可中途添加）
+    if (c == g_specLegacyBtn) { hit = true; }     // 添加传奇角色（可中途添加）
     if (c == g_scholarBtn) { hit = true; }        // 博学小助手
     if (c == g_pointBtn) { hit = true; }          // 全体指认
     if (c == g_specInfoClear) { hit = true; }     // 发送特定信息 · 清空全部

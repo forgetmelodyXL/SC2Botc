@@ -5,7 +5,10 @@
        只给说书人一句统一提示「本剧本不使用说书人工具，请手动处理。」；
     ② 面板的【关闭】、赛前的【添加传奇/奇遇角色】浮钮、选剧本 / 手动配板 / 开始游戏面板不受影响；
     ③ 其它剧本行为完全不变；
-    ④ 拦截点必须是**一处统一入口**（BOTC_ClickDo 顶部），不能逐个函数改。
+    ④ 拦截点必须是**一处统一入口**（BOTC_ClickDo 顶部），不能逐个函数改；
+    ⑤ 2026-12-25 收紧：面板入口【说书人工具】改为**源头拦截**——`BOTC_SpecOpen()` 在板 18
+       直接拒绝打开面板并回同一句提示，不再「先打开再逐个按钮拦」；原按钮级拦截
+       `BOTC_ToolPanelBlocked()` 保留作兜底，并把入口分支撤掉，避免留下永远走不到的判断。
 
 行为用例直接执行 ``scripts/BOTC.galaxy`` 的真实函数体（galaxy_lite）；
 「点下去不执行原功能」用源码位置锁定：拦截点必须排在该按钮的点击分发之前。
@@ -37,8 +40,8 @@ NOTICE = "本剧本不使用说书人工具，请手动处理。"
 
 # 说书人工具面板（g_specDlg）上的按钮 → 测试用假控件号。
 # g_specRoleBtn 是 int[6]，单独放在 ROLE_BTN_IDS。
+# 【面板入口不在这张表里】（2026-12-25）：g_specBtn 由 BOTC_SpecOpen() 源头拒绝，见 ENTRY_GUARDED。
 BLOCKED_BUTTONS = {
-    "g_specBtn": 1101,        # 魔典上的【说书人工具】入口
     "g_specBtn1": 1102,       # 自定义文本
     "g_specBtn2": 1103,       # 玩家号 + 身份
     "g_specRecogBtn": 1104,   # 发送互认
@@ -46,7 +49,7 @@ BLOCKED_BUTTONS = {
     "g_specGrantBtn": 1106,   # 赋予能力
     "g_fakeOpenBtn": 1107,    # 伪造魔典
     "g_winAdminLockBtn": 1108,  # 锁定胜负
-    "g_specLegacyBtn": 1109,  # 添加传奇 / 奇遇（可中途添加）
+    "g_specLegacyBtn": 1109,  # 添加传奇角色（可中途添加）
     "g_scholarBtn": 1110,     # 博学小助手
     "g_pointBtn": 1112,       # 全体指认
     "g_specInfoClear": 1114,  # 发送特定信息 · 清空全部
@@ -56,6 +59,9 @@ ROLE_BTN_IDS = [1121, 1122, 1123, 1124, 1125, 1126]
 
 # 面板上点下去只是收面板的【关闭】：板 18 也要能用，否则面板会卡死。
 KEPT_USABLE = {"g_specClose": 1199}
+
+# 面板入口：板 18 由 BOTC_SpecOpen() 源头拒绝，不再进 BOTC_ToolPanelBlocked()。
+ENTRY_GUARDED = {"g_specBtn": 1101}
 
 
 def function_span(name: str) -> tuple[int, int]:
@@ -117,6 +123,8 @@ def tool_scope(board: int = BOARD, teller: int = TELLER) -> dict:
     for name, value in BLOCKED_BUTTONS.items():
         scope[name] = value
     for name, value in KEPT_USABLE.items():
+        scope[name] = value
+    for name, value in ENTRY_GUARDED.items():
         scope[name] = value
     role_btn = Array(6, "g_specRoleBtn")
     for index, value in enumerate(ROLE_BTN_IDS):
@@ -192,7 +200,7 @@ class TellerToolBlockedTests(unittest.TestCase):
         notices: list = []
         for player in (2, 5, 13):
             with self.subTest(player=player):
-                self.assertFalse(run_block(tool_scope(), notices, BLOCKED_BUTTONS["g_specBtn"], player))
+                self.assertFalse(run_block(tool_scope(), notices, BLOCKED_BUTTONS["g_specGrantBtn"], player))
         self.assertEqual(notices, [], "只有说书人点才提示，玩家点别人的按钮不该收到私聊")
 
     def test_other_boards_keep_original_behaviour(self) -> None:
@@ -230,8 +238,20 @@ class PanelInventoryTests(unittest.TestCase):
         for name in self.spec_dialog_buttons():
             if name in KEPT_USABLE:
                 continue
+            if name in ENTRY_GUARDED:
+                continue          # 面板入口由 BOTC_SpecOpen() 源头拒绝，见 EntryGuardTests
             with self.subTest(button=name):
                 self.assertIn(name, blocker, f"{name} 没被 BOTC_ToolPanelBlocked 拦下")
+
+    def test_entry_button_is_not_in_blocker(self) -> None:
+        # 入口改到源头拦之后，兜底拦截里不能再留 g_specBtn 判断，否则就是永远走不到的死分支。
+        blocker = body("BOTC_ToolPanelBlocked")
+        for name in ENTRY_GUARDED:
+            with self.subTest(button=name):
+                self.assertIsNone(
+                    re.search(rf"\b{name}\b", blocker),
+                    f"{name} 应只在 BOTC_SpecOpen() 里拒绝",
+                )
 
     def test_close_is_not_in_blocker(self) -> None:
         blocker = body("BOTC_ToolPanelBlocked")
@@ -242,6 +262,79 @@ class PanelInventoryTests(unittest.TestCase):
         # 开局前顶部的【添加传奇/奇遇角色】浮钮是赛前设置（板 18 的骗人精要在开局前关掉），
         # 与面板里的「可中途添加」不是同一个入口，不在禁用范围内。
         self.assertNotIn("g_legBtn", body("BOTC_ToolPanelBlocked"))
+
+
+class EntryGuardTests(unittest.TestCase):
+    """⑤ 板 18 从源头禁掉面板入口：`BOTC_SpecOpen()` 直接拒绝并回一句提示。"""
+
+    def run_spec_open(self, board: int) -> tuple[list, list]:
+        notices: list = []
+        dialogs: list = []
+        scope: dict = {
+            "g_board": board,
+            "g_teller": TELLER,
+            "g_winLocked": False,
+            "g_specMode": 0,
+            "g_specTo": 0,
+            "g_specPickSlot": 0,
+            "g_specBluffOn": False,
+            "g_mbOn": False,
+            "g_scholarDlg": 9001,
+            "g_specDlg": 9002,
+            "g_mbDlg": 9003,
+            "g_specTitle": 9004,
+            "g_specHint": 9005,
+            "g_specClose": 9006,
+            "g_specRoleSel": Array(6, "g_specRoleSel"),
+            "g_specSeatEdit": Array(6, "g_specSeatEdit"),
+            "g_specRoleBtn": Array(6, "g_specRoleBtn"),
+        }
+        for name, value in BLOCKED_BUTTONS.items():
+            scope[name] = value
+        for name, value in ENTRY_GUARDED.items():
+            scope[name] = value
+
+        def record(_dialog, _group, show=False):
+            dialogs.append((_dialog, bool(show)))
+
+        funcs = {
+            "BOTC_BoardManualOnly": lambda: board == BOARD,
+            "BOTC_Notice": lambda who, text: notices.append((who, text)),
+            "BOTC_NoticeKeep": lambda who, text: notices.append((who, text)),
+            "DialogSetVisible": record,
+            "DialogIsVisible": lambda _dialog, _group: False,
+            "DialogControlSetVisible": lambda _control, _group, _show=False: None,
+            "libNtve_gf_SetDialogItemText": lambda _control, _text, _group: None,
+            "StringToText": lambda text: text,
+            "PlayerGroupAll": lambda: 0,
+            "PlayerGroupSingle": lambda _p: 0,
+            "BOTC_SpecClose": lambda: None,
+            "BOTC_SpecToolCancel": lambda: False,
+            "BOTC_FakeBtnRender": lambda: None,
+            "BOTC_TellerFocus": lambda: None,
+        }
+        run_function_body(executable_body("BOTC_SpecOpen"), scope, funcs)
+        return notices, dialogs
+
+    def test_board_18_refuses_to_open_the_panel(self) -> None:
+        notices, dialogs = self.run_spec_open(BOARD)
+        self.assertEqual(notices, [(TELLER, NOTICE)], "入口拒绝必须有明确反馈")
+        self.assertEqual(dialogs, [], "板 18 不能再把工具面板（或任何子面板）摊开")
+
+    def test_other_boards_still_open_the_panel(self) -> None:
+        for board in (0, 1, 7, 17, 19, 21, 101):
+            with self.subTest(board=board):
+                notices, dialogs = self.run_spec_open(board)
+                self.assertEqual(notices, [])
+                self.assertIn((9002, True), dialogs, "其它剧本点【说书人工具】仍要照旧摊开面板")
+
+    def test_guard_is_the_first_thing_in_spec_open(self) -> None:
+        spec = body("BOTC_SpecOpen")
+        gate = spec.index("if (BOTC_BoardManualOnly()) {")
+        self.assertLess(gate, spec.index("DialogSetVisible(g_scholarDlg"))
+        self.assertLess(gate, spec.index("BOTC_SpecToolCancel()"))
+        self.assertLess(gate, spec.index("DialogSetVisible(g_specDlg"))
+        self.assertIn(NOTICE, spec[gate:])
 
 
 class DispatchWiringTests(unittest.TestCase):
