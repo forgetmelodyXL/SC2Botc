@@ -292,7 +292,7 @@ class PickModeRoleAllowedCogTests(unittest.TestCase):
         }
         funcs = {
             "BOTC_RoleIdValid": lambda r: 0 <= r <= 1000,
-            "BOTC_PickModeGrantsAbility": lambda m: m in (8, 9, 21, 32, 33, 34),
+            "BOTC_PickModeGrantsAbility": lambda m: m in (8, 9, 32, 33, 34),
             "BOTC_RoleInScript": lambda r: True,
             "BOTC_RoleTeam": lambda r: TEAM_OF.get(r, -1),
             "BOTC_RoleOnBoard": lambda r: True,

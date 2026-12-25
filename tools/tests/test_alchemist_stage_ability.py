@@ -355,7 +355,7 @@ class ComposeTest(unittest.TestCase):
 
 
 class GrantTest(unittest.TestCase):
-    """【发放能力】魔典行改成该爪牙、打 token 123、私聊告知；重复调用不重复告知。"""
+    """【发放能力】魔典行改成该爪牙、打 token 123；首夜第 7 位才告知本人，配板阶段不私聊；重复调用无副作用。"""
 
     def _grant(self, by: int, seat: int) -> dict:
         scope = base_scope()
@@ -378,12 +378,14 @@ class GrantTest(unittest.TestCase):
         self.assertEqual(scope["g_alcBorrowBy"].get(5), BARON + 1)
         self.assertTrue(scope["g_tokOn"].get(((TELLER * 14) + 5) * 256 + TOK_ALCHEMIST))
         self.assertEqual(scope["g_mark"].get((TELLER * 14) + 5), BARON + 1)
-        self.assertEqual(len(self.info.calls), 1)
-        self.assertIn("男爵", self.info.calls[0][1])
-        self.assertTrue(self.pm.calls)
+        self.assertEqual(self.info.calls, [])
+        pm_text = "".join(str(call[1]) for call in self.pm.calls if len(call) > 1)
+        self.assertIn("首夜第 7 位", pm_text)
+        self.assertIn("男爵", pm_text)
 
     def test_second_call_does_not_repeat_message(self) -> None:
         scope = self._grant(BARON + 1, 5)
+        first_pm = len(self.pm.calls)
         run("BOTC_AlchemistStageGrant", scope, {
             "BOTC_SeatStateSync": lambda: None,
             "BOTC_GrimRender": lambda *a: None,
@@ -391,7 +393,8 @@ class GrantTest(unittest.TestCase):
             "BOTC_PmStore": self.pm,
             "BOTC_NameStr": lambda q: f"座位{q}",
         }, ["s"], [5])
-        self.assertEqual(len(self.info.calls), 1)
+        self.assertEqual(len(self.info.calls), 0)
+        self.assertEqual(len(self.pm.calls), first_pm)
 
     def test_face_show_keeps_mark(self) -> None:
         scope = base_scope()

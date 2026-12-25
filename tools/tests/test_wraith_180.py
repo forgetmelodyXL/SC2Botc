@@ -1442,10 +1442,10 @@ class WraithWiringTests(unittest.TestCase):
         raw = lambda name: function_body(self.text, name, raw=True)
         # 瘟疫医生：改为一名爪牙玩家获得亡魂能力。
         self.assertIn("role == 180", self.body("BOTC_PlagueDoctorPick"))
-        # 炼金术士：不获得亡魂能力 + 说书人提示（2026-12-25 起 7 条相克统一走黑名单助手）。
+        # 炼金术士：不获得亡魂能力（2026-12-25 起能力在配板阶段抽取，首夜选能力面板已删除）。
         self.assertIn("r == 180", self.body("BOTC_AlcJinxIsRole"))
-        self.assertIn("BOTC_AlcJinxBorrowBanned(g_gridSlot[q])", self.body("BOTC_AlcBorrowOpen"))
-        self.assertIn("亡魂", raw("BOTC_AlcBorrowOpen"))
+        self.assertIn("BOTC_AlcJinxIsRole", raw("BOTC_AlcJinxDealPrepare"))
+        self.assertIn("首夜第 7 位", raw("BOTC_AlchemistJinxEnsure"))
         # 姑获鸟：改为亡魂保留能力。
         self.assertIn("r == 180", self.body("BOTC_GuhuoRoleAllowed"))
         self.assertIn("姑获鸟×亡魂", raw("BOTC_GuhuoExecCheck"))

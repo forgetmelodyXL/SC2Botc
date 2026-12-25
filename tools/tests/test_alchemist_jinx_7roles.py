@@ -1,15 +1,15 @@
 """相克 · 炼金术士（95）× 七个爪牙（用户 2026-12-25）。
 
 落地口径：
-    · 随机配板先抽一次「炼金术士本应获得的爪牙能力」（本剧本爪牙池，与说书人面板同一份清单）；
+    · 随机配板先抽一次「炼金术士本应获得的爪牙能力」（本剧本爪牙池，与配板发牌同一份清单）；
     · 命中 寡妇18 / 间谍75 / 亡魂180 / 提线木偶93 / 主谋42 / 街头风琴手140 / 蛊雕162 时按相克改写：
-      炼金术士本局**没有借用能力**（不写 g_alcBorrowBy、不打 token 123、不改魔典标记、不留选能力入口）；
+      炼金术士本局**没有借用能力**（不写 g_alcBorrowBy、不打 token 123、不改魔典标记、不留选择入口）；
       对应的爪牙一定在场（主谋改为一定不在场）；
-      首夜只告知「你本应获得XXX的能力」，其余效果（在场 / 不在场 / 醉酒）按规则内部处理；
+      首夜第 7 位由 BOTC_AlchemistInfoNight 只告知「你本应获得XXX的能力」，其余效果按规则内部处理；
     · 寡妇 / 间谍 / 亡魂 / 蛊雕：每次处决后存活的炼金术士可以公开猜测一名存活玩家，
       猜对则恶魔当晚必须选择那名玩家；
     · 街头风琴手：风琴手一定在场；两人都清醒时改为双方都醉酒（已醉酒的一方不再额外叠加）；
-    · 7 只全部从说书人「给炼金术士选能力」的面板黑名单掉；
+    · 「说书人替他挑一只爪牙」的面板（旧 BOTC_AlcBorrowOpen / 模式 21）已整块删除；
     · 召唤师那条相克优先，同一局只命中一条。
 
 行为用例在 galaxy_lite 里直接执行脚本真实函数体；配板 / 夜序 / 判胜的接线用源码结构断言锁定，
@@ -245,12 +245,9 @@ class JinxRoleTableTest(unittest.TestCase):
         for role in (17, 20, 67, 98, 99, 150):
             self.assertFalse(self._is_role(role), f"{role} 不应在相克表内")
 
-    def test_borrow_ban_matches_same_seven(self) -> None:
-        scope = base_scope()
-        funcs = real_funcs(scope, "BOTC_AlcJinxIsRole")
-        for role in range(0, 200):
-            got = bool(run("BOTC_AlcJinxBorrowBanned", scope, funcs, ["r"], [role]))
-            self.assertEqual(got, role in JINX_ROLES, f"{role} 黑名单口径不一致")
+    def test_panel_blacklist_function_is_gone(self) -> None:
+        # 首夜选能力面板删除后，黑名单只留在配板抽取这一层（BOTC_AlcJinxIsRole）。
+        self.assertNotIn("BOTC_AlcJinxBorrowBanned", clean_source())
 
 
 class DealPrepareTest(unittest.TestCase):
@@ -407,24 +404,19 @@ class EnsureTest(unittest.TestCase):
         self.assertFalse(scope["g_tokOn"].get(((TELLER * 14) + 5) * 256 + TOK_ALCHEMIST))
         self.assertEqual(scope["g_mark"].get((TELLER * 14) + 5), 0)
 
-    def test_jinx_hit_first_night_text(self) -> None:
-        _, info, _, _ = self._ensure(WIDOW)
-        self.assertEqual(len(info.calls), 1)
-        self.assertEqual(info.calls[0][1], "【信息】你本应获得寡妇的能力")
+    def test_jinx_hit_has_no_deal_time_info(self) -> None:
+        # 【首夜告知】（用户 2026-12-25）：配板阶段不再向玩家发信息，改到首夜第 7 位。
+        _, info, pm, _ = self._ensure(WIDOW)
+        self.assertEqual(info.calls, [])
+        self.assertIn("首夜第 7 位", pm.texts())
 
-    def test_jinx_hit_does_not_leak_presence_text(self) -> None:
-        _, info, _, _ = self._ensure(GUDIAO)
-        text = info.calls[0][1]
-        self.assertNotIn("在场", text)
-        self.assertNotIn("不在场", text)
-        self.assertNotIn("没有获得", text)
-
-    def test_every_jinx_role_reports_its_own_name(self) -> None:
+    def test_every_jinx_role_is_reported_to_storyteller(self) -> None:
         names = {SPY: "间谍", MASTERMIND: "主谋", WIDOW: "寡妇", MARIONETTE: "提线木偶",
                  ORGAN: "街头风琴手", GUDIAO: "蛊雕", WRAITH: "亡魂"}
         for role, name in names.items():
-            _, info, _, _ = self._ensure(role)
-            self.assertEqual(info.calls[0][1], f"【信息】你本应获得{name}的能力", f"{name} 文案不对")
+            _, info, pm, _ = self._ensure(role)
+            self.assertEqual(info.calls, [], f"{name} 不应在配板阶段私聊玩家")
+            self.assertIn(name, pm.texts(), f"{name} 的说书人提示缺角色名")
 
     def test_mastermind_jinx_reports_missing_exclusion(self) -> None:
         _, _, pm, _ = self._ensure(MASTERMIND, in_play=(MASTERMIND,))
@@ -442,13 +434,13 @@ class EnsureTest(unittest.TestCase):
         _, _, _, organ = self._ensure(ORGAN, in_play=(ORGAN,))
         self.assertEqual(len(organ.calls), 1)
 
-    def test_non_jinx_draw_fixes_ability_and_tells_player(self) -> None:
+    def test_non_jinx_draw_fixes_ability_without_deal_time_info(self) -> None:
         scope, info, pm, _ = self._ensure(-1, pick=WIZARD)
         self.assertEqual(scope["g_alcBorrowBy"].get(5), WIZARD + 1)
         self.assertTrue(scope["g_tokOn"].get(((TELLER * 14) + 5) * 256 + TOK_ALCHEMIST))
         self.assertEqual(scope["g_mark"].get((TELLER * 14) + 5), WIZARD + 1)
-        self.assertEqual(info.calls[0][1], "【信息】你得知巫师")
-        self.assertIn("首夜不再给他选能力", pm.texts())
+        self.assertEqual(info.calls, [])
+        self.assertIn("首夜第 7 位", pm.texts())
 
     def test_no_true_alchemist_keeps_flags_off(self) -> None:
         scope, info, pm, _ = self._ensure(WIDOW, truth={5: DRUNK_ROLE})
@@ -480,35 +472,28 @@ class EnsureTest(unittest.TestCase):
         self.assertEqual(info.calls, [])
 
 
-class AbilityEntryTest(unittest.TestCase):
-    """【能力入口】命中相克时整块关掉：自动唤醒不弹、手动唤醒也不弹。"""
+class FixedSeatTest(unittest.TestCase):
+    """【这一格是不是配板已落地记录的炼金术士】按座位号比对，别格不受影响。"""
 
-    def _flags(self, jinx_role: int, seat: int = 5) -> tuple[bool, bool]:
+    def _fixed(self, jinx_role: int, seat: int, target: int) -> bool:
         scope = base_scope({seat: ALCHEMIST})
         scope["g_alcJinxRole"] = jinx_role
         scope["g_alcJinxFixed"] = True
         scope["g_alcJinxSeat"] = seat
-        fixed = bool(run("BOTC_AlcJinxFixedSeat", scope, {}, ["q"], [seat]))
-        no_ability = bool(run("BOTC_AlcJinxNoAbility", scope, real_funcs(scope, "BOTC_AlcJinxFixedSeat"), ["q"], [seat]))
-        return fixed, no_ability
+        return bool(run("BOTC_AlcJinxFixedSeat", scope, {}, ["q"], [target]))
 
-    def test_jinx_hit_disables_ability_entry(self) -> None:
-        fixed, no_ability = self._flags(WIDOW)
-        self.assertTrue(fixed)
-        self.assertTrue(no_ability)
+    def test_jinx_hit_seat_is_fixed(self) -> None:
+        self.assertTrue(self._fixed(WIDOW, 5, 5))
 
-    def test_non_jinx_draw_keeps_manual_override(self) -> None:
-        fixed, no_ability = self._flags(-1)
-        self.assertTrue(fixed)
-        self.assertFalse(no_ability)
+    def test_non_jinx_draw_seat_is_fixed_too(self) -> None:
+        self.assertTrue(self._fixed(-1, 5, 5))
 
     def test_other_seat_is_not_touched(self) -> None:
-        scope = base_scope({6: ALCHEMIST})
-        scope["g_alcJinxRole"] = WIDOW
-        scope["g_alcJinxFixed"] = True
-        scope["g_alcJinxSeat"] = 5
-        funcs = real_funcs(scope, "BOTC_AlcJinxFixedSeat")
-        self.assertFalse(bool(run("BOTC_AlcJinxNoAbility", scope, funcs, ["q"], [6])))
+        self.assertFalse(self._fixed(WIDOW, 5, 6))
+
+    def test_not_fixed_before_record(self) -> None:
+        scope = base_scope({5: ALCHEMIST})
+        self.assertFalse(bool(run("BOTC_AlcJinxFixedSeat", scope, {}, ["q"], [5])))
 
 
 class GuessRoleTest(unittest.TestCase):
@@ -641,18 +626,13 @@ class WiringTest(unittest.TestCase):
                 f"{name} 必须先落地炼金术士相克，再跑召唤师初始化",
             )
 
-    def test_first_night_panel_is_skipped(self) -> None:
-        body = body_of("BOTC_WakeApply")
-        self.assertEqual(body.count("!BOTC_AlcJinxNoAbility(q)"), 2)
-        self.assertEqual(body.count("manual || !BOTC_AlcJinxFixedSeat(q)"), 2)
-
-    def test_alchemist_panel_hides_banned_roles(self) -> None:
-        body = body_of("BOTC_AlcBorrowOpen")
-        self.assertIn("BOTC_AlcJinxBorrowBanned(g_gridSlot[q])", body)
-
-    def test_panel_pick_cannot_bypass_blacklist(self) -> None:
-        self.assertIn("BOTC_AlcJinxBorrowBanned(idx)", body_of("BOTC_PickChoose"))
-        self.assertIn("if (mode == 21 && BOTC_AlcJinxBorrowBanned(r))", body_of("BOTC_PickModeRoleAllowed"))
+    def test_first_night_panel_is_gone(self) -> None:
+        # 【首夜选能力面板整块删除】（用户 2026-12-25）：入口、落地、黑名单都不再存在。
+        source = clean_source()
+        self.assertNotIn("BOTC_AlcBorrowOpen", source)
+        self.assertNotIn("g_pickMode[g_teller] = 21;", source)
+        self.assertNotIn("g_pickMode[p] == 21", source)
+        self.assertEqual(body_of("BOTC_WakeApply").count("BOTC_AlcBorrowOpen"), 0)
 
     def test_guess_flow_uses_jinx_role(self) -> None:
         self.assertIn("only = BOTC_AlcGuessRole();", body_of("BOTC_AlchemistAsk"))
@@ -668,7 +648,7 @@ class WiringTest(unittest.TestCase):
     def test_reset_clears_jinx_state(self) -> None:
         body = body_of("BOTC_ResetGameVars")
         for line in ("g_alcJinxPick = -1;", "g_alcJinxRole = -1;", "g_alcJinxFixed = false;",
-                     "g_alcJinxSeat = 0;", "g_alcJinxOrganOn = false;"):
+                     "g_alcJinxSeat = 0;", "g_alcJinxOrganOn = false;", "g_alcInfoDone = false;"):
             self.assertIn(line, body)
 
 
