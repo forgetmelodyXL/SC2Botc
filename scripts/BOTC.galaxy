@@ -3889,6 +3889,8 @@ bool   BOTC_WitchCanAct (int p);        // 女巫是否仍有能力（<=3 人存
 void   BOTC_CerenShowGoblin (int p);    // 【洗脑师 × 哥布林】（用户 2026-10-14）：把「哥布林」那一格单独放出来
 void   BOTC_CerenApply (int src, int who, int role);
 bool   BOTC_CerenSeatMad (int s);       // 该格是否仍被任一洗脑师的疯狂记录覆盖
+int    BOTC_CerenMadRoleOf (int s);     // 【炼金洗脑】该格要疯狂成的角色（按来源座位记录查，查不到 -1）
+string BOTC_CerenMadChip (int s);       // 【炼金洗脑】魔典小格 / 查看里的「疯狂」小字（有角色就写角色名）
 void   BOTC_CerenDawnClear ();          // 黎明：收掉上一夜那一份疯狂（本夜刚放的那份保留）
 void   BOTC_CerenSourceGone (int q);    // 洗脑师死亡 / 离场：撤掉他那一份疯狂
 void   BOTC_CerenSwapState (int x, int y);  // 换座位：来源与目标一起跟着人走
@@ -41744,7 +41746,15 @@ void BOTC_GrimRender (int ob) {
                 if (n >= 4) {
                     continue;
                 }
-                libNtve_gf_SetDialogItemText(g_chip[(i * 4) + n], StringToText(g_tokShort[t]), PlayerGroupSingle(ob));
+                // 【洗脑 / 疯狂标记按来源显示】（用户 2026-12-25）：token 71 的小字改成「需要疯狂的角色」，
+                //   角色取覆盖这个座位的那份来源记录（来源座位 = 本次真正发动能力的座位：真身洗脑师是
+                //   洗脑师自己，炼金术士借到洗脑师时是炼金座位）。伪造魔典 / 快照保持原小字，避免漏真角色。
+                if (t == 71 && !fake && !snap) {
+                    libNtve_gf_SetDialogItemText(g_chip[(i * 4) + n], StringToText(BOTC_CerenMadChip(q)), PlayerGroupSingle(ob));
+                }
+                else {
+                    libNtve_gf_SetDialogItemText(g_chip[(i * 4) + n], StringToText(g_tokShort[t]), PlayerGroupSingle(ob));
+                }
                 DialogControlSetVisible(g_chip[(i * 4) + n], PlayerGroupSingle(ob), true);
                 if (g_tokIcon[t] == "") {
                     DialogControlSetVisible(g_chipImg[(i * 4) + n], PlayerGroupSingle(ob), false);
@@ -87847,10 +87857,47 @@ void BOTC_CerenSwapState (int x, int y) {
     g_cerenOldNight[y] = t;
 }
 
+// 【洗脑 / 疯狂标记 · 按来源座位查需要疯狂的角色】（用户 2026-12-25）：
+//   token 71 只有一枚，但「要疯狂成谁」是记在**来源座位**上的（g_cerenTgtRole[来源]）。
+//   来源座位 = 真正发动这次能力的座位：真身洗脑师就是洗脑师自己，炼金术士借到洗脑师
+//   时就是炼金座位（BOTC_CerenApply 的 src 已经传的是发动座位，这里只负责把它读出来）。
+//   先查本夜那一份，再退到上一夜那一份；都没有就返回 -1。
+int BOTC_CerenMadRoleOf (int s) {
+    int src;
+    if (s < 1 || s > 13) {
+        return -1;
+    }
+    for (src = 1; src <= 13; src += 1) {
+        if (g_cerenTgt[src] == s && g_cerenTgt[src] > 0) {
+            return g_cerenTgtRole[src];
+        }
+    }
+    for (src = 1; src <= 13; src += 1) {
+        if (g_cerenOld[src] == s && g_cerenOld[src] > 0) {
+            return g_cerenOldRole[src];
+        }
+    }
+    return -1;
+}
+
+// 【洗脑 / 疯狂标记 · 小字】（用户 2026-12-25）：能查到角色就显示角色名，查不到退回「疯狂」。
+//   图标仍是洗脑师头像（g_tokIcon[71]），这样一枚标记同时说明「谁洗的脑」和「要疯狂成谁」。
+string BOTC_CerenMadChip (int s) {
+    int r;
+    r = BOTC_CerenMadRoleOf(s);
+    if (r >= 0 && r <= 1000) {
+        return BOTC_RoleNameSafe(r);
+    }
+    return g_tokShort[71];
+}
+
 void BOTC_CerenApply (int src, int who, int role) {
     if (src < 1 || src > 13 || who < 1 || who > 13 || (role < 0 || role > 174)) {    // 允许 1（用户 2026-09-21）
         return;
     }
+    // 【来源 = 发动座位的座位】（用户 2026-12-25）：src 必须是本次真正发动能力的座位，
+    //   炼金术士借到洗脑师时就是炼金座位（不是场上真身洗脑师的座位）；下面的记录、token 清除
+    //   和 BOTC_CerenMadRoleOf 的显示都只认这个来源，所以不能改成按角色找座位。
     g_cerenWho = who;
     g_cerenRole = role;
     g_cerenPick = false;
@@ -90444,7 +90491,13 @@ void BOTC_SeatDump (int q) {
         if (tk != "") {
             tk = tk + "、";
         }
-        tk = tk + g_tokShort[t];
+        // 【洗脑 / 疯狂标记按来源显示】（用户 2026-12-25）：同魔典小格口径，写出「要疯狂成谁」。
+        if (t == 71) {
+            tk = tk + BOTC_CerenMadChip(q);
+        }
+        else {
+            tk = tk + g_tokShort[t];
+        }
     }
     if (tk == "") {
         tk = "（没有）";
