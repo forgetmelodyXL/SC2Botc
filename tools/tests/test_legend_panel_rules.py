@@ -285,5 +285,67 @@ class Board18MidGameToggleTests(unittest.TestCase):
                 self.assertLess(gate, toggle.index(marker))
 
 
+class FibbinMidGameOnlyTests(unittest.TestCase):
+    """⑤ 任何剧本的骗人精（182）都只能在开局前添加或取消，其它传奇不回归。"""
+
+    FIBBIN_NOTICE = "【骗人精】只能开局前添加或取消，正式开局后不能中途加入或关闭。"
+
+    def test_fibbin_never_enters_the_mid_game_list(self) -> None:
+        state = LegendListScope(1, True, [])
+        roles = [state.role(i) for i in range(state.count())]
+        self.assertEqual(roles, [177, 183])
+        self.assertNotIn(182, roles)
+        # 白名单本身也不返回 182（索引越界时同样不是 182）。
+        self.assertNotIn(182, [LegendListScope.mid_role(i) for i in range(6)])
+
+    def test_mid_game_toggle_refuses_fibbin_on_any_board(self) -> None:
+        # 板 18 由更早的「只能开局前设定」闸门先拦（同样给提示、同样不改状态）；
+        # 其它剧本走 182 自己的规则。
+        board18_notice = "【毕业考试】本剧本的传奇角色只能开局前设定，局内不能中途加入或取消。"
+        for board, expected in ((1, self.FIBBIN_NOTICE), (7, self.FIBBIN_NOTICE),
+                                (18, board18_notice), (21, self.FIBBIN_NOTICE)):
+            for was_on in (False, True):
+                with self.subTest(board=board, was_on=was_on):
+                    state = LegendToggleScope(board, True, [182], [182] if was_on else [])
+                    state.toggle(0)
+                    self.assertEqual(state.notices, [(TELLER, expected)], "拒绝必须有明确反馈")
+                    self.assertEqual(state.is_on(182), was_on, "局内不许加 / 删 182")
+                    self.assertEqual(state.calls, [])
+
+    def test_pre_game_toggle_still_allows_fibbin(self) -> None:
+        state = LegendToggleScope(7, False, [182], [])
+        state.toggle(0)
+        self.assertEqual(state.notices, [])
+        self.assertTrue(state.is_on(182), "开局前仍可在自定义剧本里勾选 182")
+        self.assertIn("BOTC_TitleLegacyPollute", state.calls)
+
+    def test_fiddler_and_angel_keep_mid_game_entry(self) -> None:
+        fiddler = LegendToggleScope(1, True, [183], [])
+        fiddler.toggle(0)
+        self.assertEqual(fiddler.notices, [])
+        self.assertIn("BOTC_FiddlerStart", fiddler.calls)
+        self.assertIn("BOTC_TitleLegacyPollute", fiddler.calls)
+        angel = LegendToggleScope(1, True, [177], [])
+        angel.toggle(0)
+        self.assertEqual(angel.notices, [])
+        self.assertIn("BOTC_AngelMidToggle", angel.calls)
+        self.assertIn("BOTC_TitleLegacyPollute", angel.calls)
+
+    def test_ordinary_legend_toggle_is_unchanged(self) -> None:
+        # 113 暴风捕手：局内开 / 关照旧切换并同步 token，不弹 182 那条提示。
+        state = LegendToggleScope(9, True, [113], [])
+        state.toggle(0)
+        self.assertTrue(state.is_on(113))
+        self.assertIn("BOTC_StormSync", state.calls)
+        self.assertEqual(state.notices, [])
+
+    def test_fibbin_guard_keeps_its_shape(self) -> None:
+        toggle = body("BOTC_LegacyRowToggle")
+        self.assertIn("if (r == 182 && g_started) {", toggle)
+        self.assertIn(self.FIBBIN_NOTICE, toggle)
+        mid = body("BOTC_LegMidRole")
+        self.assertNotIn("182", mid)
+
+
 if __name__ == "__main__":
     unittest.main()
