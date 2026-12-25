@@ -44484,6 +44484,31 @@ void BOTC_PickChoose (int ob, int idx) {
             BOTC_GrimRender(g_who[alcSeat]);
             BOTC_InfoSeat(alcSeat, "【信息】你得知" + g_roleName[idx]);
             BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(alcSeat) + " 借到的是【" + g_roleName[idx] + "】（说书人魔典标记已换成该角色并放置「是炼金术士」标记；他本人魔典仍显示炼金术士）。");
+            // 【炼金术士 × 镜像双子】（用户 2026-12-25）：借到 64 就当场配对，不再等首夜那个
+            //   `g_nightNum <= 1 && BOTC_RoleEffInPlay(64)` 的门槛——借用发生在首夜第 7 位，
+            //   那一刻炼金还没有这份能力、64 也通常没发到人手上，门槛必为假；此后夜晚又被
+            //   `g_nightNum <= 1` 挡掉，64 本身也没有「其他夜晚」位次，结果永远不配对。
+            //   这里与手动唤醒那条路径（BOTC_WakeApply 里 r == 64）完全一致：把他设为双子 A，
+            //   沿用还算数的旧配对，否则弹「填对立双子座位号 + 选身份」面板。
+            //   BOTC_TwinPair 会校验两人真实阵营相反，炼金是善良 → 只能选一名邪恶玩家。
+            if (idx == 64) {
+                if (g_twinA != alcSeat) {
+                    g_twinB = 0;
+                }
+                g_twinA = alcSeat;
+                if (g_twinB >= 2) {
+                    if (!g_seatOn[g_twinB] || !g_tokOn[(((g_teller * 14) + g_twinB) * 256) + 77]) {
+                        g_twinB = 0;
+                    }
+                }
+                if (g_twinB >= 2) {
+                    BOTC_PmStore(g_teller, "【镜像双子】" + BOTC_NameStr(alcSeat) + " 这一对还算数（对立双子是 " + BOTC_NameStr(g_twinB) + "），这次不用再配。");
+                }
+                else {
+                    BOTC_Notice(g_teller, "【镜像双子】炼金术士借到该能力：填对立双子的座位号（必须是一名邪恶玩家），再选他的身份。");
+                    BOTC_MiFnOpen(alcSeat, 23);
+                }
+            }
         }
         return;
     }
