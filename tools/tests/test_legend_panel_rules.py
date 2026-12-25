@@ -197,5 +197,93 @@ class Board18PreGameListTests(unittest.TestCase):
         self.assertNotIn("g_boardLegacyN[g_board]", render + pager)
 
 
+class LegendToggleScope:
+    """给 BOTC_LegacyRowToggle() 准备一份最小全局状态与桩函数。"""
+
+    def __init__(self, board: int, started: bool, rows: list[int], on: list[int]) -> None:
+        self.scope: dict = {
+            "g_board": board,
+            "g_started": started,
+            "g_teller": TELLER,
+            "g_legRowRole": Array(6, "g_legRowRole"),
+            "g_legacyOn": Array(1001, "g_legacyOn"),
+        }
+        for index, role in enumerate(rows):
+            self.scope["g_legRowRole"].set(index, role)
+        for role in on:
+            self.scope["g_legacyOn"].set(role, True)
+        self.notices: list[tuple[int, str]] = []
+        self.calls: list[str] = []
+
+    def funcs(self) -> dict:
+        def record(name: str, result=None):
+            def _call(*_args, **_kwargs):
+                self.calls.append(name)
+                return result
+
+            return _call
+
+        return {
+            "BOTC_BoardManualOnly": lambda: self.scope["g_board"] == BOARD_18,
+            "BOTC_Notice": lambda who, text: self.notices.append((who, text)),
+            "BOTC_TitleLegacyPollute": record("BOTC_TitleLegacyPollute"),
+            "BOTC_LegacyPanelRender": record("BOTC_LegacyPanelRender"),
+            "BOTC_AngelMidToggle": record("BOTC_AngelMidToggle"),
+            "BOTC_RevMidToggle": record("BOTC_RevMidToggle"),
+            "BOTC_FiddlerStart": record("BOTC_FiddlerStart"),
+            "BOTC_StormSync": record("BOTC_StormSync"),
+        }
+
+    def toggle(self, index: int) -> None:
+        run_function_body(
+            executable_body("BOTC_LegacyRowToggle"),
+            self.scope,
+            self.funcs(),
+            ["i"],
+            [index],
+        )
+
+    def is_on(self, role: int) -> bool:
+        return bool(self.scope["g_legacyOn"].get(role))
+
+
+class Board18MidGameToggleTests(unittest.TestCase):
+    """③ 板 18 局内传奇角色增删全部拒绝，且点击有明确反馈。"""
+
+    MID_GAME_NOTICE = "【毕业考试】本剧本的传奇角色只能开局前设定，局内不能中途加入或取消。"
+
+    def test_add_and_remove_are_both_refused(self) -> None:
+        for role, on in ((182, True), (177, False), (183, False), (173, False)):
+            with self.subTest(role=role, on=on):
+                state = LegendToggleScope(BOARD_18, True, [role], [182] if on else [])
+                before = state.is_on(role)
+                state.toggle(0)
+                self.assertEqual(state.notices, [(TELLER, self.MID_GAME_NOTICE)])
+                self.assertEqual(state.is_on(role), before, "局内不许改 g_legacyOn")
+                self.assertEqual(state.calls, [], "拒绝后不能再走天使 / 革命者 / 小提琴手流程")
+
+    def test_pre_game_toggle_still_works(self) -> None:
+        # 赛前必须还能关掉 182，否则拿不到「完美毕业」。
+        state = LegendToggleScope(BOARD_18, False, [182], [182])
+        state.toggle(0)
+        self.assertEqual(state.notices, [])
+        self.assertFalse(state.is_on(182))
+        self.assertIn("BOTC_LegacyPanelRender", state.calls)
+
+    def test_other_boards_keep_generic_toggle(self) -> None:
+        state = LegendToggleScope(1, True, [173], [])
+        state.toggle(0)
+        self.assertTrue(state.is_on(173), "其它剧本的普通传奇行开关照旧")
+        self.assertIn("BOTC_TitleLegacyPollute", state.calls)
+
+    def test_guard_sits_before_special_role_branches(self) -> None:
+        toggle = body("BOTC_LegacyRowToggle")
+        gate = toggle.index("if (BOTC_BoardManualOnly() && g_started) {")
+        for marker in ("if (r == 177) {", "if (r == 178) {", "if (r == 183) {", "if (r == 182 && g_started) {"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, toggle)
+                self.assertLess(gate, toggle.index(marker))
+
+
 if __name__ == "__main__":
     unittest.main()
