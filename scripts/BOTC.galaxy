@@ -450,8 +450,8 @@ bool        g_keepRead;        // 【保留阅读面板】（用户 2026-11-18�
 int         g_phase;
 int         g_nomFrom;
 int         g_nomTo;
-// [PLAYER] 按物理玩家/客户端记，不随换座位对调
-int[14]     g_nomFromOf;      // 【恐惧之灵(102)】（用户 2026-10-04）：今天这个座位是谁提的名（0 = 没人）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+int[14]     g_nomFromOf;  // 【恐惧之灵(102)】（用户 2026-10-04）：今天这个座位是谁提的名（0 = 没人）
 int         g_nomPickBy;
 // 【说书人发起提名】（用户 2026-12-22）：说书人本人没有座位，作为提名者时 g_nomFrom 恒为 0（没有提名者）。
 bool        g_nomByTeller;    // 本次提名由说书人发起：g_nomFrom 无意义、g_nomFromOf 恒 0，公告写「说书人 提名 X」
@@ -469,6 +469,7 @@ int         g_finalPushDone;   // 「最后一推」提醒阶段：0 未播 / 1 
 bool        g_finalRepDone;    // 【决赛圈声望】本局是否已给说书人加过 50 声望（每局仅一次）
 int[14]     g_vote;
 int[14]     g_nomVotes;
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_nomGood;        // 该座位本次提名是否至少有一名善良玩家投赞成票（军团 119 放置条件）
 bool[14]    g_nomPass;
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
@@ -493,6 +494,7 @@ bool[14]    g_riotJinxWake;    // 【暴乱×守鸦人】今晚能力已触发�
 bool[14]    g_riotJinxLost;    // 【暴乱×守鸦人/贤者/农夫】触发后本局失去能力
 // 【暴乱×狸猫】独立夜序步骤：只选「太子」，排在狸猫（20）之后；与位次 14 的四人相克步骤互不影响。
 int         g_riotTanukiNight; // 这一独立步骤已经排到哪一夜（0 = 还没排过）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_riotTanukiActing; // 这一座位正在执行「暴乱选太子」的独立步骤
 // 【暴乱×无神论者】提名说书人时的真实票型（复用提名投票面板与 g_vote）。
 bool        g_riotVoteOn;      // 正在跑暴乱的「说书人是否即将被处决」投票
@@ -589,6 +591,18 @@ int         g_swapPickN;        // 列表里实际有几颗按钮
 int[13]     g_swapPickWho;      // 列表第 i 颗按钮对应的物理座位（Galaxy 控件无 tag，用平行数组）
 int         g_swapPickClose;    // 选人弹窗的【关闭】按钮（单人本地空列表时也能关窗）
 int         g_swapPickTitle;    // 选人弹窗的标题标签（空列表时改文案）
+// 【局内换座位 · 恢复】（2026-12-25）：只允许「玩家 ↔ 玩家直接互换」。
+//   · 窗口：进入剧本后可用；【游戏正式开始】的 10 秒倒计时一出现就拒绝（g_startPending），
+//     点按钮只提示「开场倒计时开始后不能换座位」，并清掉所有进行中的换座选择 / 待应答请求；
+//   · 硬限制：两端都必须是有效玩家座位（2..13）。说书人座位（格子 1）与空位 / 假座位都不能参与；
+//   · 交互沿用旧版：点【换座位】→ 点一名玩家的座位 → 对方 15 秒内点【同意】才互换。
+//   身份可见性 / 魔典标记 / 日志座位号 / 聊天序号统一由 BOTC_SeatSwap + BOTC_AfterSeatChange 重绑。
+int         g_tsBtnDlg;        // 【换座位】按钮对话框（进入剧本后给每名玩家一份）
+int         g_tsBtn;           // 【换座位】按钮
+int         g_askDlg;          // 【换座位 · 请求框】对话框（发给被请求的那名玩家）
+int         g_askLbl;          // 请求框说明文字
+int         g_askYes;          // 请求框【同意】
+int         g_askNo;           // 请求框【拒绝】
 int         g_legBtn;
 int         g_legBtnDlg;
 int         g_legPanel;
@@ -609,6 +623,7 @@ bool[1001]  g_legacyOn;        // 扩容到 1001：0..178 内置传奇/奇遇，
 int         g_angelPickMode;    // 1 = 选择庇护目标；2 = 选择死亡责任人
 int         g_angelDeathQ;      // 当前正在处理的庇护死亡座位
 int         g_angelTargetQ;      // 当前被追责、接受惩罚的座位
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_angelPenaltyQ;    // 待追责的庇护死亡座位（按座位号逐个处理）
 bool        g_angelPunishOpen;
 bool        g_angelAskSession;
@@ -727,8 +742,9 @@ int         g_alcSeat;          // 他点到的那名玩家
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_alcRolePick;      // 他选的「间谍 / 寡妇」
 int         g_alcBy;            // 猜的那个人（炼金术士座位，用于恶魔校验时看他清不清醒）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+int[14]     g_alcBorrowBy;  // 【炼金术士(95)】每个座位借到的爪牙角色 + 1（0 = 还没定；支持多名持有者）
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
-int[14]     g_alcBorrowBy;     // 【炼金术士(95)】每个座位借到的爪牙角色 + 1（0 = 还没定；支持多名持有者）
 bool[14]    g_alcChoice;        // 炼金声称的第一步：这个客户端正在选「间谍 / 寡妇」
 // ---- 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）----
 //   剧本同时含 95 与 150 时：随机配板把炼金术士的能力固定为召唤师、召唤师不再作为爪牙入场，
@@ -758,9 +774,10 @@ bool        g_alcStageGfPlus;   // 获得教父能力时的方向：true = 外�
 int         g_alcStageOut;      // 该能力实际生效的外来者增量（-99 = 限的任意数量）
 bool        g_alcStageDone;     // 本局是否已做过名额校准（防重复调整）
 bool        g_alcStageGrant;    // 本局是否已发放能力并告知（防重复私聊）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_goblinClaimDay;   // 【哥布林(99)】按格子记录：今天这个座位公开声明过（0 = 没声明）
-// [PLAYER] 按物理玩家/客户端记，不随换座位对调
-bool[14]    g_goblinClaim;      // 今天这个座位声明过哥布林（同一天每人一次，任何人可声称）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+bool[14]    g_goblinClaim;  // 今天这个座位声明过哥布林（同一天每人一次，任何人可声称）
 int         g_fearTarget;       // 【恐惧之灵(102)】他当前公开选中的那个座位（0 = 没选）
 int         g_lleechHost;       // 【痢蛭(100)】首夜他选的宿主座位（0 = 还没选）
 int         g_morticianLeechPending; // 【入殓师 × 痢蛭】原痢蛭待当晚死亡的座位
@@ -1406,6 +1423,7 @@ int         g_levRecNo;
 int         g_levRecX;
 // 【教父×陌客】：白天陌客死亡固定算作外来者，不再弹窗；以下判定状态仅保留给旧面板回调与重置流程
 int         g_gfRecSeat;      // 旧面板待判定座位（0 = 没有待判定）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_gfRecAnsSet;    // 该座位已经结算过教父外来者口径
 bool[14]    g_gfRecAns;       // 结算结果：true = 算作外来者死亡
 int         g_gfRecDlg;
@@ -1531,17 +1549,22 @@ bool        g_statsDone;         // 本局封盘统计是否已经写过（只�
 bool        g_boomKeepPick;      // 说书人正在选择三名保留者
 bool        g_boomVoteOn;        // 炸弹人的 10 秒指向投票正在进行
 int         g_boomSeat;          // 触发炸弹人的座位
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_boomKeep;          // 这一轮被说书人保留的座位
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_boomVote;          // 各座位本轮指向的目标（0 = 未选择）
-// [PLAYER] 按物理玩家/客户端记，不随换座位对调
-int[14]     g_boomCount;         // 最终各座位获得的票数
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+int[14]     g_boomCount;  // 最终各座位获得的票数
 bool        g_boomResult;        // 炸弹人投票已结束，座位下方正在显示最终票数
 int         g_boomTellerBtn;     // 炸弹人指向投票：所有玩家可见的「指向说书人」按钮
 bool        g_boomBlastOn;       // 炸弹人爆炸正在按顺时针逐座结算
 // 【全体指认】（用户 2026-12-22）：说书人工具面板发起的 10 秒集体指认，纯记录、不与任何角色能力挂钩。
 bool        g_pointOn;           // 10 秒指认正在进行
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_pointVote;         // 各座位本轮指认的目标（0 = 未指认）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_pointCount;        // 本轮最终各座位获得的票数（公布时按从高到低消费）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_pointGrim;         // 指认开始前该座位是否已经在看魔典（结束后只把原本没看的关回去）
 int         g_pointBtn;          // 说书人工具面板上的【全体指认】按钮
 // 【小提琴手（183）】（用户 2026-12-24）：比赛流程全部走内部状态，不新增 token。
@@ -1549,7 +1572,9 @@ int         g_pointBtn;          // 说书人工具面板上的【全体指认�
 int         g_fidStage;
 int         g_fidDemon;          // 参赛恶魔座位（0 = 未指定）
 int         g_fidFoe;            // 对立阵营选手座位（0 = 未指定）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_fidVote;           // 表决：每座位最终选择（0 未投 / 1 恶魔 / 2 对手）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_fidGrim;           // 表决开始前该座位是否已经在看魔典
 bool        g_fidUsed;           // 本局是否已经成功结算过一次
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
@@ -1941,7 +1966,9 @@ int         g_guhuoPickSeat;   // 正在为哪名姑获鸟选能力（0 = 没有
 int         g_guhuoPendingSeat; // 白天处决后，等待夜晚确认的姑获鸟座位
 int         g_guhuoPendingRole; // 被处决爪牙的角色，也就是本次可获得的能力
 bool        g_guhuoJudgeAsked;  // 防止确认后重入技能结算时重复弹窗
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_guhuoGrantSeat;  // 【姑获鸟】g_guhuoGrantSeat[姑获鸟座位] = 对应的死者座位（0 = 未触发）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_limaoTarget;     // 狸猫本夜选择的目标座位
 int         g_limaoPendingSeat;
 int         g_limaoPendingTarget;
@@ -2072,11 +2099,12 @@ int[14]     g_grantFirstNight; // 这份附加能力的「首个夜晚」（获�
 //   下标 = (逻辑格 * 173) + 角色索引；换位时整行跟着搬，新局整表清空。
 bool[2422]  g_faceEver;
 // 【失忆者 / 食人族 / 变脸师 / 小精灵 · 获得别人能力】（用户 2026-11-03）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_pickAttachSeat;  // 身份网格点完后，把所选能力挂到哪个座位（0 = 普通选身份）
 int         g_pickOnlyRole;    // 只显示这一个角色（小精灵确认用；-1 = 不限制）
 int         g_amneDoneNight;   // 失忆者首夜能力选择已经完成的夜号（0 = 还没做）
-// [PLAYER] 按物理玩家/客户端记，不随换座位对调
-int[14]     g_cannDoneBy;     // 【食人族】每个座位今晚的能力选择是否已完成（存夜号；支持多名食人族）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+int[14]     g_cannDoneBy;  // 【食人族】每个座位今晚的能力选择是否已完成（存夜号；支持多名食人族）
 int         g_cannPending;     // 今天有玩家死于处决：夜里先给食人族发能力
 bool        g_poppyEvilPend;   // 罂粟种植者（或获得其能力者）死亡后待进行的邪恶互认
 bool        g_poppyManualOn;   // 已到罂粟互认夜序：说书人可连续选择收件人手动发送，点唤醒下一个结束
@@ -2091,12 +2119,14 @@ int[14]     g_cannOrigAlign;   // 首次因莽夫 / 异教领袖改变阵营前�
 bool[14]    g_cannLocked;      // 已锁定：保持当前阵营，不再被改
 // 【食人族 × 疯子】（用户 2026-11-10）
 bool[14]    g_cannLun;         // 食人族持有的疯子能力处于「认知恶魔」状态
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_cannLunDemon;    // 该座位以为自己是哪个恶魔（角色索引；-1 = 未选）
 // 【食人族 × 酒鬼】（用户 2026-12-04）：死者真身是酒鬼时，食人族获得的能力标记为醉酒。
 //   说书人可从全部镇民中任选一个欺骗食人族，选完后 g_grantDrunkBy 置为 true。
-// [PLAYER] 按物理玩家/客户端记，不随换座位对调
-bool[14]    g_cannDrunkPick;   // 该座位当前正在进行「醉酒获得能力」选择
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+bool[14]    g_cannDrunkPick;  // 该座位当前正在进行「醉酒获得能力」选择
 // 【食人族复活补发】（用户 2026-11-10）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_cannRestore;     // 本座位复活后需要在下一夜重新补发最近处决者的能力
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_faceDone;        // 变脸师 / 借用变脸师能力者：今晚的能力选择已经完成
@@ -2117,9 +2147,11 @@ bool[14]    g_facePrevDoneNight;
 int         g_facePicking;     // 正在为哪个座位挑选变脸师能力（0 = 没有）
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_pixieRoleBy;     // 小精灵首夜得知的镇民角色（索引 + 1，0 = 没有）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+int[14]     g_pixieSeatBy;  // 小精灵得知的镇民当时所在座位（追踪这名玩家，而不是角色）
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
-int[14]     g_pixieSeatBy;     // 小精灵得知的镇民当时所在座位（追踪这名玩家，而不是角色）
 bool[14]    g_pixieDone;       // 小精灵是否已经用掉这次获得能力的机会
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_pixieAsked;      // 借到小精灵能力的座位是否已经弹过「选一个在场的镇民玩家」
 bool[14]    g_philoUsed;       // 哲学家的一次性能力是否已经用掉（含被中毒 / 醉酒浪费）
 // 【中毒 / 醉酒浪费能力的哲学家】（用户 2026-11-23；2026-12-17 改成状态驱动；2026-12-22 只唤当夜）：
@@ -2129,6 +2161,7 @@ bool[14]    g_philoUsed;       // 哲学家的一次性能力是否已经用掉�
 //   任何时候都不会补发真实能力（BOTC_HasAbility 不认这条记录）。
 int[14]     g_philoLostRole;    // 那次浪费时选的角色（索引 + 1，0 = 没有这种情况）
 int[14]     g_philoLostNight;   // 那次选择发生在第几夜（决定首夜 / 其他夜顺序）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_philoFakeAct;     // 这个座位今晚正在按「没获得的能力」假行动（面板照开、效果不生效）
 // 【异教领袖（106）· 教派投票】（用户 2026-10-10）
 bool        g_cultOn;        // 正在教派投票
@@ -2147,6 +2180,7 @@ int         g_cultChX;
 int         g_cultChSeat;    // 正在等回答的异教领袖座位（0 = 没有）
 int         g_cultChLSeat;   // 左邻（0 = 没有）
 int         g_cultChRSeat;   // 右邻（0 = 没有）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_cultChDone;    // 每个座位已经弹过窗的夜数（同一夜不重复弹）
 // 【异教领袖 × 麻脸巫婆】（用户 2026-11-20）：被麻脸巫婆创造的邪恶异教领袖无法因自身能力转善良。
 //   这条相克跟着身份走，不能挂在「角色变化（麻脸巫婆）」token 74 上——它会在她下一次行动时被清掉。
@@ -2165,8 +2199,8 @@ bool[14]    g_manualDeathDone; // 本夜已经提示过「手动打死亡 token�
 bool        g_mdOpen;           // 小怪宝 / 军团 / 造谣者 / 赏金猎人：说书人正在点选目标
 int         g_mdRole;           // 112 = 小怪宝，94 = 军团，28 = 造谣者，90 = 赏金猎人设置调整
 int         g_mdSrc;            // 本次非唤醒行动对应的座位（小怪宝为照看者）
-// [PLAYER] 按物理玩家/客户端记，不随换座位对调
-bool[14]    g_mdPick;           // 已点选的目标（按逻辑座位）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+bool[14]    g_mdPick;  // 已点选的目标（按逻辑座位）
 int         g_mdList;           // 死亡目标面板里的「已选玩家」列表（军团可多选）
 // 【单个目标改用技能面板】（用户 2026-11-10）：小怪宝 / 造谣者 / 赏金猎人改成
 //   和筑梦师同款的「选择一名玩家」技能面板，所选玩家直接显示在「目标1」槽里。
@@ -2216,6 +2250,7 @@ int         g_lunFakeEditSeat; // 正在为其挑选假能力的疯子座位
 int         g_lunFakeAskNight; // 【疯子·假能力】已经弹过「是否继续欺骗」的夜号（同一夜只弹一次）
 int         g_lunFakeKeepNight; // 【疯子·假能力】说书人确认继续欺骗的夜号（未确认的夜晚不唤醒）
 bool        g_lunFakeStop;   // 【疯子·假能力】首夜跳过 / 中途点否：此后不再提示，也不再按假能力唤醒
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_lunFakeAct;    // 这个座位正在按假能力唤醒 / 行动（按中毒 / 醉酒处理：面板照常，效果不生效）
 // 【首夜情报合批】：恶魔与疯子的爪牙 / 提线木偶 / 国王 / 书生等信息先按原夜序收集，
 //   到第 20 位书生信息处理完后各合成一条私聊，避免从消息到达顺序分辨信息来源。
@@ -2285,17 +2320,24 @@ bool[14]    g_wokeTonight;    // 侍女（24）查询用：今晚因为自己的
 //   · 每次唤醒 / 目标 / 答案即时推给亡魂，不做夜间结束合并；
 //   · 身份只写座位号 + 玩家名（BOTC_NameStr），不写任何角色名；
 //   · 真实邪恶被唤醒时亡魂临时入聊，该次唤醒结束立刻退出。
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_wraithSeen;       // 今晚已推送过唤醒的座位（答案归属）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_wraithAwakeNow;   // 当前正在唤醒中（同一座位重复唤醒去重）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 string[14]  g_wraithLastTgt;    // 上一次推送过的目标文本（同一目标去重，多阶段各自推送）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 string[14]  g_wraithLastAns;    // 最后一条答案（同一答案去重）
 bool[14]    g_wraithCancelTold; // 本次唤醒已推送「取消使用技能」（重复取消去重）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_wraithSess;       // 本次唤醒给亡魂加入的私聊号（按被唤醒座位记；0 = 没有）
 int[14]     g_wraithMine;       // 被亡魂拉进私聊的玩家 → 私聊号（按玩家记，退聊时精确移除）
 // 【亡魂 · 夜序时一次判定】（用户 2026-12-18 规则核对）：亡魂在自己的夜序位（第 1 位）算一次
 //   「今晚能不能发动」，把结论固定下来并私聊告知本人；此后即使再中毒 / 醉酒，也不影响当晚
 //   已经确定的结论。所有入聊与推送只看 g_wraithCanSee，不再实时查能力状态。
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_wraithCanSee;     // 今晚这个座位能不能看（夜序时固定；死亡会立即改回 false）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_wraithStepDone;   // 今晚这个座位的夜序判定是否已经做过（每夜一次）
 // 【复活 · 重新进场】（用户 2026-09-20）：这个座位的「首夜」是第几夜 ----
 //   默认 1；被复活之后 = 下一个夜晚（所以首夜信息位复活后能再被唤醒一次、信息再给一次）。
@@ -2389,8 +2431,9 @@ int         g_miRoleA;        // 筑梦师：说书人选出来的「善良角�
 int         g_miRoleB;        // 筑梦师：说书人选出来的「邪恶角色」
 int         g_miFnRole;       // 首夜信息位（洗衣妇/图管/调查员/祖母）说书人选的那个身份索引（-1 = 还没选；0 是洗衣妇）
 int         g_pixiePickRole;  // 小精灵选中的镇民角色（索引 + 1，0 = 还没选；用 +1 区分「洗衣妇 = 0」）
-// [PLAYER] 按物理玩家/客户端记，不随换座位对调
-int[14]     g_philoRoleBy;    // 哲学家选的那个角色 + 1（按座位；之后给在场那个人醉酒。用 +1 区分「洗衣妇 = 0」）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+int[14]     g_philoRoleBy;  // 哲学家选的那个角色 + 1（按座位；之后给在场那个人醉酒。用 +1 区分「洗衣妇 = 0」）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_philoDrunkChosen; // 【哲学家 · 多名同角色玩家】（用户 2026-11-29）：说书人为该哲学家选定的醉酒目标座位；0 = 未选定，按座位号取第一个。
 int         g_philoDrunkPickSeat; // 正在让说书人选醉酒目标的哲学家座位（弹窗上下文，0 = 无）
 int         g_bountyAskSeat;   // 【失忆者 / 哲学家 × 赏金猎人】正在让说书人选「转为邪恶」目标的借能力者座位（0 = 无）
@@ -2531,6 +2574,7 @@ bool[14]    g_profUsed;       // 教授：每局限一次，用掉了
 int         g_ojoFrom;         // 奥赫坐在哪一格
 int         g_ojoRole;         // 奥赫选择的是哪个角色
 bool        g_ojoAskSt;        // 正由说书人替他决定最终死亡玩家
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_ojoAllow;        // 说书人这一面板允许点的座位
 bool        g_kazCompositionDone; // 随机/手动发牌时的配板替换是否已经执行
 // 【科学怪人（132）】按能力来源座位分别记录，真科怪与炼金科怪可以同时在场上。
@@ -2561,6 +2605,7 @@ int[14]     g_bnestSource;      // 当前嵌套能力来自哪个科怪来源
 int         g_boffinEditSource; // 当前正在编辑的来源座位（0 = 没有）
 bool        g_boffinRecipientPick; // 正在用说书人技能面板选择能力接收者
 bool[14]    g_boffinActing;     // 正在按某一份借来的角色唤醒恶魔
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_boffinActingSource; // 当前借用能力来自哪个科怪座位
 int[6]      g_wakeChoiceSource; // 多重能力选择：0 = 本体 / -1 = 手工赋予 / 其它 = 科怪来源座位
 int[6]      g_wakeChoiceRole;   // 多重能力选择：这一项的角色
@@ -2609,6 +2654,7 @@ int         g_barberFrom;      // 正在替理发师做交换的那只恶魔坐�
 //   改为弹窗让说书人选「是 / 否」：选是照常转邪恶并落原有 token，选否无事发生；
 //   无论选什么都消耗这一格的关键词，之后不再检测。
 //   关键词与记录都挂在实际发词的那一格（g_mezeWord[q] 等），多名持有者互不串。
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 string[14]  g_mezeWord;        // 这一格拿到的关键词（空 = 没有）
 int[14]     g_mezeSay;         // 这一格关键词的第一个说出者（0 = 还没人说出）
 int[14]     g_mezeSayNight;    // 说出关键词时的夜号：只在之后的夜晚结算
@@ -2706,10 +2752,13 @@ int         g_hagJudgeNight;
 //     ② 弹窗 2：多选任意玩家，让说书人造成额外死亡（可取消不选）
 //   候选目标座位数组 g_hagCand[]：恶魔的刀打到的目标先记在这里，不立即标死。
 //   阶段标记 g_hagPhase：0 = 没在跑 / 1 = 正在跑第①步 / 2 = 正在跑第②步。
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_hagCand;         // 恶魔刀打到的目标候选（2..13 = 有效座位；false = 没打到）
 int         g_hagCandN;         // 候选目标数量
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_hagCandSrc;       // 候选目标的击杀来源座位（哪只恶魔砍的）
 int[14]     g_hagCandRole;      // 候选目标的击杀来源角色ID（恶魔角色）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_hagBlocked;       // 第①步说书人选择「阻止不死」的目标座位
 bool        g_hagAllBlock;      // 第①步「全部阻止」按钮已点击
 bool        g_hagPhase;         // 生死无常正在跑（所有夜序完毕后插入的步骤）
@@ -2747,6 +2796,7 @@ int         g_tcSeat;          // 【逆臣（119）】他自己坐在哪一格�
 int         g_tcPending;       // 【逆臣（119）】今晚要在他的夜间行动里被告知「转变为邪恶阵营」的那个人（0 = 今晚什么都不用说）
 int         g_wudSeat;         // 【悟道者（118）】他坐在哪一格（0 = 本局没有 / 已经换完人了）
 int         g_wudBy;           // 【悟道者（118）】这次是谁的邪恶能力碰的他
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_dsSrc;           // 【道士（123）】142 号「醉酒（道士）」来源座位（0=无人打 / 用于离场时只清自己打的）
 bool[14]    g_hatDone;         // 【帽匠（120）】这一格开过茶会没有（换局清零）
 bool[14]    g_hatParty;        // 【帽匠（120）】待开茶会：白天死亡 = 入夜优先开；夜间死亡 = 本次行动后立即开
@@ -2783,6 +2833,7 @@ bool        g_villRollSeeded;  // 村夫那颗骰子掷过没有
 bool        g_hermitMinus;     // 【隐士（174）】[-0~1外来者]：true = 外来者 -1 / 镇民 +1（50/50，换局重掷）
 bool        g_hermitSeeded;    // 隐士那颗 50/50 掷过没有
 int         g_hermitSeat;      // 【隐士（174）】：本局隐士实际所在座位（0 = 未设置）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_hermitBelieveRole;  // 【隐士（174）】：座位上「以为的角色」（-1 = 未分配）
 int         g_pacifistUsed;   // 和平主义者（33）成功发动过几次：每成功一次概率 -10%（用户 2026-09-20）
 // 【黯月初升 · 第 8 批】四个恶魔：僵怖（43）/ 普卡（44）/ 沙巴洛斯（45）/ 珀（46）
@@ -2795,11 +2846,13 @@ int         g_pukkaFrom;      // 普卡：当前毒标记的来源座位；来�
 int         g_sabA;           // 沙巴洛斯：上一夜吃掉的第一名玩家（下一夜可能反刍）
 int         g_sabB;           // 沙巴洛斯：上一夜吃掉的第二名玩家
 bool[14]    g_sabRegurgDone;  // 沙巴洛斯：智能说书的反刍一局只能发动一次
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_sabChosen;      // 沙巴洛斯：以前某夜被他选过的座位（反刍候选 = 这里面现在还死着的）
 int         g_sabDouble;      // 沙巴洛斯：有几个人「在同一天死于他的刀」的次数（双刀次数，用户 2026-09-20）
 // 【吟游诗人（31）的全员醉酒】（用户 2026-09-20）：要撑到「明天黄昏」，
 //   所以要记住触发那天、以及哪些座位身上的醉酒是吟游诗人这一份（当天黄昏不清，下一天黄昏才清）
 int         g_minstrelDay;     // 触发那天是第几天（0 = 现在没有在生效）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_minstrelDrunk;   // 哪些座位身上那一份醉酒是吟游诗人的
 // 【黯月初升 · 第 7 批】魔鬼代言人（40）/ 刺客（41）/ 主谋（42）
 int         g_devAdvLast;     // 魔鬼代言人上一夜点的人（不能连续两夜点同一个）
@@ -3246,7 +3299,7 @@ bool        g_fakeSeatsOn;        // 【补假座位】进入地图总人数不�
 int         g_proxySeat;          // P1 代理座位（逻辑格 2..13；0 = 未代理）
 int         g_testSendN;          // 应发给假座位的情报条数（验收对照用）
 int         g_testSinkN;          // 实际镜像进说书人私聊的条数
-bool        g_swapOn;             // 【游戏配置 · 换座位】是否开启（默认关闭，按说书人账号保存）
+bool        g_swapOn;             // 【游戏配置 · 换座位】是否开启（缺 key 默认开启，按说书人账号保存；局内按钮与发起都读它）
 bool        g_pmVisOn;            // true = 恢复完整私聊列表；false = 非说书人只保留自己所在会话
 int         g_pmVisFor;           // 【跨局持久化】这份开关已经从哪个说书人账号读过（-1 / 0 = 还没读）
 
@@ -3593,8 +3646,8 @@ int[1001]     g_bfA;
 int[1001]     g_bfB;
 
 int[200]    g_mark;
-// [PLAYER] 按物理玩家/客户端记，不随换座位对调
-int[14]     g_selfRoleAuto;   // 每人当前本人座位上次由真值 / 认知同步出的角色（0 = 尚未同步）；用于保留手动笔记
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+int[14]     g_selfRoleAuto;  // 每人当前本人座位上次由真值 / 认知同步出的角色（0 = 尚未同步）；用于保留手动笔记
 bool[50176] g_tokOn;          // 14 观察者 × 14 座位 × 256 个 token 槽（2026-10-10：128 -> 256，何方教众要加标记）
 bool[1176]  g_firstInfoSrc;   // [能力者座位*84 + 目标座位*6 + token 0~5] = 该能力者放置过此标记
 // 【换座位时临时保存说书人真值行】（用户 2026-10-21）：涉及说书人格时，
@@ -5543,6 +5596,18 @@ void   BOTC_TellerLeftHandover ();            // 【说书人退出】播报 + �
 void   BOTC_SwapSeatStart (int p);            // 【测试·换座位】（用户 2026-10-07）：点按钮 → 选两格
 void   BOTC_SeatSwap (int x, int y);          // 【测试·换座位】：真换（身份/token/死亡/在场 + 谁坐哪格）
 void   BOTC_AfterSeatChange (int who);        // 【换位后统一重刷】（用户 2026-10-07）
+// 【局内换座位 · 恢复】（2026-12-25）：入口 / 请求框 / 点击流定义在后面，需前置声明。
+void   BOTC_BuildSeatAsk ();                  // 【换座位 · 请求框】
+void   BOTC_SeatAskStart (int p);             // 点【换座位】→ 进"点座位"模式
+void   BOTC_SeatAskSend (int p, int cell);    // 点中一格 → 向那一格的人发互换请求
+void   BOTC_SeatAskAnswer (int p, bool yes);  // 被请求方点【同意】/【拒绝】
+void   BOTC_SeatAskTimeout (int p);           // 15 秒无应答 → 自动拒绝
+void   BOTC_SeatSwapClearAll ();              // 清掉所有进行中的换座选择 / 待应答请求 / 请求框
+void   BOTC_SeatSwapDialogHide ();            // 收起请求框（换人 / 清态时调用）
+void   BOTC_SeatSwapRender ();                // 【换座位】按钮显隐（进入剧本后、正式开始前）
+bool   BOTC_SeatSwapWindowOk ();              // 当前是否处于可换座窗口（不含倒计时 / 已开局）
+bool   BOTC_SeatSwapSeatValid (int seat);     // 目标格是否是可参与的玩家座位（2..13 且在座真人）
+void   BOTC_SeatSwapTextRebind (int x, int y); // 换座后把已存日志 / 公聊 / 私聊里的座位号同步换新
 void   BOTC_BluffTellerUI ();                 // 【换说书人后，把"不在场身份"那两块面板的说书人专属控件重发一遍】
 // 【换说书人 · 队列申请重构】（2026-12-12）：定义在 85021 行之后，需前置声明。
 void   BOTC_BuildSwapAsk ();                  // 右下角申请弹窗
@@ -14169,6 +14234,29 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         BOTC_CopyAskAnswer(BOTC_PosOf(p), false);
         return true;
     }
+    // 【换座位 · 点座位发请求】（2026-12-25 恢复）：点了【换座位】之后点一格 = 向那一格的人发互换请求。
+    //   ⚠ 只认玩家格 2..13；点「说书人」那一格（g_saySeatBtn / g_saySeatLbl）直接交给 SeatAskSend 拦下。
+    if (g_askPick[p]) {
+        for (q = 2; q <= 13; q += 1) {
+            if (c == g_grimSeat[q]) {
+                BOTC_SeatAskSend(p, q);
+                return true;
+            }
+        }
+        if (c == g_saySeatBtn || c == g_saySeatLbl) {
+            BOTC_SeatAskSend(p, 1);
+            return true;
+        }
+    }
+    // 【换座位请求框：同意 / 拒绝】（2026-12-25）
+    if (c == g_askYes) {
+        BOTC_SeatAskAnswer(p, true);
+        return true;
+    }
+    if (c == g_askNo) {
+        BOTC_SeatAskAnswer(p, false);
+        return true;
+    }
     // 【换座位 / 说书人交接已停用】（2026-12-12）：g_swapPickBy / g_tellerPick 分支保留为空，避免悬空引用
     if (g_swapPickBy == p) {
         g_swapPickBy = 0;
@@ -15826,6 +15914,11 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
                 }
             }
         }
+        return true;
+    }
+    // 【换座位】（2026-12-25 恢复）：进入剧本后、开场倒计时前可用；倒计时 / 开局后点它只给提示并清态。
+    if (c == g_tsBtn) {
+        BOTC_SeatAskStart(p);
         return true;
     }
     // 【切换板子】（正式开始之前）
@@ -24581,6 +24674,8 @@ void BOTC_ResetGameVars () {
     int q;
     // 【复盘】换局：清空本局结算名字快照，不再保留或显示上一局复盘。
     BOTC_RpClear();
+    // 【换座位】（2026-12-25）：换局 / 重开不保留上一局的换座选择与待应答请求。
+    BOTC_SeatSwapClearAll();
     BOTC_DeathChoiceResetAll();    // 【呆瓜 / 月之子】换局不带走死亡选择倒计时 / 说书人代选状态
     g_statsDone = false;           // 新一局重新允许结算统计累计
     g_winDraw = false;             // 新一局取消平局封盘标记
@@ -25666,6 +25761,14 @@ void BOTC_BuildNight () {
     DialogSetVisible(g_chatBtnDlg, PlayerGroupAll(), false);
     g_chatBtn = BOTC_NewButton(g_chatBtnDlg, 240, 40, 0, 0, "进入私聊阶段");
     DialogSetVisible(g_chatBtnDlg, PlayerGroupSingle(g_teller), false);
+
+    // 【换座位】（2026-12-25 恢复）：进入剧本后、开场 10 秒倒计时之前给每名玩家一份。
+    //   位置：左上角空档（x=270，右边缘 510，不压 520 起的【聊天】按钮、也不压 1000 起的开局前提示）。
+    //   显隐统一由 BOTC_SeatSwapRender() 按窗口 / 是否说书人 / 是否在座真人决定。
+    DialogCreate(240, 40, c_anchorTopLeft, 270, 8, false);
+    g_tsBtnDlg = DialogLastCreated();
+    DialogSetVisible(g_tsBtnDlg, PlayerGroupAll(), false);
+    g_tsBtn = BOTC_NewButton(g_tsBtnDlg, 240, 40, 0, 0, "换座位");
 
 
     // 【快进到提名】（用户 2026-09-16 定稿，就在屏幕上方这个老位置）：
@@ -94532,7 +94635,8 @@ void BOTC_NameModeLoad (int p) {
         }
     }
     g_nameMode = v;
-    g_swapOn = false;
+    // 【换座位 · 默认开启】（2026-12-25）：换座功能恢复后默认可用，说书人仍可在【游戏配置】里关掉。
+    g_swapOn = true;
     if (BankKeyExists(bk, "opts", "swp")) {
         g_swapOn = BankValueGetAsInt(bk, "opts", "swp") != 0;
     }
@@ -94693,13 +94797,18 @@ void BOTC_NameModeClick () {
     }
 }
 
-// 【换座位】开关：默认关闭，打开后才显示【换座位】按钮并受理换座请求。
+// 【换座位】开关：关掉时局内不显示【换座位】按钮、点座位也不受理（2026-12-25 起与局内换座联动）。
 void BOTC_SwapCfgClick () {
     if (g_teller < 1 || g_teller > 13) {
         return;
     }
     g_swapOn = !g_swapOn;
     BOTC_SwapCfgSave();
+    // 【关掉开关 → 清掉进行中的换座】（2026-12-25）：选座模式 / 待应答请求 / 请求框一起撤，
+    //   避免开关关了还有人能靠已经发出的请求完成交换。
+    if (!g_swapOn) {
+        BOTC_SeatSwapClearAll();
+    }
     BOTC_CfgRender();
     if (g_swapOn) {
         BOTC_PubAnnounceWrap("【游戏配置】", "说书人开启了换座位。");
@@ -94818,6 +94927,8 @@ void BOTC_BuildBoard () {
     DialogControlSetVisible(g_boardNextBtn, PlayerGroupAll(), false);
     BOTC_BuildSwapAsk();
     BOTC_BuildSwapPick();
+    // 【换座位 · 请求框】（2026-12-25 恢复）：跟旧版一样建在初始化末尾，按被请求人单独显隐。
+    BOTC_BuildSeatAsk();
     // 【私聊可见性】已并入【游戏配置】面板（用户 2026-11-17），选板页不再单独放按钮。
     BOTC_BuildCfg();
     for (i = 0; i < 13; i += 1) {
@@ -95467,6 +95578,8 @@ void BOTC_BsBtnRender () {
     DialogSetVisible(g_legBtnDlg, PlayerGroupAll(), false);
     BOTC_LegacyPanelHide();
     DialogSetVisible(g_legPanel, PlayerGroupAll(), false);
+    // 【换座位按钮】窗口显隐（2026-12-25）：进入剧本后给每名玩家，倒计时期间保留提示，开局后收起。
+    BOTC_SeatSwapRender();
     if (g_started || g_boardOpen) {
         return;
     }
@@ -95747,6 +95860,8 @@ void BOTC_SeatChangeUiCancel () {
     g_swapPickBy = 0;
     g_swapFirst = 0;
     g_tellerPick = 0;
+    // 【换座位请求框】（2026-12-25）：换人瞬间把还挂着的请求框收掉，避免换完后在新座位上继续应答。
+    BOTC_SeatSwapDialogHide();
     g_kickMode = 0;
     g_invitePick = false;
     g_inviteBy = 0;
@@ -96110,6 +96225,8 @@ void BOTC_SwapCancelAll () {
     }
     g_swapPickBy = 0;
     g_swapFirst = 0;
+    // 【恢复版】（2026-12-25）：把玩家侧的选座模式 / 待应答请求 / 请求框一起清掉。
+    BOTC_SeatSwapClearAll();
 }
 
 void BOTC_SwapSeatStart (int p) {
@@ -96420,6 +96537,435 @@ void BOTC_SwapBoardRender () {
     }
 }
 
+//==================================================================================================
+// 【局内换座位 · 恢复版】（2026-12-25）
+//   旧实现来自 7e59b23 之前的 BOTC_SeatAskStart / SeatAskSend / SeatAskAnswer / SeatSwap；
+//   本次按用户要求收窄为「玩家 ↔ 玩家直接互换」一种形态，并把窗口 / 清态 / 日志座位号补扎实。
+//   · 窗口：进入剧本后（g_boardOpen 为假）到【游戏正式开始】的 10 秒倒计时（g_startPending）出现之前；
+//   · 两端都必须是有效玩家座位（2..13 且在座真人）：说书人座位（格子 1）、空位、假座位都不放行；
+//   · 换座本身仍走 BOTC_SeatSwap（列 / 行对调 + 逐格运行状态 + 身份可见性重绑 + 统一重刷）。
+//==================================================================================================
+
+// 【可换座窗口】：进入剧本后、正式开始的 10 秒倒计时出现之前。
+//   ⚠ 倒计时（g_startPending）单独判：它出现时按钮还留在屏幕上，点它必须给明确提示并清态。
+bool BOTC_SeatSwapWindowOk () {
+    if (g_boardOpen || g_gameOver) {
+        return false;
+    }
+    // 【取名阶段不换座】：进入剧本后还要先取名，取名结束的 BOTC_EnterScript 才会重新洗座；
+    //   那之前 g_who 还没定下来，换了也会被洗座冲掉。
+    if (g_introOn) {
+        return false;
+    }
+    if (g_startPending || g_started || g_phase != 0) {
+        return false;
+    }
+    return true;
+}
+
+// 【目标格是否可参与换座】：只认 2..13 且在座真人（说书人座位 / 空位 / 假座位一律不算）。
+bool BOTC_SeatSwapSeatValid (int seat) {
+    int who;
+    if (seat < 2 || seat > 13) {
+        return false;
+    }
+    who = g_who[seat];
+    if (who < 1 || who > 13) {
+        return false;
+    }
+    if (who == g_teller) {
+        return false;
+    }
+    if (PlayerType(who) != 1 || PlayerStatus(who) == 2) {
+        return false;
+    }
+    if (!BOTC_PlayerHere(who)) {
+        return false;
+    }
+    return true;
+}
+
+// 【收起请求框】（所有玩家）。对话框还没建出来时直接跳过。
+void BOTC_SeatSwapDialogHide () {
+    if (g_askDlg == 0) {
+        return;
+    }
+    DialogSetVisible(g_askDlg, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_askLbl, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_askYes, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_askNo, PlayerGroupAll(), false);
+}
+
+// 【清掉所有进行中的换座状态】：选座模式 / 待应答请求 / 请求框。
+//   倒计时出现、换说书人、切阶段、换局 / 重开、退回剧本选择都统一走这里。
+void BOTC_SeatSwapClearAll () {
+    int p;
+    for (p = 1; p <= 13; p += 1) {
+        g_askPick[p] = false;
+        g_askFrom[p] = 0;
+        g_askFromSeat[p] = 0;
+        g_askSec[p] = 0;
+    }
+    BOTC_SeatSwapDialogHide();
+}
+
+// 【换座位按钮显隐】：进入剧本后给每名在座玩家一份；说书人没有玩家座位，不给。
+//   倒计时期间仍保留（点它会得到「开场倒计时开始后不能换座位」并清态），正式开局后收起。
+void BOTC_SeatSwapRender () {
+    int p;
+    int q;
+    if (g_tsBtnDlg == 0) {
+        return;                                  // 还没建出按钮（初始化前段）时直接跳过
+    }
+    DialogSetVisible(g_tsBtnDlg, PlayerGroupAll(), false);
+    if (!g_swapOn || g_boardOpen || g_gameOver || g_started || g_introOn || g_phase != 0) {
+        return;
+    }
+    for (p = 1; p <= 13; p += 1) {
+        if (p == g_teller) {
+            continue;
+        }
+        q = BOTC_PosOf(p);
+        if (q < 2 || q > 13 || g_who[q] != p) {
+            continue;
+        }
+        if (PlayerType(p) != 1 || PlayerStatus(p) == 2) {
+            continue;
+        }
+        DialogSetVisible(g_tsBtnDlg, PlayerGroupSingle(p), true);
+    }
+}
+
+// 【换座位 · 请求框】（用户 2026-10-07）：放在魔典右侧中央，带底框，被请求人一眼看到【同意】/【拒绝】。
+void BOTC_BuildSeatAsk () {
+    DialogCreate(760, 250, c_anchorRight, 146, -110, false);
+    g_askDlg = DialogLastCreated();
+    DialogSetVisible(g_askDlg, PlayerGroupAll(), false);
+    BOTC_NewLabelC(g_askDlg, 720, 34, 20, 16, StringToText("换座位请求"));
+    libNtve_gf_SetDialogItemStyle(DialogControlLastCreated(), "ModLeftSize20", PlayerGroupAll());
+    g_askLbl = BOTC_NewLabel(g_askDlg, 720, 40, 20, 62, StringToText(""));
+    libNtve_gf_SetDialogItemStyle(g_askLbl, "ModLeftSize20", PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_askLbl, false, PlayerGroupAll());
+    BOTC_NewLabelC(g_askDlg, 720, 26, 20, 112, StringToText("点击【同意】双方座位直接互换；15 秒内未处理将自动拒绝。"));
+    libNtve_gf_SetDialogItemStyle(DialogControlLastCreated(), "ModLeftSize16", PlayerGroupAll());
+    g_askYes = BOTC_NewButton(g_askDlg, 260, 52, 70, 160, "同意");
+    g_askNo = BOTC_NewButton(g_askDlg, 260, 52, 430, 160, "拒绝");
+    DialogControlSetVisible(g_askLbl, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_askYes, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_askNo, PlayerGroupAll(), false);
+}
+
+// 【点【换座位】】（用户 2026-10-07 旧交互）：进入"点座位"模式；再点一次按钮取消。
+//   ⚠ 硬限制（2026-12-25）：说书人座位不能作为任何一端 —— 说书人本人不发起，
+//     点中「说书人」那一格也直接拦下，不进入换座流程。
+void BOTC_SeatAskStart (int p) {
+    if (p < 1 || p > 13) {
+        return;
+    }
+    // 【10 秒倒计时一出现就禁止】（2026-12-25）：先清掉所有进行中的选择 / 待应答，再给提示。
+    if (g_startPending) {
+        BOTC_SeatSwapClearAll();
+        BOTC_Notice(p, "开场倒计时开始后不能换座位");
+        return;
+    }
+    if (!BOTC_SeatSwapWindowOk()) {
+        if (g_boardOpen) {
+            BOTC_Notice(p, "进入剧本后才能换座位。");
+        }
+        else if (g_introOn) {
+            BOTC_Notice(p, "取名结束、座位定下来之后才能换座位。");
+        }
+        else {
+            BOTC_Notice(p, "游戏已经正式开始，不能换座位。");
+        }
+        return;
+    }
+    if (!g_swapOn) {
+        BOTC_Notice(p, "换座位功能未开启。");
+        return;
+    }
+    if (p == g_teller) {
+        BOTC_Notice(p, "说书人座位不能参与换座；换座只能在两名玩家之间互换。");
+        return;
+    }
+    if (BOTC_PosOf(p) < 2 || BOTC_PosOf(p) > 13) {
+        BOTC_Notice(p, "说书人座位不能参与换座；换座只能在两名玩家之间互换。");
+        return;
+    }
+    if (g_kickTar >= 1) {
+        BOTC_Notice(p, "踢出投票进行中，暂时不能换座位。");
+        return;
+    }
+    if (g_askPick[p]) {
+        g_askPick[p] = false;
+        BOTC_Notice(p, "取消【换座位】。");
+        return;
+    }
+    g_askPick[p] = true;
+    BOTC_PanelOpen(p, 2);                          // 摊开魔典，跟【发起私聊】同一套
+    DialogSetVisible(g_grimDlg, PlayerGroupSingle(p), true);
+    BOTC_Notice(p, "【换座位】点一名玩家座位：玩家 ↔ 玩家直接互换；再点一次按钮可取消。");
+}
+
+// 【点中某一格 → 发互换请求】（用户 2026-10-07）：cell = 点中的格子（1 = 说书人座位）。
+void BOTC_SeatAskSend (int p, int cell) {
+    int to;
+    if (p < 1 || p > 13 || cell < 1 || cell > 13) {
+        return;
+    }
+    g_askPick[p] = false;
+    if (g_startPending) {
+        BOTC_SeatSwapClearAll();
+        BOTC_Notice(p, "开场倒计时开始后不能换座位");
+        return;
+    }
+    if (!BOTC_SeatSwapWindowOk()) {
+        if (g_boardOpen) {
+            BOTC_Notice(p, "进入剧本后才能换座位。");
+        }
+        else if (g_introOn) {
+            BOTC_Notice(p, "取名结束、座位定下来之后才能换座位。");
+        }
+        else {
+            BOTC_Notice(p, "游戏已经正式开始，不能换座位。");
+        }
+        return;
+    }
+    // 【游戏配置 · 换座位】关掉时：已经进了选座模式也不许发请求（2026-12-25）。
+    if (!g_swapOn) {
+        BOTC_SeatSwapClearAll();
+        BOTC_Notice(p, "换座位功能未开启。");
+        return;
+    }
+    if (g_kickTar >= 1) {
+        BOTC_Notice(p, "踢出投票进行中，暂时不能换座位。");
+        return;
+    }
+    // 【硬限制】说书人座位不能参与；空位 / 假座位也不能参与。
+    if (cell == 1) {
+        BOTC_Notice(p, "说书人座位不能参与换座；换座只能在两名玩家之间互换。");
+        return;
+    }
+    if (!BOTC_SeatSwapSeatValid(cell)) {
+        BOTC_Notice(p, "那个座位上没有玩家，换一个吧。");
+        return;
+    }
+    to = g_who[cell];                              // 那一格现在坐的人（物理座位）
+    if (to == p) {
+        BOTC_Notice(p, "那是你自己那一格，换一个吧。");
+        return;
+    }
+    if (BOTC_PosOf(p) < 2 || BOTC_PosOf(p) > 13) {
+        BOTC_Notice(p, "说书人座位不能参与换座；换座只能在两名玩家之间互换。");
+        return;
+    }
+    if (g_askFrom[to] != 0) {
+        BOTC_Notice(p, BOTC_FixedPlayerName(BOTC_PosOf(to)) + " 已经收到一个换座位请求了，等他先处理。");
+        return;
+    }
+    g_askFrom[to] = p;
+    g_askFromSeat[to] = BOTC_PosOf(p);             // 请求锚点：同意时校验发起人还在这一格
+    g_askSec[to] = 30;                             // 15 秒应答窗口，超时自动拒绝
+    libNtve_gf_SetDialogItemText(g_askLbl,
+        BOTC_NameSubst(BOTC_FixedPlayerName(BOTC_PosOf(p)) + " 想与你交换座位"),
+        PlayerGroupSingle(to));
+    DialogControlSetVisible(g_askLbl, PlayerGroupSingle(to), true);
+    DialogControlSetVisible(g_askYes, PlayerGroupSingle(to), true);
+    DialogControlSetVisible(g_askNo, PlayerGroupSingle(to), true);
+    DialogSetVisible(g_askDlg, PlayerGroupSingle(to), true);
+    BOTC_PlaySfxTo(g_sfxReqName, to);
+    BOTC_Notice(p, "已向 " + BOTC_FixedPlayerName(BOTC_PosOf(to)) + " 发出换座位请求，等对方同意。");
+}
+
+// 【被请求方点【同意】/【拒绝】】（用户 2026-10-07）：同意后两端座位整体互换。
+void BOTC_SeatAskAnswer (int p, bool yes) {
+    int from;
+    int a;
+    int b;
+    string na;
+    string nb;
+    if (p < 1 || p > 13) {
+        return;
+    }
+    from = g_askFrom[p];
+    if (from == 0) {
+        return;
+    }
+    g_askFrom[p] = 0;
+    g_askSec[p] = 0;
+    libNtve_gf_SetDialogItemText(g_askLbl, StringToText(""), PlayerGroupSingle(p));
+    BOTC_SeatSwapDialogHide();
+    // 【倒计时开始即作废】（2026-12-25）：请求窗口期内可能已经点过【游戏正式开始】。
+    if (g_startPending) {
+        BOTC_SeatSwapClearAll();
+        BOTC_Notice(p, "开场倒计时开始后不能换座位");
+        if (BOTC_PlayerHere(from)) {
+            BOTC_Notice(from, "换座位请求已作废：开场倒计时已经开始。");
+        }
+        return;
+    }
+    if (!yes) {
+        if (BOTC_PlayerHere(from)) {
+            BOTC_Notice(from, BOTC_FixedPlayerName(BOTC_PosOf(p)) + " 拒绝了和你换座位。");
+        }
+        return;
+    }
+    if (!BOTC_SeatSwapWindowOk()) {
+        BOTC_Notice(p, "游戏已经正式开始，这次换座位作废。");
+        if (BOTC_PlayerHere(from)) {
+            BOTC_Notice(from, "换座位请求已作废：游戏已经开始。");
+        }
+        return;
+    }
+    if (from < 1 || from > 13 || !BOTC_PlayerHere(from)) {
+        BOTC_Notice(p, "对方已经离开游戏，这次换座位作废。");
+        return;
+    }
+    if (g_kickTar >= 1) {
+        BOTC_Notice(p, "踢出投票进行中，暂时不能换座位，这次请求作废。");
+        if (BOTC_PlayerHere(from)) {
+            BOTC_Notice(from, BOTC_FixedPlayerName(BOTC_PosOf(p)) + " 想换座位，但踢出投票进行中，这次请求作废。");
+        }
+        return;
+    }
+    // 请求锚点：发起人在 15 秒窗口内可能已经换过座位 / 说书人，对不上就作废，避免错位。
+    a = BOTC_PosOf(from);
+    b = BOTC_PosOf(p);
+    if (g_askFromSeat[p] >= 1 && g_askFromSeat[p] <= 13 && a != g_askFromSeat[p]) {
+        g_askFromSeat[p] = 0;
+        BOTC_Notice(p, "对方已经换过座位了，这次请求作废，请重新发起。");
+        if (BOTC_PlayerHere(from)) {
+            BOTC_Notice(from, BOTC_FixedPlayerName(b) + " 想换座位，但你已经换过位置了，请重新发起。");
+        }
+        return;
+    }
+    g_askFromSeat[p] = 0;
+    // 【硬限制】两端都必须还是有效玩家座位（2..13）。说书人座位 / 空位一律不换。
+    if (a < 2 || a > 13 || b < 2 || b > 13 || a == b) {
+        BOTC_Notice(p, "这次换座位作废：两端都必须是玩家座位。");
+        return;
+    }
+    if (!BOTC_SeatSwapSeatValid(a) || !BOTC_SeatSwapSeatValid(b)) {
+        BOTC_Notice(p, "这次换座位作废：有一端的座位已经失效。");
+        return;
+    }
+    // 换位前先冻结双方原始「座位 + 名字」：换完再取名字就变成新坐进来的人了。
+    na = BOTC_FixedPlayerName(a);
+    nb = BOTC_FixedPlayerName(b);
+    BOTC_SeatSwap(a, b);
+    BOTC_PubAnnounce("【换座位】" + na + " ↔ " + nb + "（双方同意）");
+}
+
+// 【换座位请求 15 秒超时】（用户 2026-11-02）：无操作默认拒绝。
+void BOTC_SeatAskTimeout (int p) {
+    int from;
+    from = g_askFrom[p];
+    if (from == 0) {
+        return;
+    }
+    BOTC_SeatAskAnswer(p, false);
+    BOTC_NoticeSub(p, "换座位请求超时，已自动拒绝。");
+}
+
+// 【数字字符判定】（座位号占位名解析用）
+bool BOTC_SeatLabelIsDigit (string ch) {
+    if (StringLength(ch) != 1) {
+        return false;
+    }
+    return StringFind("0123456789", ch, true) >= 0;
+}
+
+// 【单行占位名互换】：把字符串里的「玩家<la>」与「玩家<lb>」互换。
+//   ⚠ 不能直接两次 StringReplaceWord（第一次换完会被第二次再换回去），
+//     也不能按前缀硬替（「玩家1」会吃掉「玩家12」的开头）；这里逐处解析「玩家」后面的数字再决定。
+string BOTC_SeatLabelSwapText (string s, int la, int lb) {
+    int i;
+    int n;
+    int hit;
+    int pos;
+    int num;
+    int len;
+    string out;
+    string ch;
+    if (la <= 0 || lb <= 0 || la == lb) {
+        return s;
+    }
+    n = StringLength(s);
+    if (n <= 0) {
+        return s;
+    }
+    if (StringFind(s, "玩家", false) < 0) {
+        return s;
+    }
+    out = "";
+    i = 1;
+    while (i <= n) {
+        hit = StringFind(StringSub(s, i, n), "玩家", false);
+        if (hit < 0) {
+            out = out + StringSub(s, i, n);
+            break;
+        }
+        pos = i + hit;                                  // 「玩家」两个字在原串里的起点（1 基）
+        out = out + StringSub(s, i, pos - 1) + "玩家";
+        num = 0;
+        len = 0;
+        while (pos + 2 + len <= n) {
+            ch = StringSub(s, pos + 2 + len, pos + 2 + len);
+            if (!BOTC_SeatLabelIsDigit(ch)) {
+                break;
+            }
+            num = (num * 10) + StringToInt(ch);
+            len = len + 1;
+        }
+        if (len > 0 && num == la) {
+            out = out + IntToString(lb);
+            i = pos + 2 + len;
+        }
+        else if (len > 0 && num == lb) {
+            out = out + IntToString(la);
+            i = pos + 2 + len;
+        }
+        else {
+            i = pos + 2;
+        }
+    }
+    return out;
+}
+
+// 【换座后同步已存日志里的座位号】（2026-12-25）：
+//   日志 / 公聊 / 私聊存的是「玩家N」占位名，渲染时按当前 g_lab 反查格子再取玩家名。
+//   g_lab 属于格子（AfterSeatChange 会按槽位顺序重排），换座后同一个人换了编号，
+//   历史行必须把两个编号一起互换，否则会出现「同一个人两个座号」或「张冠李戴」。
+void BOTC_SeatSwapTextRebind (int x, int y) {
+    int i;
+    int p;
+    int la;
+    int lb;
+    if (x < 2 || x > 13 || y < 2 || y > 13 || x == y) {
+        return;
+    }
+    la = g_lab[x];
+    lb = g_lab[y];
+    if (la <= 0 || lb <= 0 || la == lb) {
+        return;
+    }
+    for (i = 0; i < (14 * c_pmLogCap); i += 1) {
+        g_pmLog[i] = BOTC_SeatLabelSwapText(g_pmLog[i], la, lb);
+    }
+    for (i = 0; i < (13 * 300); i += 1) {
+        g_chatLines[i] = BOTC_SeatLabelSwapText(g_chatLines[i], la, lb);
+    }
+    for (i = 0; i < c_pubLogCap; i += 1) {
+        g_pubLog[i] = BOTC_SeatLabelSwapText(g_pubLog[i], la, lb);
+    }
+    // 私聊窗是即时渲染（每次重画都重新解析占位名），这里立刻刷一遍，避免旧名字挂到下一次私聊才更新。
+    for (p = 1; p <= 13; p += 1) {
+        if (g_pmLogCount[p] > 0) {
+            BOTC_PmBoxRender(p);
+        }
+    }
+}
+
 // 【是否抄录魔典】（用户 2026-11-06）：间谍 / 寡妇看完说书人实时真魔典后由本人选择。
 //   只弹给当事人；抄录与否都会给说书人留一条记录。
 void BOTC_BuildCopyAsk () {
@@ -96668,6 +97214,17 @@ void BOTC_ReqTick () {
             g_swapCd[p] = g_swapCd[p] - 1;
         }
     }
+    // 【换座位请求 · 15 秒超时】（2026-12-25 恢复）：30 拍 = 15 秒，超时自动拒绝。
+    for (p = 1; p <= 13; p += 1) {
+        if (g_askFrom[p] != 0) {
+            if (g_askSec[p] > 0) {
+                g_askSec[p] = g_askSec[p] - 1;
+                if (g_askSec[p] <= 0) {
+                    BOTC_SeatAskTimeout(p);
+                }
+            }
+        }
+    }
 }
 
 // 【选座操作 · 15 秒超时兜底】（用户 2026-11-14）：屏蔽 / 踢出玩家 / 换座位 / 发起私聊 /
@@ -96849,6 +97406,14 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
     else { if (g_manualWakeSeat == y) { g_manualWakeSeat = x; } }
     if (g_manualWakeQueue == x) { g_manualWakeQueue = y; }
     else { if (g_manualWakeQueue == y) { g_manualWakeQueue = x; } }
+    // 【炼金术士三条分支的落地座位】（用户 2026-12-25）：召唤师 / 七个爪牙 / 设置阶段型都把
+    //   真身炼金术士的座位单独记一份，换座位与换说书人时同样按 x↔y 重映射，否则能力闸门会指错人。
+    if (g_alcSummonerSeat == x) { g_alcSummonerSeat = y; }
+    else { if (g_alcSummonerSeat == y) { g_alcSummonerSeat = x; } }
+    if (g_alcJinxSeat == x) { g_alcJinxSeat = y; }
+    else { if (g_alcJinxSeat == y) { g_alcJinxSeat = x; } }
+    if (g_alcStageSeat == x) { g_alcStageSeat = y; }
+    else { if (g_alcStageSeat == y) { g_alcStageSeat = x; } }
 
     // 首夜信息 token 的目标行随座位交换，来源座位行也要同步交换。
     for (i = 2; i <= 13; i += 1) {
@@ -96961,6 +97526,106 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
     for (i = 0; i < 4; i += 1) {
         if (g_wardenCand[i] == x) { g_wardenCand[i] = y; }
         else if (g_wardenCand[i] == y) { g_wardenCand[i] = x; }
+    }
+    // ===== 【换座覆盖补齐】（2026-12-25 恢复换座）：按座位记账、之前没登记进换位表的状态 =====
+    //   这些状态大多在夜间 / 白天才会写入，换座窗口（开场倒计时之前）本来都是空的；
+    //   仍然逐项对调 / 重映射，保证换座是一次原子操作，将来窗口调整也不会漏搬。
+    // -- 纯按格对调（值不是座位号）--
+    t = g_alcBorrowBy[x];       g_alcBorrowBy[x] = g_alcBorrowBy[y];   g_alcBorrowBy[y] = t;
+    b = g_goblinClaim[x];       g_goblinClaim[x] = g_goblinClaim[y];   g_goblinClaim[y] = b;
+    t = g_goblinClaimDay[x];    g_goblinClaimDay[x] = g_goblinClaimDay[y]; g_goblinClaimDay[y] = t;
+    b = g_gfRecAnsSet[x];       g_gfRecAnsSet[x] = g_gfRecAnsSet[y];   g_gfRecAnsSet[y] = b;
+    b = g_boomKeep[x];          g_boomKeep[x] = g_boomKeep[y];         g_boomKeep[y] = b;
+    b = g_pointGrim[x];         g_pointGrim[x] = g_pointGrim[y];       g_pointGrim[y] = b;
+    b = g_fidGrim[x];           g_fidGrim[x] = g_fidGrim[y];           g_fidGrim[y] = b;
+    t = g_fidVote[x];           g_fidVote[x] = g_fidVote[y];           g_fidVote[y] = t;
+    t = g_boomCount[x];         g_boomCount[x] = g_boomCount[y];       g_boomCount[y] = t;
+    t = g_pointCount[x];        g_pointCount[x] = g_pointCount[y];     g_pointCount[y] = t;
+    t = g_cannDoneBy[x];        g_cannDoneBy[x] = g_cannDoneBy[y];     g_cannDoneBy[y] = t;
+    t = g_cannLunDemon[x];      g_cannLunDemon[x] = g_cannLunDemon[y]; g_cannLunDemon[y] = t;
+    b = g_cannDrunkPick[x];     g_cannDrunkPick[x] = g_cannDrunkPick[y]; g_cannDrunkPick[y] = b;
+    b = g_cannRestore[x];       g_cannRestore[x] = g_cannRestore[y];   g_cannRestore[y] = b;
+    b = g_pixieAsked[x];        g_pixieAsked[x] = g_pixieAsked[y];     g_pixieAsked[y] = b;
+    b = g_philoFakeAct[x];      g_philoFakeAct[x] = g_philoFakeAct[y]; g_philoFakeAct[y] = b;
+    b = g_lunFakeAct[x];        g_lunFakeAct[x] = g_lunFakeAct[y];     g_lunFakeAct[y] = b;
+    b = g_mdPick[x];            g_mdPick[x] = g_mdPick[y];             g_mdPick[y] = b;
+    b = g_wraithSeen[x];        g_wraithSeen[x] = g_wraithSeen[y];     g_wraithSeen[y] = b;
+    b = g_wraithAwakeNow[x];    g_wraithAwakeNow[x] = g_wraithAwakeNow[y]; g_wraithAwakeNow[y] = b;
+    b = g_wraithCanSee[x];      g_wraithCanSee[x] = g_wraithCanSee[y]; g_wraithCanSee[y] = b;
+    b = g_wraithStepDone[x];    g_wraithStepDone[x] = g_wraithStepDone[y]; g_wraithStepDone[y] = b;
+    t = g_wraithSess[x];        g_wraithSess[x] = g_wraithSess[y];     g_wraithSess[y] = t;
+    s = g_wraithLastTgt[x];     g_wraithLastTgt[x] = g_wraithLastTgt[y]; g_wraithLastTgt[y] = s;
+    s = g_wraithLastAns[x];     g_wraithLastAns[x] = g_wraithLastAns[y]; g_wraithLastAns[y] = s;
+    s = g_mezeWord[x];          g_mezeWord[x] = g_mezeWord[y];         g_mezeWord[y] = s;
+    b = g_ojoAllow[x];          g_ojoAllow[x] = g_ojoAllow[y];         g_ojoAllow[y] = b;
+    b = g_hagCand[x];           g_hagCand[x] = g_hagCand[y];           g_hagCand[y] = b;
+    b = g_hagBlocked[x];        g_hagBlocked[x] = g_hagBlocked[y];     g_hagBlocked[y] = b;
+    b = g_sabChosen[x];         g_sabChosen[x] = g_sabChosen[y];       g_sabChosen[y] = b;
+    b = g_minstrelDrunk[x];     g_minstrelDrunk[x] = g_minstrelDrunk[y]; g_minstrelDrunk[y] = b;
+    b = g_riotTanukiActing[x];  g_riotTanukiActing[x] = g_riotTanukiActing[y]; g_riotTanukiActing[y] = b;
+    t = g_hermitBelieveRole[x]; g_hermitBelieveRole[x] = g_hermitBelieveRole[y]; g_hermitBelieveRole[y] = t;
+    t = g_philoRoleBy[x];       g_philoRoleBy[x] = g_philoRoleBy[y];   g_philoRoleBy[y] = t;
+    t = g_selfRoleAuto[x];      g_selfRoleAuto[x] = g_selfRoleAuto[y]; g_selfRoleAuto[y] = t;
+    t = g_cultChDone[x];        g_cultChDone[x] = g_cultChDone[y];     g_cultChDone[y] = t;
+    b = g_nomGood[x];           g_nomGood[x] = g_nomGood[y];           g_nomGood[y] = b;
+    b = g_angelPenaltyQ[x];     g_angelPenaltyQ[x] = g_angelPenaltyQ[y]; g_angelPenaltyQ[y] = b;
+    // -- 按格对调 + 值里记的是座位号（对调后再把所有仍指向 x / y 的值映射到新格）--
+    t = g_nomFromOf[x];         g_nomFromOf[x] = g_nomFromOf[y];       g_nomFromOf[y] = t;
+    t = g_boomVote[x];          g_boomVote[x] = g_boomVote[y];         g_boomVote[y] = t;
+    t = g_pointVote[x];         g_pointVote[x] = g_pointVote[y];       g_pointVote[y] = t;
+    t = g_guhuoGrantSeat[x];    g_guhuoGrantSeat[x] = g_guhuoGrantSeat[y]; g_guhuoGrantSeat[y] = t;
+    t = g_limaoTarget[x];       g_limaoTarget[x] = g_limaoTarget[y];   g_limaoTarget[y] = t;
+    t = g_pickAttachSeat[x];    g_pickAttachSeat[x] = g_pickAttachSeat[y]; g_pickAttachSeat[y] = t;
+    t = g_pixieSeatBy[x];       g_pixieSeatBy[x] = g_pixieSeatBy[y];   g_pixieSeatBy[y] = t;
+    t = g_philoDrunkChosen[x];  g_philoDrunkChosen[x] = g_philoDrunkChosen[y]; g_philoDrunkChosen[y] = t;
+    t = g_boffinActingSource[x]; g_boffinActingSource[x] = g_boffinActingSource[y]; g_boffinActingSource[y] = t;
+    t = g_hagCandSrc[x];        g_hagCandSrc[x] = g_hagCandSrc[y];     g_hagCandSrc[y] = t;
+    t = g_dsSrc[x];             g_dsSrc[x] = g_dsSrc[y];               g_dsSrc[y] = t;
+    for (i = 0; i <= 13; i += 1) {
+        if (g_nomFromOf[i] == x) { g_nomFromOf[i] = y; }
+        else if (g_nomFromOf[i] == y) { g_nomFromOf[i] = x; }
+        if (g_boomVote[i] == x) { g_boomVote[i] = y; }
+        else if (g_boomVote[i] == y) { g_boomVote[i] = x; }
+        if (g_pointVote[i] == x) { g_pointVote[i] = y; }
+        else if (g_pointVote[i] == y) { g_pointVote[i] = x; }
+        if (g_guhuoGrantSeat[i] == x) { g_guhuoGrantSeat[i] = y; }
+        else if (g_guhuoGrantSeat[i] == y) { g_guhuoGrantSeat[i] = x; }
+        if (g_limaoTarget[i] == x) { g_limaoTarget[i] = y; }
+        else if (g_limaoTarget[i] == y) { g_limaoTarget[i] = x; }
+        if (g_pickAttachSeat[i] == x) { g_pickAttachSeat[i] = y; }
+        else if (g_pickAttachSeat[i] == y) { g_pickAttachSeat[i] = x; }
+        if (g_pixieSeatBy[i] == x) { g_pixieSeatBy[i] = y; }
+        else if (g_pixieSeatBy[i] == y) { g_pixieSeatBy[i] = x; }
+        if (g_philoDrunkChosen[i] == x) { g_philoDrunkChosen[i] = y; }
+        else if (g_philoDrunkChosen[i] == y) { g_philoDrunkChosen[i] = x; }
+        if (g_boffinActingSource[i] == x) { g_boffinActingSource[i] = y; }
+        else if (g_boffinActingSource[i] == y) { g_boffinActingSource[i] = x; }
+        if (g_hagCandSrc[i] == x) { g_hagCandSrc[i] = y; }
+        else if (g_hagCandSrc[i] == y) { g_hagCandSrc[i] = x; }
+        if (g_dsSrc[i] == x) { g_dsSrc[i] = y; }
+        else if (g_dsSrc[i] == y) { g_dsSrc[i] = x; }
+        if (g_grimView[i] == x) { g_grimView[i] = y; }
+        else if (g_grimView[i] == y) { g_grimView[i] = x; }
+    }
+    // -- 座位号队列 / 候选表：只把值里的 x ↔ y 重映射（不按格对调）--
+    for (i = 0; i <= 13; i += 1) {
+        if (g_boomBlastList[i] == x) { g_boomBlastList[i] = y; }
+        else if (g_boomBlastList[i] == y) { g_boomBlastList[i] = x; }
+        if (g_hatQ[i] == x) { g_hatQ[i] = y; }
+        else if (g_hatQ[i] == y) { g_hatQ[i] = x; }
+        if (g_polCand[i] == x) { g_polCand[i] = y; }
+        else if (g_polCand[i] == y) { g_polCand[i] = x; }
+    }
+    // -- 派生缓存：换完直接作废，下一次读取按新座位重算 --
+    for (i = 0; i < 196; i += 1) {
+        g_pairRole[i] = -2;
+        g_pairSubImp[i] = -1;
+    }
+    // 【间谍 / 寡妇抄录的魔典快照】（物理座位 * 14 + 格子）：列 = 被看的格子，跟着换座一起换列。
+    for (i = 0; i <= 13; i += 1) {
+        t = g_grimSnapMark[(i * 14) + x];
+        g_grimSnapMark[(i * 14) + x] = g_grimSnapMark[(i * 14) + y];
+        g_grimSnapMark[(i * 14) + y] = t;
     }
     // 【洗脑师 · 疯狂记账】跟着人一起搬家（用户 2026-11-10）
     BOTC_CerenSwapState(x, y);
@@ -97077,6 +97742,17 @@ void BOTC_SeatSwap (int x, int y) {
     if (x < 1 || x > 13 || y < 1 || y > 13 || x == y) {   // 【测试·换座位】允许格子 1（说书人格）
         return;
     }
+    // 【硬限制】（2026-12-25）：换座只有「玩家 ↔ 玩家直接互换」一种形态。
+    //   说书人座位（格子 1）、空位、假座位都不参与；两端都必须是有效玩家座位才继续。
+    if (x < 2 || x > 13 || y < 2 || y > 13) {
+        if (g_swapPickBy >= 2) {
+            BOTC_Notice(g_swapPickBy, "说书人座位不能参与换座；换座只能在两名玩家之间互换。");
+        }
+        return;
+    }
+    if (!BOTC_SeatSwapSeatValid(x) || !BOTC_SeatSwapSeatValid(y)) {
+        return;
+    }
     if (g_brewAskOpen && (g_brewAskBrewer == x || g_brewAskBrewer == y ||
         g_brewAskTarget == x || g_brewAskTarget == y)) {
         BOTC_BrewerWakeClose(g_brewAskTarget);
@@ -97175,6 +97851,10 @@ void BOTC_SeatSwap (int x, int y) {
         return;
     }
     // ⑥ 留档 + 重刷全场魔典（两格的名字都变了）
+    // 【日志 / 公聊 / 私聊座位号同步】（2026-12-25）：g_lab 属于格子，两个人换了编号；
+    //   已存的「玩家N」占位名必须一起互换，否则历史记录里会出现两个座号 / 张冠李戴。
+    //   放在 AfterSeatChange 之前：它会 bump g_chatVer，聊天窗随即按改好的原文重画。
+    BOTC_SeatSwapTextRebind(x, y);
     s = "【换座位】" + nx + " ↔ " + ny;
     BOTC_PmStore(g_teller, s);
     if (g_swapPickBy >= 1) {
@@ -97448,6 +98128,8 @@ void BOTC_BoardSwitch () {
 void BOTC_BoardOpen () {
     int i;
     g_introOn = false;
+    // 【换座位】（2026-12-25）：退回剧本选择时清掉所有进行中的换座选择 / 请求。
+    BOTC_SeatSwapClearAll();
     g_uiGuardN = 0;                // 【界面兜底】新一局重新计数，最多补 5 次
     DialogSetVisible(g_introDlg, PlayerGroupAll(), false);
     BOTC_ResetPlayerNames();
@@ -97925,6 +98607,8 @@ void BOTC_BoardFinish (int b) {
     BOTC_PhaseUiForceClose(false);
     // 【换说书人队列】（2026-12-12）：进入剧本时全部清空（含弹窗 / 选人列表）。
     BOTC_SwapQueueClear();
+    // 【换座位】（2026-12-25）：进剧本那一刻清掉旧选择状态；按钮由 BOTC_SeatSwapRender 放出。
+    BOTC_SeatSwapClearAll();
     // 【智能说书不支持的板子】（用户 2026-09-20）：最后一道保险。
     g_board = b;
     // 【暴风捕手（113）】（用户 2026-10-10）：内置板子一律保护异教领袖；自定义剧本（b == 7）用做板子时选的那个
@@ -125627,8 +126311,9 @@ void BOTC_ConfirmDeal () {
     //   改到游戏正式开始、进入首夜时由 BOTC_OpeningMarkSync() 统一结算。
     g_dealConfirmed = true;        // 记下「这一轮发牌确认过了」：正式开始时要用它校验
     g_swapUnlocked = false;        // 重新确认发放 → 再次锁上【换座位】（用户 2026-10-07）
-    BOTC_SwapCancelAll();          // 【撤回所有人在选的换座位】（用户 2026-10-11）
-    BOTC_BsBtnRender();            // 【发完牌立刻收掉【换座位】按钮】（用户 2026-10-07）
+    // 【确认发放不再关闭换座】（2026-12-25）：新窗口是「进入剧本后 → 开场倒计时前」，
+    //   确认发放仍在这个窗口内，进行中的换座请求继续有效；按钮显隐由 BOTC_SeatSwapRender 统一判断。
+    BOTC_BsBtnRender();
     BOTC_NoticeBox(g_teller, "已确认发放身份");
     // 【发放之后自动弹「游戏帮助」】（用户 2026-09-20）：让每个玩家立刻看到自己的角色能力
     //   【按坐的格子找人】（用户 2026-10-18）：换说书人之后玩家 1 也是玩家，别漏掉他
@@ -131552,7 +132237,7 @@ void BOTC_Init () {
     int p;
     int i;
     g_teller = 1;                 // 【换说书人】每局开始：说书人默认坐 1 号位（用户 2026-10-06）
-    g_swapOn = false;             // 【游戏配置 · 换座位】默认关闭，之后按说书人保存的配置恢复
+    g_swapOn = true;              // 【游戏配置 · 换座位】默认开启（2026-12-25 恢复），之后按说书人保存的配置恢复
     g_pmVisOn = false;            // 【默认不可见】（用户 2026-11-03）：私聊列表默认不向其他玩家公开
     g_cdHintLast = "";             // 【倒计时缓存】（用户 2026-11-04）：开局重置，保证第一帧一定写一次
     g_cdSubLast = "";

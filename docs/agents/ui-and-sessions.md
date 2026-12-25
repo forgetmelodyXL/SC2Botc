@@ -26,9 +26,23 @@
 - 剧本角色表与夜间行动顺序必须按玩家分别创建对话框；只保存每人偏移量但仍移动同一个
   共享窗口，会导致多人同时打开时拖动位置互相覆盖。
 - 判断某格是否为说书人使用 `g_who[p] == g_teller || p == 1`。
-- 换座位只在进入剧本后、确认发放前可用，入口由说书人账号的 `opts/swp` 控制。
-  与说书人格（格子 1）换位成功即等于说书人换人：必须先调用 `BOTC_HideSeatRelease()`，
-  再立刻走【切换板子】那套收尾回到选板页并解散全部私聊，不得继续在当前页面发牌。
+- 换座位（2026-12-25 恢复）只有「玩家 ↔ 玩家直接互换」一种形态：入口是左上角【换座位】按钮，
+  点一名玩家座位 → 对方 15 秒内点【同意】才互换，走 `BOTC_SeatAskStart` / `BOTC_SeatAskSend` /
+  `BOTC_SeatAskAnswer` / `BOTC_SeatAskTimeout`，真正交换仍是 `BOTC_SeatSwap`。
+  ① 窗口：进入剧本、取名结束（`BOTC_EnterScript` 洗完座）之后可用；【游戏正式开始】的 10 秒倒计时
+  （`g_startPending`）一出现就拒绝，点按钮只提示「开场倒计时开始后不能换座位」并调用
+  `BOTC_SeatSwapClearAll()` 清掉选座 / 待应答 / 请求框；正式开局后按钮收起。
+  ② 硬限制：两端都必须是有效玩家座位（格子 2..13 且在座真人）。说书人座位（格子 1）、空位、
+  假座位一律拦下并提示，不进入换座流程；说书人本人也不能发起。
+  ③ 确认发放不再关闭换座（`BOTC_ConfirmDeal` 只刷按钮显隐），窗口结束只认 10 秒倒计时。
+  ④ 换局 / 重开（`BOTC_ResetGameVars`）、退回剧本选择（`BOTC_BoardOpen`）、进入剧本
+  （`BOTC_BoardFinish`）、切阶段（`BOTC_SwapCancelAll`）都会清空换座状态。
+  ⑤ 与选剧本页【游戏配置 · 是否开启换座位】联动：开关状态只有一份 `g_swapOn`，读写仍走
+  `opts/swp`（缺 key 默认开启）。关掉时局内不显示【换座位】按钮，`BOTC_SeatAskStart` /
+  `BOTC_SeatAskSend` 都只回「换座位功能未开启。」，点座位不会写 `g_askFrom`；
+  换座进行中关掉开关由 `BOTC_SwapCfgClick` 立刻 `BOTC_SeatSwapClearAll()` 清掉选座 / 待应答 / 请求框。
+- 普通换座不再碰说书人格：格子 1 的交接只走【让位】的 `BOTC_TellerHandover`，
+  `BOTC_SeatSwap` 对 `x/y` 落在 1 的情况直接拦下，不会把整局清回选板页。
 - `g_hideSeat` 一律按**格子**口径使用（`BOTC_BuildSeatList()` 与 `BOTC_ShuffleSeats()` 一致）。
   说书人换人后要把幽灵格 `g_who[g_hideSeat]` 清 0、`g_hideSeat` 归零，
   否则重新洗座会漏玩家、座位表少一格。
@@ -645,10 +659,12 @@
 - 边界按钮要说话：token 面板首页【上一页】回「已经是第一页了。」、角色表末页【下一页】
   回「已经是最后一页了。」、无标记时【清除全部】回「这一格现在没有可以清除的标记。」，
   与夜序预览【上移 / 下移】的既有写法同口径。
-- 死 UI 已清理（2026-12-24）：伪装身份入口、炼金术士旧独立面板、教派提议旧面板、换座位申请、
-  申请当说书人、已停用的换说书人 / 下台 / 换座三个空对话框、旧独立提示框、选板页时段投票
+- 死 UI 已清理（2026-12-24）：伪装身份入口、炼金术士旧独立面板、教派提议旧面板、
+  申请当说书人、已停用的换说书人 / 下台两个空对话框、旧独立提示框、选板页时段投票
   （13 颗按钮）连同每拍文字刷新与走不到的点击分支一并删除；`g_hintLbl`、`BOTC_BuildCultChoice`、
-  `BOTC_CultVoteAt` 保留。选板页时段投票的残留统计（`BOTC_BvCount` / `BOTC_BvWinner` /
+  `BOTC_CultVoteAt` 保留。⚠ 换座位申请（`g_tsBtnDlg` / `g_askDlg` / `BOTC_BuildSeatAsk` /
+  `BOTC_SeatAsk*`）不在死 UI 之列：2026-12-25 已按新窗口与「玩家 ↔ 玩家」硬限制恢复启用。
+  选板页时段投票的残留统计（`BOTC_BvCount` / `BOTC_BvWinner` /
   `BOTC_BvReset`）、只写不读的 `g_setPmMin` / `g_setPubMin` / `g_setNomSec` 与 `g_bvPm` /
   `g_bvPub` / `g_bvNom` 也一并删除（2026-12-24 收尾）。旧角色表 `g_abDlg` / `g_abListDlg`
   标记为待确认：`g_abListIcon` 点击、`BOTC_AbilityRender` 与 `HideAllUI` 仍按句柄引用，
