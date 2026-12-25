@@ -730,6 +730,13 @@ int         g_alcBy;            // 猜的那个人（炼金术士座位，用于
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_alcBorrowBy;     // 【炼金术士(95)】每个座位借到的爪牙角色 + 1（0 = 还没定；支持多名持有者）
 bool[14]    g_alcChoice;        // 炼金声称的第一步：这个客户端正在选「间谍 / 寡妇」
+// ---- 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）----
+//   剧本同时含 95 与 150 时：随机配板把炼金术士的能力固定为召唤师、召唤师不再作为爪牙入场，
+//   首夜不弹「选择借到的爪牙」面板，直接私聊告知；能力只选恶魔角色，由说书人决定目标玩家。
+bool        g_alcSummonerDeal;  // 本局配板是否按这条相克执行（剧本同时含 95 与 150）
+bool        g_alcSummonerOn;    // 炼金术士的能力是否已经固定为召唤师（配板收尾写入）
+int         g_alcSummonerSeat;  // 固定为召唤师的炼金术士座位（0 = 无）
+bool        g_alcSummonerDone;  // 炼金术士是否已经做出选择（选完角色后死亡不再判邪恶胜）
 int[14]     g_goblinClaimDay;   // 【哥布林(99)】按格子记录：今天这个座位公开声明过（0 = 没声明）
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 bool[14]    g_goblinClaim;      // 今天这个座位声明过哥布林（同一天每人一次，任何人可声称）
@@ -4419,7 +4426,6 @@ bool   BOTC_SummonerLmCheck (int target, int role);
 void   BOTC_SummonerSummon (int p, int target, int role);
 bool   BOTC_SummonerCanUseRole (int role);
 void   BOTC_SummonerGridCatalog (int p);
-bool   BOTC_SummonerRoleOnField (int role);
 int    BOTC_SummonerAliveDemonN ();
 void   BOTC_SummonerDeathJudge ();
 void   BOTC_OgreResolve (int p, int target);
@@ -5553,6 +5559,13 @@ void   BOTC_AlchemistAsk (int p);              // 【炼金术士 × 间谍/寡�
 void   BOTC_AlchemistPickRole (int p, int role); // 记下第一步选择，再进入点座位阶段
 void   BOTC_AlchemistGuess (int p, int role); // 【炼金术士 × 间谍/寡妇】：结算猜测并记录下一夜强制目标
 void   BOTC_AlcBorrowOpen (int p);             // 【炼金术士(95) 本体】：弹只列爪牙的网格，让说书人挑他借到哪一只
+// 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：配板固定 / 首夜告知 / 死亡判负 与判断入口。
+void   BOTC_AlcSummonerDealPrepare ();
+void   BOTC_AlchemistSummonerEnsure ();
+bool   BOTC_AlcSummonerJinx ();
+bool   BOTC_AlcSummonerForced (int q);
+void   BOTC_AlcSummonerPickResolve (int p, int role);
+bool   BOTC_AlcSummonerDeathJudge ();
 bool   BOTC_HasAbility (int q, int role);      // 【统一判定】这个座位到底有没有 X 这个能力（真身 / 哲学家70 / 食人族97 / 炼金术士119）
 string BOTC_CustomCatName (int cat);
 int    BOTC_CustomBankCount (bank bk, string sec, bool bak);   // 【存档】这个 bank 的某个章节里存了几个角色
@@ -23711,7 +23724,9 @@ string BOTC_LmStartErr () {
             demonN = demonN + 1;
         }
     }
-    if (demonN > 0 || BOTC_RoleInPlay(83) || BOTC_RoleInPlay(150)) {
+    // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25 纠偏）：能力在炼金术士身上、开局同样 0 恶魔，
+    //   按召唤师的规则内状态放行（150 本身不在真身表里，BOTC_RoleInPlay(150) 覆盖不到）。
+    if (demonN > 0 || BOTC_RoleInPlay(83) || BOTC_RoleInPlay(150) || BOTC_AlcSummonerJinx()) {
         return "";
     }
     if (BOTC_LmSetupOk()) {
@@ -23758,7 +23773,8 @@ void BOTC_LmDetectNoDemon () {
         return;
     }
     // 无神论局本来就没有邪恶角色，召唤师局已在上面的等待状态里放过，都不提示。
-    if (BOTC_RoleInPlay(83) || BOTC_RoleInPlay(150)) {
+    // 【相克 · 炼金术士 × 召唤师】同理：召唤师能力在炼金术士身上，也不按小怪宝处理、不提示。
+    if (BOTC_RoleInPlay(83) || BOTC_RoleInPlay(150) || BOTC_AlcSummonerJinx()) {
         return;
     }
     slotN = BOTC_LmMinionSlots();
@@ -24521,6 +24537,13 @@ void BOTC_ResetGameVars () {
         g_philoRoleBy[i] = 0;
         g_philoDrunkChosen[i] = 0;  // 【哲学家醉酒目标】（用户 2026-11-29）：换局一起清空
         g_alcBorrowBy[i] = 0;
+        // 【相克 · 炼金术士 × 召唤师】换局一起清掉固定状态（配板会在收尾重新写入）
+        if (i == 2) {
+            g_alcSummonerDeal = false;
+            g_alcSummonerOn = false;
+            g_alcSummonerSeat = 0;
+            g_alcSummonerDone = false;
+        }
         // 【-laugh 个人冷却】（用户 2026-11-13）：新一局清掉个人冷却与连续使用计数
         g_laughPCd[i] = 0;
         g_laughPStreak[i] = 0;
@@ -75131,27 +75154,6 @@ void BOTC_PoAskAnswer (int p, bool use) {
     BOTC_Notice(BOTC_SeatPid(p), "选择一名玩家");
 }
 
-// 【召唤师 · 该恶魔是否已在场】（用户 2026-12-23）：任一存活恶魔的真身就是所选角色
-//   → 本次召唤无事发生。只看真身与死亡口径，不看显示身份 / 认知覆盖；死亡恶魔不占名额。
-bool BOTC_SummonerRoleOnField (int role) {
-    int q;
-    if (!BOTC_RoleIdValid(role)) {
-        return false;
-    }
-    for (q = 2; q <= 13; q += 1) {
-        if (!g_seatOn[q]) {
-            continue;
-        }
-        if (BOTC_SeatDead(q)) {
-            continue;
-        }
-        if (BOTC_SeatTrueRole(q) == role) {
-            return true;
-        }
-    }
-    return false;
-}
-
 // 【召唤师 · 场上存活恶魔数】（用户 2026-12-23）：只看真身阵营 3、只看结算意义上的存活。
 //   与召唤成功后「存活恶魔 ≥ 2 才进入生死无常」同一口径。
 int BOTC_SummonerAliveDemonN () {
@@ -75326,12 +75328,8 @@ void BOTC_SummonerSummon (int p, int target, int role) {
         DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), false);
         return;
     }
-    // 【该恶魔已在场 · 本次召唤无效】（用户 2026-12-23）：任一存活恶魔的真身就是这只恶魔时，
-    //   不写身份、不弹后续面板，只私聊说书人一条说明；与麻脸巫婆「角色已在场 → 无事发生」同口径。
-    if (BOTC_SummonerRoleOnField(role)) {
-        BOTC_PmStore(g_teller, "【召唤师】该恶魔已在场，本次召唤无效（" + g_roleName[role] + " 已由一名存活恶魔占据）。身份与后续面板都没有变化。");
-        return;
-    }
+    // 【任何恶魔角色都可选 · 允许与场上恶魔重复】（用户 2026-12-25）：召唤师的能力描述里没有「不能选择在场恶魔」，
+    //   所以这里不再用「该恶魔已在场」挡选角 —— 选定即生效；重复出现同名恶魔时由 BOTC_SummonerDeathJudge 按存活恶魔数判「生死无常」。
     targetWasDead = BOTC_SeatDead(target);
     // 【圣洁之魂（89）】（用户 2026-11-08）：邪恶名额已满时不能再创造新的邪恶恶魔。
     if (BOTC_HolySoulBlocks(target)) {
@@ -75497,6 +75495,23 @@ void BOTC_ComboResolve (int p) {
     }
     t = g_skillT1[p];
     role = g_skillRoleSel[p] - 1;
+    // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：只选恶魔角色、不选玩家，
+    //   结算交给 BOTC_AlcSummonerPickResolve（由说书人决定哪名玩家变成邪恶恶魔）；不要求目标1。
+    if (r == 150 && BOTC_AlcSummonerForced(p)) {
+        if ((role < 0 || role > 174)) {
+            BOTC_Notice(BOTC_SeatPid(p), "请先选择一个恶魔角色。");
+            return;
+        }
+        BOTC_TellSkillChoice(p, -1);
+        g_skillPicking[p] = false;
+        g_skillT1[p] = 0;
+        g_skillT2[p] = 0;
+        g_skillT3[p] = 0;
+        g_skillRoleSel[p] = 0;
+        DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), false);
+        BOTC_AlcSummonerPickResolve(p, role);
+        return;
+    }
     if (t < 2 || t > 13) {
         BOTC_Notice(BOTC_SeatPid(p), "先选择目标1。");
         return;
@@ -80760,7 +80775,9 @@ void BOTC_WakeApply (int q, bool manual) {
     // 【酒鬼 / 提线木偶 版本也要弹】（用户 2026-10-13）：这里原来判**真身** 95 ----
     //   可酒鬼(14) / 提线木偶(93) 的魔典上写的是「炼金术士」，真身并不是 95 → 他们永远拿不到这个面板。
     //   本函数里 r 就是「魔典上写的身份」（他以为自己是的那只），按 r 判才对。
-    if (r == 95 && !g_boffinActing[q] && !g_bnestActing[q] && BOTC_ActingIsFirstNight(q)) {
+    //   【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：能力已经在配板收尾固定为召唤师并直接告知，
+    //   首夜不再让说书人挑「借到哪只爪牙」，这里跳过弹窗（BOTC_AlcSummonerForced 判真身 95）。
+    if (r == 95 && !g_boffinActing[q] && !g_bnestActing[q] && BOTC_ActingIsFirstNight(q) && !BOTC_AlcSummonerForced(q)) {
         BOTC_AlcBorrowOpen(q);
     }
     // 【横行霸道 · 将军(96)】（用户 2026-10-03）：**每夜**唤醒他时都弹面板（说书人三选一：善良优势 / 邪恶优势 / 均势）
@@ -80818,7 +80835,7 @@ void BOTC_WakeApply (int q, bool manual) {
     // ===== 【横行霸道 · 新角色的唤醒动作】=====（用户 2026-10-03）
     //   挂在这行后面 = 每次唤醒（自动/手动）都一定会跑到，跟教父首夜那条不同（那条只在首夜跑）。
     //   ① 炼金术士(95)：首夜弹「只列爪牙」的网格，让说书人替他挑借到哪一只
-    if (r == 95 && !g_boffinActing[q] && !g_bnestActing[q] && BOTC_ActingIsFirstNight(q)) {  // 【按魔典上写的身份判】（用户 2026-10-13）
+    if (r == 95 && !g_boffinActing[q] && !g_bnestActing[q] && BOTC_ActingIsFirstNight(q) && !BOTC_AlcSummonerForced(q)) {  // 【按魔典上写的身份判】（用户 2026-10-13；炼金术士×召唤师见上）
         BOTC_AlcBorrowOpen(q);
     }
     // 【科学怪人（132）】每夜手动重新唤醒都从身份网格重新选能力，再选接收者。
@@ -81584,6 +81601,12 @@ void BOTC_SkillRender (int p) {
         libNtve_gf_SetDialogItemText(g_skillTitle[p], StringToText("选择一名玩家和一个角色"), BOTC_SeatGroup(p));
         DialogControlSetPosition(g_skillSlotA[p], BOTC_SeatGroup(p), c_anchorTopLeft, 27, 54);
         DialogControlSetVisible(g_skillSlotA[p], BOTC_SeatGroup(p), true);
+        // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：能力只选恶魔角色、不选玩家，
+        //   目标1 槽整块不显示，标题改成「选择一个恶魔角色（不选玩家）」。
+        if (r == 150 && BOTC_AlcSummonerForced(p)) {
+            libNtve_gf_SetDialogItemText(g_skillTitle[p], StringToText("选择一个恶魔角色（不选玩家）"), BOTC_SeatGroup(p));
+            DialogControlSetVisible(g_skillSlotA[p], BOTC_SeatGroup(p), false);
+        }
         if (g_skillT1[p] > 0) {
             libNtve_gf_SetDialogItemText(g_skillSlotA[p], StringToText("目标1：") + BOTC_PlayerNameText(g_skillT1[p]), BOTC_SeatGroup(p));
         }
@@ -85688,7 +85711,8 @@ void BOTC_SkillConfirmCore (int p) {
     if ((r < 0 || r > 174)) {
         return;
     }
-    if (g_skillT1[p] <= 0) {
+    // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：他这一步只选恶魔角色、不选玩家 → 不要求目标。
+    if (g_skillT1[p] <= 0 && !(BOTC_ActRoleOf(p) == 150 && BOTC_AlcSummonerForced(p))) {
         BOTC_NoticeSub(BOTC_SeatPid(p), "先选好目标再确认。");
         return;
     }
@@ -91848,6 +91872,11 @@ void BOTC_CheckWin () {
     }
     // 【食人魔（148）· 挚友】（用户 2026-11-11）：判胜前先让食人魔的阵营追上朋友的最新阵营。
     BOTC_OgreFriendSync();
+    // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：他在做出选择之前死亡 → 邪恶阵营获胜。
+    //   只认「确定死亡」（红叉 + 真的死了），夜里刚记的死亡留到天亮公布后再结算，与其它判胜口径一致。
+    if (BOTC_AlcSummonerDeathJudge()) {
+        return;
+    }
     // 【哥布林(99) 兜底判胜】（用户 2026-10-23 更正）：
     //   必须明确记录为「处决」（g_deadKind == 3）才能触发。
     //   用【死亡标记】打红叉，或其它死亡 token，都不算处决，不得触发哥布林胜利。
@@ -119774,6 +119803,132 @@ bool BOTC_MarionetteFakeIs (int role) {
     return false;
 }
 
+// 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：剧本同时含炼金术士（95）与召唤师（150）时，
+//   随机配板阶段就把炼金术士的能力固定为召唤师，召唤师不再作为爪牙入场；开局同样 0 恶魔（见 BOTC_SummonerInitialSetup），
+//   前两天没有恶魔不结束，第三个夜晚之后交给通用的「场上无恶魔」判善良胜。
+//   首夜不再让说书人挑「炼金术士借到哪只爪牙」，配板收尾直接私聊告知炼金术士获得的是召唤师。
+//   能力使用只选恶魔角色、不选玩家，由说书人决定哪名玩家变成邪恶恶魔（见 BOTC_AlcSummonerPickResolve）；
+//   他在做出选择之前死亡 → 邪恶阵营获胜（见 BOTC_AlcSummonerDeathJudge）。
+// 【配板准备】只决定「本局是否按这条相克执行」，并清掉上一局的固定状态。
+void BOTC_AlcSummonerDealPrepare () {
+    g_alcSummonerDeal = false;
+    g_alcSummonerOn = false;
+    g_alcSummonerSeat = 0;
+    g_alcSummonerDone = false;
+    // 「板上同时有炼金术士和召唤师」才成立：只有炼金术士（板 8）/ 只有召唤师（板 18、20）都不触发。
+    if (BOTC_BoardHasRole(95) && BOTC_BoardHasRole(150)) {
+        g_alcSummonerDeal = true;
+    }
+}
+
+// 【能力固定是否已生效】（相克口径）：配板收尾写入后为真，第二局 / 换板由配板准备清零。
+bool BOTC_AlcSummonerJinx () {
+    return (g_alcSummonerOn && g_alcSummonerSeat >= 2 && g_alcSummonerSeat <= 13);
+}
+
+// 【这一格是不是「固定获得召唤师能力」的炼金术士】：按真身判定，酒鬼 / 提线木偶 / 悟道者的假炼金术士不算。
+bool BOTC_AlcSummonerForced (int q) {
+    if (!BOTC_AlcSummonerJinx()) {
+        return false;
+    }
+    if (q < 2 || q > 13 || q != g_alcSummonerSeat) {
+        return false;
+    }
+    return (BOTC_SeatTrueRole(q) == 95);
+}
+
+// 【配板收尾 · 固定炼金术士的能力】（用户 2026-12-25）：随机配板与确认发放都会调用；
+//   幂等，已经固定过就直接返回。真身酒鬼 / 提线木偶占了炼金术士牌时按「借不到能力」处理，不改魔典标记。
+void BOTC_AlchemistSummonerEnsure () {
+    int q;
+    int s;
+    if (!g_alcSummonerDeal) {
+        return;
+    }
+    if (BOTC_AlcSummonerJinx()) {
+        return;
+    }
+    // 只认真正在座的炼金术士：酒鬼 / 提线木偶 / 悟道者「以为自己是炼金术士」的那一格不算。
+    s = 0;
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) {
+            continue;
+        }
+        if (BOTC_SeatTrueRole(q) != 95) {
+            continue;
+        }
+        s = q;
+        break;
+    }
+    if (s < 2) {
+        BOTC_PmStore(g_teller, "【炼金术士×召唤师】本局没有发出真身炼金术士 → 这条相克不生效（召唤师已按相克不参与爪牙抽取）。");
+        return;
+    }
+    g_alcSummonerOn = true;
+    g_alcSummonerSeat = s;
+    g_alcSummonerDone = false;
+    // 与说书人手动选「召唤师」的口径一致：借用记录写 150、打「是炼金术士」token 123、魔典标记改成召唤师。
+    g_alcBorrowBy[s] = 151;
+    g_tokOn[(((g_teller * 14) + s) * 256) + 123] = true;
+    if (g_faceShow[s] != 96 && g_grantRoleBy[s] != 96) {
+        g_mark[(g_teller * 14) + s] = 151;
+    }
+    BOTC_SeatStateSync();
+    BOTC_GrimRender(g_teller);
+    BOTC_GrimRender(g_who[s]);
+    // 首夜不再弹「选择借到的爪牙」面板，直接告知本人他获得的能力。
+    BOTC_InfoSeat(s, "【信息】你得知召唤师");
+    BOTC_PmStore(g_teller, "【炼金术士×召唤师】" + BOTC_NameStr(s) + " 的炼金术士能力固定为【召唤师】（已打「是炼金术士」标记、魔典标记改成召唤师）；首夜不再给他选能力。");
+    BOTC_PmStore(g_teller, "【炼金术士×召唤师】召唤师不在爪牙池内，开局与召唤师本人一样 0 恶魔（初始恶魔位已换成镇民），前两天没有恶魔不结束；他不获得伪装。第三夜他只选恶魔角色，由你决定哪名玩家变成邪恶恶魔：天亮时场上没有存活恶魔就按通用「无恶魔」判善良胜；若他在选择之前死亡，邪恶阵营获胜。");
+}
+
+// 【相克 · 炼金术士 × 召唤师 · 能力结算】（用户 2026-12-25）：只选恶魔角色、不选玩家；
+//   选定后由说书人决定目标玩家（与「召唤师 × 罂粟种植者」同一口径，只说书人私聊 + 待办记录）。
+void BOTC_AlcSummonerPickResolve (int p, int role) {
+    if (!BOTC_AlcSummonerForced(p)) {
+        return;
+    }
+    if (!BOTC_SummonerCanUseRole(role)) {
+        if (g_nightNum == 2) {
+            BOTC_Notice(BOTC_SeatPid(p), "第二个夜晚只能召唤普卡或剧本中的典狱长。");
+        }
+        else {
+            BOTC_Notice(BOTC_SeatPid(p), "请选择一个恶魔角色。");
+        }
+        return;
+    }
+    // 【消耗口径 · 用户 2026-12-25 纠偏】只要选的是合法恶魔角色，这一次选择就用掉能力；
+    //   任何恶魔角色都可选（允许与场上恶魔重复，不再按「已在场」挡），只有中毒 / 醉酒才不生效，但仍消耗。
+    g_alcSummonerDone = true;
+    g_summonerDone = true;
+    g_summonerPending = false;         // 不再按「等待召唤」拦住无恶魔判胜，交给通用口径
+    if (!BOTC_AbilityWorks(p, 150)) {
+        BOTC_PmStore(g_teller, "【炼金术士×召唤师】" + BOTC_NameStr(p) + " 中毒/醉酒：这一次召唤没有创造恶魔（能力已消耗，不会再选一次）。");
+        return;
+    }
+    BOTC_PmStore(g_teller, "【炼金术士×召唤师】" + BOTC_NameStr(p) + " 选择了恶魔角色「" + g_roleName[role] + "」：请说书人决定哪名玩家变成邪恶的" + g_roleName[role] + "（在魔典上改身份）。");
+    BOTC_PmStore(g_teller, "【炼金术士×召唤师】改完身份前场上仍无恶魔；若天亮时仍没有存活的恶魔，按通用的「场上无恶魔」判善良胜。允许与场上已存的同名恶魔共存；出现第二名存活恶魔时按「生死无常」处理。");
+}
+
+// 【相克 · 炼金术士 × 召唤师 · 选择前死亡 → 邪恶阵营获胜】（用户 2026-12-25）：
+//   与召唤师本职「没能创造恶魔 → 善良胜」相反，这条相克明确定为邪恶胜；只在「确定死亡」后判定，
+//   夜里刚记下的死亡留到天亮公布后再结算（与其它判胜口径一致）。
+bool BOTC_AlcSummonerDeathJudge () {
+    if (!BOTC_AlcSummonerJinx() || g_alcSummonerDone) {
+        return false;
+    }
+    if (!g_started || g_gameOver) {
+        return false;
+    }
+    if (!BOTC_SettledDead(g_alcSummonerSeat)) {
+        return false;
+    }
+    g_alcSummonerDone = true;
+    BOTC_PmStore(g_teller, "【炼金术士×召唤师】" + BOTC_NameStr(g_alcSummonerSeat) + " 在选择恶魔之前死亡 → 邪恶阵营获胜。");
+    BOTC_ShowWin(1, "拥有召唤师能力的炼金术士在选择之前死去，", "邪恶阵营获胜。");
+    return true;
+}
+
 // 【炼金术士 × 提线木偶】（用户 2026-11-12）：炼金术士在场时提线木偶有 25% 概率登场。
 //   随机配板不会主动抽 93，触发时把一名普通爪牙的牌换成提线木偶（仍占爪牙名额）；
 //   假身份与邻座由 BOTC_MarionetteRoleSync / BOTC_MarionetteSeatAlign 接着处理。
@@ -119987,6 +120142,11 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
         if (BOTC_ActorJinxUsedConflict(r)) {
             continue;
         }
+        // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：剧本同时含 95 与 150 时召唤师不在场，
+        //   爪牙抽取一律跳过 150（不再走下面的 5% 判定）。
+        if (r == 150 && g_alcSummonerDeal) {
+            continue;
+        }
         // 【召唤师（150）· 随机配板 5%】（用户 2026-12-23）：含召唤师的剧本不再必出；
         //   与无神论者局的莽夫（37）/ 政客（97）/ 异教领袖（106）/ 食人魔（148）同一口径：
         //   候选出现时 95% 跳过，只有 5% 进入本轮抽取。只影响随机配板，手动配板 / 改身份不受影响。
@@ -120054,6 +120214,10 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
             if (r == 38) {
                 continue;                        // 疯子只由 BOTC_Deal 的 10% 判定放入，兜底不得绕过
             }
+            // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：召唤师不在场，兜底也不得抽 150。
+            if (r == 150 && g_alcSummonerDeal) {
+                continue;
+            }
             // 【召唤师（150）· 5% 兜底也不绕过】（用户 2026-12-23）：候选只剩他时仍按 5% 判定。
             if (r == 150) {
                 if (RandomInt(1, 100) > 5) {
@@ -120098,6 +120262,10 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
                 continue;
             }
             if (g_scrUsed[r] && !(g_athDeal && !BOTC_DealRoleSingleton(r))) {
+                continue;
+            }
+            // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：召唤师不在场，兜底也不得抽 150。
+            if (r == 150 && g_alcSummonerDeal) {
                 continue;
             }
             // 【召唤师（150）· 5% 兜底也不绕过】（用户 2026-12-23）：候选只剩他时仍按 5% 判定。
@@ -120161,6 +120329,10 @@ int BOTC_PickBoardLastResort (int t, int exclude) {
             if (g_scrUsed[r] && (pass == 0 || BOTC_DealRoleSingleton(r))) {
                 continue;
             }
+            // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：召唤师不在场，补位也不得抽 150。
+            if (r == 150 && g_alcSummonerDeal) {
+                continue;
+            }
             // 【召唤师（150）· 5% 补位同样受限】（用户 2026-12-23）：不能靠兜底把 150 变成必出。
             if (r == 150) {
                 if (RandomInt(1, 100) > 5) {
@@ -120216,6 +120388,9 @@ void BOTC_SummonerInitialSetup () {
     if (s < 2) {
         return;
     }
+    // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25 纠偏）：这条相克与召唤师本人同一开局口径 ——
+    //   召唤师能力在炼金术士身上，所以照常走「移除初始恶魔 → 补一名镇民 → 置待召唤」，
+    //   本局开局 0 恶魔；不另立一套「保留一个在场恶魔」的写法。
     d = BOTC_FindDemon();
     if (d >= 2) {
         pick = -1;
@@ -121416,6 +121591,9 @@ void BOTC_SetupAdjustRun (int ocTarget) {
     }
     // 卡扎力 / 召唤师：先改阵营结构，再谈认知卡与邻座。
     BOTC_KazaliCompositionApply(ocTarget);
+    // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25 纠偏）：先把炼金术士的能力固定成召唤师，
+    //   再跑召唤师初始化 —— 它会认出这一格、照常移除初始恶魔并置待召唤，本局开局 0 恶魔。
+    BOTC_AlchemistSummonerEnsure();
     BOTC_SummonerInitialSetup();
     // 炼金术士 × 提线木偶：提线木偶可能被强制登场。
     BOTC_AlchemistMarionetteEnsure();
@@ -121609,6 +121787,10 @@ void BOTC_Deal () {
     if (BOTC_BoardHasRole(83) && BOTC_DealAtheistKeep(5)) {
         g_athDeal = true;
     }
+    // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：剧本同时含 95 与 150 时，
+    //   本局炼金术士的能力固定为召唤师、召唤师不参与爪牙抽取（见 BOTC_PickBoardRoleKind / LastResort）；
+    //   真正的固定动作与告知在配板收尾 BOTC_AlchemistSummonerEnsure。
+    BOTC_AlcSummonerDealPrepare();
     poppy = 0;                     // 重新发牌：军团局的罂粟种植者标记先清掉
     bounty = 0;                    // 重新发牌：军团局的赏金猎人标记先清掉
     // 【随机发牌 · 清空上一次的提示】（用户 2026-11-04 / 2026-11-06）：反复随机发牌不把说书人私聊窗刷满
@@ -124196,6 +124378,9 @@ void BOTC_ConfirmDeal () {
     // 【发放前先整圈重排】（用户 2026-11-21）：只调 BuildSeatList 不会刷新 g_seatOn；洗座 / 有玩家
     //   在选剧本页退出之后，g_seatOn 可能还指着旧座位，导致开局标记和死亡结算跳过真正的在座玩家。
     BOTC_GrimRelayout();
+    // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：确认发放这一刻再兜一次（幂等），
+    //   保证手工改过座位之后炼金术士的召唤师能力与魔典标记仍然成立。
+    BOTC_AlchemistSummonerEnsure();
     BOTC_SummonerInitialSetup();
     BOTC_XaanSetupSync();          // 【限】初始外来者数量在确认发放的这一刻锁定
     for (q = 2; q <= 13; q += 1) {
@@ -124375,6 +124560,10 @@ bool BOTC_BluffTgtNeed () {
 //   原【发送给所有恶魔】改为发给场上的召唤师。只看真身阵营，不看显示身份。
 bool BOTC_BluffSummonerMode () {
     int q;
+    // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：他不获得伪装 → 不把炼金术士当成召唤师收件人。
+    if (BOTC_AlcSummonerJinx()) {
+        return false;
+    }
     if (BOTC_SummonerSeat() < 2) {
         return false;
     }
@@ -124440,6 +124629,11 @@ void BOTC_BluffFirstNightReminder () {
     any = false;
     line = "【首夜不在场身份】本局需要发放的不在场身份：";
     dm = BOTC_EvilSeatAt(1);
+    // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：他不获得伪装，且本局开局 0 恶魔 →
+    //   既不给炼金术士，也没有恶魔可收，只留一条说明。
+    if (BOTC_AlcSummonerJinx() && dm < 2) {
+        BOTC_PmStore(g_teller, "【相克 · 炼金术士 × 召唤师】炼金术士不获得伪装：本局首夜不用给他发放不在场身份。");
+    }
     if (dm >= 2) {
         any = true;
         line = line + "给所有恶魔玩家发放 3 个不在场善良身份；";
@@ -125540,6 +125734,10 @@ void BOTC_BluffSendToDemons () {
                 continue;
             }
             if (!BOTC_HasAbility(q, 150)) {
+                continue;
+            }
+            // 【相克 · 炼金术士 × 召唤师】炼金术士不获得伪装（兜底：即使手动进来也不发给他）。
+            if (BOTC_AlcSummonerForced(q)) {
                 continue;
             }
             BOTC_BluffGiveTo(q, g_bluffPick[0], g_bluffPick[1], g_bluffPick[2]);

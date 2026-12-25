@@ -89,7 +89,7 @@
 - 召唤师等待召唤时不得触发小怪宝开局检测；只有实际召唤出小怪宝时，才通过 `BOTC_SummonerLmCheck()` 进入小怪宝结算。
 - 召唤师第二夜可召唤普卡并替代第三夜；只有这一种情况允许第二夜行动。
 - 召唤师从全部有效恶魔角色中选择，不限制为当前板子已经登记的角色。
-- 召唤师选择恶魔时，若该恶魔的真身已由任一存活恶魔占着，本次召唤无事发生：不写身份、不弹后续面板、不消耗召唤，只给说书人一条「该恶魔已在场，本次召唤无效」私聊；同一角色但那只恶魔已死亡、或换成别的恶魔角色时，照常创造（`BOTC_SummonerRoleOnField()`）。
+- 召唤师选角不再挡「在场恶魔」（2026-12-25）：任何恶魔角色都可选、允许与场上已有恶魔重复，选定即写身份并消耗召唤；同名恶魔共存时按 `BOTC_SummonerAliveDemonN()` ≥ 2 进入「生死无常」。
 - 召唤成功后只要场上存活恶魔 ≥ 2 就进入「生死无常」（先阻止恶魔死亡、再说书人造成额外死亡两轮面板），不要求麻脸巫婆在场，判定只看存活恶魔数（`BOTC_SummonerAliveDemonN()` / `BOTC_SummonerDeathJudge()`）。
 - 召唤师与麻脸巫婆同夜各自造出新恶魔时合并成一次判定、一轮面板：`g_hagJudgeNight` 记当前夜次，`BOTC_HagPhase1Open()` 开口即记账，同一夜再有人造恶魔只记私聊、不重复弹窗；跨夜由 `BOTC_NightSkillReset()` 清零。
 - 首夜「不在场身份」面板：场上只有召唤师、没有恶魔时，原【发送给所有恶魔】改发召唤师（`BOTC_BluffSummonerMode()` / `BOTC_BluffSendToDemons()`），面板右上按钮文案由 `BOTC_BluffSendBtnText()` 按实际接收对象给出：只有一个接收对象时写「发送给所有恶魔」/「发送给召唤师」，有爪牙 / 疯子 / 隐士任一项时固定写「打开发送不在场角色面板」（不再拼多角色长串、不出现省略号）；无召唤师或场上已有恶魔时保持原行为，3 个身份的校验与回执不变。
@@ -99,6 +99,7 @@
 - 配板 / 发牌阶段不播报召唤师「无初始恶魔」说明（2026-12-24）：`BOTC_SummonerInitialSetup()` 只保留「恶魔位换镇民」与待召唤标记，随机配板 `BOTC_Deal()`、手动配板 `BOTC_RsApply()`、确认发放 `BOTC_ConfirmDeal()`（后两条经 `BOTC_SetupAdjustRun()` 共用）都不再写这条规则解释；「配置调整：移除初始恶魔 / 找不到可替换的镇民」两条动作回执保留。召唤师「无初始恶魔 / 第三夜前不因无恶魔判善良胜」的判断仍在 `BOTC_SummonerWaiting()`，召唤失败判胜与局内播报仍按上一条 `BOTC_SummonerFail()` / `BOTC_CheckWin()` 的口径，本次只删播报。回归脚本：`tools/tests/test_summoner_150.py`（含 `BOTC_SummonerWaiting()` 四种状态的行为用例）。
 - 反方向同理：麻脸巫婆（`BOTC_HagApplyReal` → `BOTC_SetSeatRole`）、理发师或说书人把假死中的僵怖换成另一种恶魔时，必须保留 `g_zombFake` 与 token 58（只清已真死座位的 `g_zombUsed`）：新恶魔照常被 `BOTC_CanWakeAt` 唤醒、击杀与使用能力，`BOTC_SeatRegDead` 仍按已死登记；只有真正再死一次（`BOTC_MarkDeadPlainCore` / `BOTC_MarkDeathRowTokCore` 落账前）才撤掉假死并计入 `BOTC_SettledDead`。
 
+- 相克 · 炼金术士（95）× 召唤师（150）（2026-12-25 · 三条纠偏后定稿）：剧本同时含 95 与 150 时，随机配板 `BOTC_PickBoardRoleKind()` / `BOTC_PickBoardLastResort()` 四处抽取一律跳过 150；配板收尾 `BOTC_AlchemistSummonerEnsure()`（排在 `BOTC_SummonerInitialSetup()` 之前、幂等）把真身 95 的能力固定为召唤师（借用记录 150、token 123、魔典标记 150、直接私聊告知）；**开局与召唤师同一口径 0 恶魔**（`BOTC_SummonerInitialSetup()` 不提前返回，`BOTC_LmStartErr()` / `BOTC_LmDetectNoDemon()` 用 `BOTC_AlcSummonerJinx()` 放行），前两天无恶魔不结束；首夜两处 `BOTC_AlcBorrowOpen()` 都被拦下；**不获得伪装**（`BOTC_BluffSummonerMode()` 返回假、`BOTC_BluffSendToDemons()` 跳过该座位）；第三夜只选恶魔角色、不选玩家（面板隐藏目标1、确认不要求目标），由说书人改身份决定目标；**合法选择一律消耗** —— 中毒 / 醉酒、所选恶魔已在场都「不生效但消耗」；之后按通用无恶魔口径判胜：天亮时没有存活恶魔 → `BOTC_CheckWin()` 用通用文案判善良胜，有恶魔存活则不判；「选择完成前确定死亡 → 邪恶胜」（`BOTC_AlcSummonerDeathJudge()`）保留且先于通用判胜。回归脚本：`tools/tests/test_alchemist_summoner_jinx.py`。
 ### 熊孩子
 
 - 熊孩子的“捣蛋”只标记真实拥有所选镇民角色的玩家，不标记借用能力者。
