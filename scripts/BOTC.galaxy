@@ -737,6 +737,16 @@ bool        g_alcSummonerDeal;  // 本局配板是否按这条相克执行（剧
 bool        g_alcSummonerOn;    // 炼金术士的能力是否已经固定为召唤师（配板收尾写入）
 int         g_alcSummonerSeat;  // 固定为召唤师的炼金术士座位（0 = 无）
 bool        g_alcSummonerDone;  // 炼金术士是否已经做出选择（选完角色后死亡不再判邪恶胜）
+// ---- 【炼金术士 · 设置阶段型爪牙能力】（用户 2026-12-25）----
+//   剧本含 95 且同时含 20 / 39 / 126 / 147 之一时，随机配板阶段就随机固定他本局获得哪一个，
+//   并把该能力的设置阶段数量效果真正落到座位上；开局配比校验读同一份记录。
+//   与「炼金术士 × 召唤师」相克互斥：同一局只命中一条。
+int         g_alcStageBy;       // 固定的设置阶段爪牙能力 + 1（0 = 本局没有 / 还没随机）
+int         g_alcStageSeat;     // 持有该能力的真身炼金术士座位（0 = 还没落位）
+bool        g_alcStageGfPlus;   // 获得教父能力时的方向：true = 外来者 +1 / false = -1
+int         g_alcStageOut;      // 该能力实际生效的外来者增量（-99 = 限的任意数量）
+bool        g_alcStageDone;     // 本局是否已做过名额校准（防重复调整）
+bool        g_alcStageGrant;    // 本局是否已发放能力并告知（防重复私聊）
 int[14]     g_goblinClaimDay;   // 【哥布林(99)】按格子记录：今天这个座位公开声明过（0 = 没声明）
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 bool[14]    g_goblinClaim;      // 今天这个座位声明过哥布林（同一天每人一次，任何人可声称）
@@ -5566,6 +5576,10 @@ bool   BOTC_AlcSummonerJinx ();
 bool   BOTC_AlcSummonerForced (int q);
 void   BOTC_AlcSummonerPickResolve (int p, int role);
 bool   BOTC_AlcSummonerDeathJudge ();
+// 【炼金术士 · 设置阶段型爪牙能力】（用户 2026-12-25）：配板随机固定 → 数量效果落座 → 发放能力。
+bool   BOTC_AlchemistStageBranch ();
+bool   BOTC_AlchemistStageHas (int role);
+void   BOTC_AlchemistStageEnsure ();
 bool   BOTC_HasAbility (int q, int role);      // 【统一判定】这个座位到底有没有 X 这个能力（真身 / 哲学家70 / 食人族97 / 炼金术士119）
 string BOTC_CustomCatName (int cat);
 int    BOTC_CustomBankCount (bank bk, string sec, bool bak);   // 【存档】这个 bank 的某个章节里存了几个角色
@@ -23025,6 +23039,9 @@ bool BOTC_StartCompCheck () {
     if (BOTC_RoleInPlay(111)) { skipOut = true; } // 堤丰之首：外来者数量可任意
     if (BOTC_RoleInPlay(135)) { skipOut = true; } // 卡扎力：外来者数量可任意
     if (BOTC_RoleInPlay(147)) { skipOut = true; } // 限：外来者数量任意
+    // 【炼金术士 · 设置阶段型爪牙能力】（用户 2026-12-25）：借到「限」时同样任意数量，
+    //   与真限同一口径跳过外来者数量校验（配板已按 0/1/2/3 概率表掷定实际名额）。
+    if (BOTC_AlchemistStageHas(147)) { skipOut = true; }
     if (!skipOut) {
         real = 0;
         for (i = 0; i < n; i += 1) {
@@ -23051,6 +23068,16 @@ bool BOTC_StartCompCheck () {
                 oc = 1;                // 后面的枚举按「至少 1 名」给值，不再叠一条自相矛盾的 0 名提示
             }
         }
+        // 【炼金术士 · 设置阶段型爪牙能力】（用户 2026-12-25）：与真身同名角色按两份叠加 ——
+        //   真男爵 +2 与炼金男爵 +2 各自生效；教父方向用配板时掷定的那一份（不再枚举两个方向）。
+        //   位置必须在隐士之后：配板上这些效果是「发完牌之后再按实际座位多退少补」，
+        //   放在隐士之前会和 BOTC_CompPlanBuild 的隐士末位保护算出不同结果。
+        if (BOTC_AlchemistStageHas(20)) { oc = oc + 2; }
+        if (BOTC_AlchemistStageHas(39)) {
+            if (g_alcStageGfPlus) { oc = oc + 1; }
+            else { oc = oc - 1; }
+        }
+        if (BOTC_AlchemistStageHas(126)) { oc = oc - 1; }
         maxOc = n - mn - demonN;
         // 【外来者校验 · 只报允许值与当前值】（用户 2026-12-23）：
         //   不再逐条列出教父 ±1 / 气球 0/+1 等角色修正，直接给出可开局的外来者数量集合。
@@ -24543,6 +24570,13 @@ void BOTC_ResetGameVars () {
             g_alcSummonerOn = false;
             g_alcSummonerSeat = 0;
             g_alcSummonerDone = false;
+            // 【炼金术士 · 设置阶段型爪牙能力】换局重掷，配板收尾重新随机与写入
+            g_alcStageBy = 0;
+            g_alcStageSeat = 0;
+            g_alcStageGfPlus = false;
+            g_alcStageOut = 0;
+            g_alcStageDone = false;
+            g_alcStageGrant = false;
         }
         // 【-laugh 个人冷却】（用户 2026-11-13）：新一局清掉个人冷却与连续使用计数
         g_laughPCd[i] = 0;
@@ -53487,7 +53521,9 @@ void BOTC_XaanSetupSync () {
     }
     g_xaanInitialOutsiders = n;
     g_xaanPoisonOn = false;
-    if (BOTC_RoleTrueInPlay(147)) {
+    // 【炼金术士 · 设置阶段型爪牙能力】（用户 2026-12-25）：借到「限」时同样按真实持有播报，
+    //   大限的触发夜仍按实际初始外来者数量（BOTC_XaanCanAct 走 BOTC_HasAbility）。
+    if (BOTC_RoleTrueInPlay(147) || BOTC_AlchemistStageHas(147)) {
         if (n > 0) {
             BOTC_PmStore(g_teller, "【限】初始外来者 " + IntToString(n) + " 名 → 大限将至会在第 " + IntToString(n) + " 夜触发。");
         }
@@ -119929,6 +119965,390 @@ bool BOTC_AlcSummonerDeathJudge () {
     return true;
 }
 
+// ==================================================================================================
+// 【炼金术士 · 设置阶段型爪牙能力】（用户 2026-12-25）
+//   男爵 20 / 教父 39 / 赶尸人 126 / 限 147 的能力都落在「设置阶段」：改的是本局发牌的数量。
+//   旧口径要等首夜由说书人在面板里挑，这时座位早已发完 → 只能事后改牌，容易出现
+//   「数量按基础配比、开盘校验按男爵 +2」的静默偏差。现在改为：
+//     ① 配板阶段随机固定他本局获得哪一个（四选一，教父的方向同时掷定）；
+//     ② 同一阶段把数量效果真正落到座位上（多退少补，同步 g_scrUsed）；
+//     ③ 直接发放能力：魔典行改成借到的爪牙、打 token 123、私聊告知本人，首夜不再弹选择面板；
+//     ④ 开局配比校验读同一份记录（BOTC_AlchemistStageHas / g_alcStageGfPlus），与配板结果一致。
+//   与「炼金术士 × 召唤师」相克互斥：剧本同时含 95 与 150 时由那条相克接管，本条不参与。
+//   真假口径：只认真身在座的炼金术士（酒鬼 / 提线木偶 / 悟道者「以为自己是炼金术士」不算）。
+// ==================================================================================================
+
+// 【本局是否按这条分支执行】只看剧本；真身是否在位由 BOTC_AlchemistStageEnsure 再判一次。
+bool BOTC_AlchemistStageBranch () {
+    if (!BOTC_BoardHasRole(95)) {
+        return false;
+    }
+    if (BOTC_BoardHasRole(150)) {
+        return false;                              // 召唤师相克优先，同一局只命中一条
+    }
+    if (!BOTC_BoardHasRole(20) && !BOTC_BoardHasRole(39)
+            && !BOTC_BoardHasRole(126) && !BOTC_BoardHasRole(147)) {
+        return false;
+    }
+    return true;
+}
+
+// 【本局固定获得的是不是这个设置阶段爪牙能力】开局配比校验与「限」的播报共用。
+bool BOTC_AlchemistStageHas (int role) {
+    // 无神论局：BOTC_CompPlanBuild 的配比修正本局整体不生效，名额校准也随之跳过，
+    //   校验必须读同一个口径，否则会出现「实际按基础配比、校验却按男爵 +2」的假报错。
+    if (BOTC_AtheistOn()) {
+        return false;
+    }
+    if (g_alcStageBy != role + 1) {
+        return false;
+    }
+    if (g_alcStageSeat < 2 || g_alcStageSeat > 13) {
+        return false;
+    }
+    return g_seatOn[g_alcStageSeat];
+}
+
+// 【配板随机 · 四选一】只在本局剧本真的含这个角色时进入候选；教父的 ±1 方向同时掷定。
+void BOTC_AlchemistStagePick () {
+    int n;
+    int pick;
+    n = 0;
+    pick = 0;
+    if (BOTC_BoardHasRole(20)) {
+        n = n + 1;
+        if (RandomInt(1, n) == 1) {
+            pick = 20;
+        }
+    }
+    if (BOTC_BoardHasRole(39)) {
+        n = n + 1;
+        if (RandomInt(1, n) == 1) {
+            pick = 39;
+        }
+    }
+    if (BOTC_BoardHasRole(126)) {
+        n = n + 1;
+        if (RandomInt(1, n) == 1) {
+            pick = 126;
+        }
+    }
+    if (BOTC_BoardHasRole(147)) {
+        n = n + 1;
+        if (RandomInt(1, n) == 1) {
+            pick = 147;
+        }
+    }
+    if (pick == 0) {
+        return;
+    }
+    g_alcStageBy = pick + 1;
+    g_alcStageOut = 0;
+    if (pick == 20) {
+        g_alcStageOut = 2;                         // 男爵：外来者 +2、镇民 -2
+    }
+    else if (pick == 39) {
+        g_alcStageGfPlus = (RandomInt(1, 2) == 1);
+        if (g_alcStageGfPlus) {
+            g_alcStageOut = 1;                     // 教父：外来者 +1
+        }
+        else {
+            g_alcStageOut = -1;                    // 教父：外来者 -1
+        }
+    }
+    else if (pick == 126) {
+        g_alcStageOut = -1;                        // 赶尸人：外来者 -1、镇民 +1
+    }
+    else if (pick == 147) {
+        g_alcStageOut = -99;                       // 限：外来者数量任意，校准阶段再按概率表掷
+    }
+}
+
+// 【当前座位上的某阵营人数】与开局配比校验同一口径（真身 + 变脸还原）。
+int BOTC_AlchemistStageTeamN (int team) {
+    int i;
+    int n;
+    n = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        if (BOTC_RoleTeam(BOTC_SeatRealRole(i)) != team) {
+            continue;
+        }
+        n = n + 1;
+    }
+    return n;
+}
+
+// 【能不能把这一格镇民换成外来者】排除炼金术士本人、认知偏差座位与设置收尾角色：
+//   巡山人 77 / 国王 104 / 唱诗男孩 108 的设置调整已经在前面收尾过，换掉会自相矛盾。
+bool BOTC_AlchemistStageTownSeatOk (int q, int skip) {
+    int r;
+    if (q < 2 || q > 13 || q == skip || !g_seatOn[q]) {
+        return false;
+    }
+    r = BOTC_SeatRealRole(q);
+    if (BOTC_RoleTeam(r) != 0) {
+        return false;
+    }
+    if (r == 95 || r == 77 || r == 104 || r == 108) {
+        return false;
+    }
+    if (BOTC_ProtectTokOn(q, 8) || BOTC_ProtectTokOn(q, 49) || BOTC_ProtectTokOn(q, 118)
+            || BOTC_ProtectTokOn(q, 140) || BOTC_ProtectTokOn(q, 179)) {
+        return false;
+    }
+    return true;
+}
+
+// 【能不能把这一格外来者换成镇民】酒鬼 / 疯子身上有认知皮，隐士的 -1 已按人数结算，都不动。
+bool BOTC_AlchemistStageOutSeatOk (int q) {
+    int r;
+    if (q < 2 || q > 13 || !g_seatOn[q]) {
+        return false;
+    }
+    r = BOTC_SeatRealRole(q);
+    if (BOTC_RoleTeam(r) != 1) {
+        return false;
+    }
+    if (r == 14 || r == 38 || r == 174) {
+        return false;
+    }
+    if (BOTC_ProtectTokOn(q, 8) || BOTC_ProtectTokOn(q, 49) || BOTC_ProtectTokOn(q, 118)
+            || BOTC_ProtectTokOn(q, 140) || BOTC_ProtectTokOn(q, 179)) {
+        return false;
+    }
+    return true;
+}
+
+// 【剧本里还能补进来的外来者（team=1）/ 镇民（team=0）】跳过认知皮专用角色与已经在场的。
+int BOTC_AlchemistStagePoolRole (int team) {
+    int i;
+    int r;
+    int n;
+    int pick;
+    n = 0;
+    pick = -1;
+    for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
+        r = g_boardRole[(g_board * 256) + i];
+        if (!BOTC_RoleIdValid(r)) {
+            continue;
+        }
+        if (BOTC_RoleTeam(r) != team) {
+            continue;
+        }
+        if (g_scrUsed[r]) {
+            continue;
+        }
+        if (r == 38 || r == 14 || r == 174) {
+            continue;
+        }
+        // 设置收尾 / 认知皮镇民不在这里补：随机配板给它们留了专属流程。
+        if (r == 72 || r == 77 || r == 83 || r == 90 || r == 104 || r == 108) {
+            continue;
+        }
+        if (r == 101 && g_scrUsed[100]) {
+            continue;
+        }
+        if (r == 100 && g_scrUsed[101]) {
+            continue;
+        }
+        if (BOTC_RoleCogSeenInPlay(r)) {
+            continue;
+        }
+        n = n + 1;
+        if (RandomInt(1, n) == 1) {
+            pick = r;
+        }
+    }
+    return pick;
+}
+
+// 【名额校准】把实际外来者人数调到 target：不够就镇民→外来者，多了就外来者→镇民。
+//   与 BOTC_SetSeatRole 同步 g_scrUsed，保证后面「不在场身份」不会把同一张牌再发一次。
+void BOTC_AlchemistStageSeatSync (int target, int skip) {
+    int cur;
+    int i;
+    int n;
+    int seat;
+    int role;
+    int oldRole;
+    cur = BOTC_AlchemistStageTeamN(1);
+    while (cur < target) {
+        seat = 0;
+        n = 0;
+        for (i = 2; i <= 13; i += 1) {
+            if (!BOTC_AlchemistStageTownSeatOk(i, skip)) {
+                continue;
+            }
+            n = n + 1;
+            if (RandomInt(1, n) == 1) {
+                seat = i;
+            }
+        }
+        if (seat < 2) {
+            break;
+        }
+        role = BOTC_AlchemistStagePoolRole(1);
+        if (role < 0) {
+            break;
+        }
+        oldRole = BOTC_SeatTrueRole(seat);
+        if (oldRole >= 0) {
+            g_scrUsed[oldRole] = false;
+        }
+        BOTC_SetSeatRole(g_teller, seat, role);
+        BOTC_SetSeatRole(g_who[seat], seat, role);
+        g_scrUsed[role] = true;
+        cur = cur + 1;
+        BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(seat) + " 的镇民牌已换成外来者「" + g_roleName[role] + "」。");
+    }
+    while (cur > target) {
+        seat = 0;
+        n = 0;
+        for (i = 2; i <= 13; i += 1) {
+            if (!BOTC_AlchemistStageOutSeatOk(i)) {
+                continue;
+            }
+            n = n + 1;
+            if (RandomInt(1, n) == 1) {
+                seat = i;
+            }
+        }
+        if (seat < 2) {
+            break;
+        }
+        role = BOTC_AlchemistStagePoolRole(0);
+        if (role < 0) {
+            break;
+        }
+        oldRole = BOTC_SeatTrueRole(seat);
+        if (oldRole >= 0) {
+            g_scrUsed[oldRole] = false;
+        }
+        BOTC_SetSeatRole(g_teller, seat, role);
+        BOTC_SetSeatRole(g_who[seat], seat, role);
+        g_scrUsed[role] = true;
+        cur = cur - 1;
+        BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(seat) + " 的外来者牌已换成镇民「" + g_roleName[role] + "」。");
+    }
+}
+
+// 【把数量效果真正计入配板】只在配板收尾做一次（g_alcStageDone 防重复）。
+//   与真身同名角色按两份叠加：真男爵 +2 与炼金男爵 +2 各自生效，校验侧也是两份。
+void BOTC_AlchemistStageCompose (int s) {
+    int cur;
+    int tgt;
+    int maxOut;
+    int n;
+    if (BOTC_BoardManualOnly()) {
+        return;                                    // 毕业考试纯手动，不做自动调整
+    }
+    // 军团 / 无神论 / 任意数量外来者（卡扎力 135、堤丰 111、限 147）的口径完全另算，
+    //   叠加 ± 修正会自相矛盾（与 BOTC_CompPlanBuild 的 kazMode 分支同口径）。
+    if (BOTC_AtheistOn() || BOTC_RoleInPlay(94) || BOTC_RoleInPlay(135)
+            || BOTC_RoleInPlay(111) || BOTC_RoleInPlay(147)) {
+        BOTC_PmStore(g_teller, "【炼金术士】本局外来者按任意数量 / 军团 / 无神论口径结算，设置阶段能力的 ± 修正不再单独叠加。");
+        return;
+    }
+    cur = BOTC_AlchemistStageTeamN(1);
+    n = g_seatN;
+    maxOut = n - BOTC_AlchemistStageTeamN(2) - BOTC_AlchemistStageTeamN(3);
+    if (maxOut < 0) {
+        maxOut = 0;
+    }
+    tgt = cur + g_alcStageOut;
+    if (g_alcStageBy == 148) {
+        // 限：按现有 0 / 1 / 2 / 3 概率表掷，且以掷到的绝对值为目标 —— 其它 ± 修正本局不再叠加。
+        tgt = BOTC_KazOutsiderRoll(maxOut, 147);
+        g_alcStageOut = tgt - cur;
+    }
+    if (tgt < 0) {
+        tgt = 0;
+    }
+    if (tgt > maxOut) {
+        tgt = maxOut;
+    }
+    if (tgt != cur) {
+        BOTC_AlchemistStageSeatSync(tgt, s);
+    }
+    if (BOTC_AlchemistStageTeamN(1) != tgt) {
+        BOTC_PmStore(g_teller, "【炼金术士】剧本里可用的外来者 / 镇民不足，本次只能调整到 "
+            + IntToString(BOTC_AlchemistStageTeamN(1)) + " 名外来者（目标 " + IntToString(tgt) + " 名）。");
+    }
+    if (g_alcStageBy == 21) {
+        BOTC_PmStore(g_teller, "【炼金术士】配板随机结果：获得【男爵】能力 → 外来者 +2、镇民 -2（已按实际座位调整）。");
+    }
+    else if (g_alcStageBy == 40) {
+        if (g_alcStageGfPlus) {
+            BOTC_PmStore(g_teller, "【炼金术士】配板随机结果：获得【教父】能力 → 外来者 +1、镇民 -1（方向本局掷到 +1，已按实际座位调整）。");
+        }
+        else {
+            BOTC_PmStore(g_teller, "【炼金术士】配板随机结果：获得【教父】能力 → 外来者 -1、镇民 +1（方向本局掷到 -1，已按实际座位调整）。");
+        }
+        BOTC_PmStore(g_teller, "【炼金术士】教父能力按真实持有生效：他首夜会得知在场的外来者角色；有外来者在白天死亡时，当晚会被唤醒并选择一名玩家死亡。");
+    }
+    else if (g_alcStageBy == 127) {
+        BOTC_PmStore(g_teller, "【炼金术士】配板随机结果：获得【赶尸人】能力 → 外来者 -1、镇民 +1（已按实际座位调整）。");
+        BOTC_PmStore(g_teller, "【炼金术士】赶尸人能力按真实持有生效：与他相邻的两名镇民首次死亡时按仍然存活结算；他失去能力 / 死亡时这些活尸立刻真正死亡。");
+    }
+    else if (g_alcStageBy == 148) {
+        BOTC_PmStore(g_teller, "【炼金术士】配板随机结果：获得【限】能力 → 外来者数量任意，本局按概率表掷到 "
+            + IntToString(BOTC_AlchemistStageTeamN(1)) + " 名（其它 ± 修正本局不再叠加）。");
+        BOTC_PmStore(g_teller, "【炼金术士】限的能力按真实持有生效：在等同于初始外来者数量的那一夜，所有镇民中毒到下个黄昏。");
+    }
+}
+
+// 【发放能力】魔典行改成借到的爪牙、打 token 123、直接私聊告知本人；首夜不再弹说书人选择面板。
+void BOTC_AlchemistStageGrant (int s) {
+    int r;
+    if (s < 2 || s > 13 || g_alcStageBy <= 0) {
+        return;
+    }
+    r = g_alcStageBy - 1;
+    g_alcBorrowBy[s] = g_alcStageBy;
+    g_tokOn[(((g_teller * 14) + s) * 256) + 123] = true;
+    if (g_faceShow[s] != 96 && g_grantRoleBy[s] != 96) {
+        g_mark[(g_teller * 14) + s] = g_alcStageBy;   // 说书人真值行显示他借到的那只爪牙
+    }
+    BOTC_SeatStateSync();
+    BOTC_GrimRender(g_teller);
+    BOTC_GrimRender(g_who[s]);
+    if (g_alcStageGrant) {
+        return;                                    // 已经告知过，重复调用只补状态、不刷私聊
+    }
+    g_alcStageGrant = true;
+    BOTC_InfoSeat(s, "【信息】你是炼金术士：本局获得的能力是【" + g_roleName[r] + "】。");
+    BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(s) + " 的炼金术士能力已固定为【" + g_roleName[r]
+        + "】：魔典行改成该爪牙、已打「是炼金术士」token 123，首夜不再给他选能力。");
+}
+
+// 【配板收尾统一入口】随机配板与确认发放都会调用；幂等。
+void BOTC_AlchemistStageEnsure () {
+    int s;
+    if (!BOTC_AlchemistStageBranch()) {
+        return;
+    }
+    // 只认真正在座的炼金术士：酒鬼 / 提线木偶 / 悟道者「以为自己是炼金术士」的那一格不算。
+    s = BOTC_SeatOfRole(95);
+    if (s < 2) {
+        return;
+    }
+    if (g_alcStageBy <= 0) {
+        BOTC_AlchemistStagePick();
+    }
+    if (g_alcStageBy <= 0) {
+        return;
+    }
+    g_alcStageSeat = s;
+    if (!g_alcStageDone) {
+        g_alcStageDone = true;
+        BOTC_AlchemistStageCompose(s);
+    }
+    BOTC_AlchemistStageGrant(s);
+}
+
 // 【炼金术士 × 提线木偶】（用户 2026-11-12）：炼金术士在场时提线木偶有 25% 概率登场。
 //   随机配板不会主动抽 93，触发时把一名普通爪牙的牌换成提线木偶（仍占爪牙名额）；
 //   假身份与邻座由 BOTC_MarionetteRoleSync / BOTC_MarionetteSeatAlign 接着处理。
@@ -121609,6 +122029,9 @@ void BOTC_SetupAdjustRun (int ocTarget) {
     }
     BOTC_RangerEnsure();
     BOTC_ChoirboyEnsure();
+    // 【炼金术士 · 设置阶段型爪牙能力】（用户 2026-12-25）：男爵 / 教父 / 赶尸人 / 限 的
+    //   数量效果必须在巡山人、唱诗男孩这些人名替换之后落座，避免把刚换好的角色又换掉。
+    BOTC_AlchemistStageEnsure();
     if (BOTC_SeatOfRole(111) >= 2) {
         BOTC_HfTyphonSetup();
     }
@@ -124381,6 +124804,9 @@ void BOTC_ConfirmDeal () {
     // 【相克 · 炼金术士 × 召唤师】（用户 2026-12-25）：确认发放这一刻再兜一次（幂等），
     //   保证手工改过座位之后炼金术士的召唤师能力与魔典标记仍然成立。
     BOTC_AlchemistSummonerEnsure();
+    // 【炼金术士 · 设置阶段型爪牙能力】（用户 2026-12-25）：确认发放这一刻再兜一次（幂等），
+    //   保证手工改过座位之后他借到的能力与魔典标记仍然成立；名额校准不重复执行。
+    BOTC_AlchemistStageEnsure();
     BOTC_SummonerInitialSetup();
     BOTC_XaanSetupSync();          // 【限】初始外来者数量在确认发放的这一刻锁定
     for (q = 2; q <= 13; q += 1) {

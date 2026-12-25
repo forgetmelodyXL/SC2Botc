@@ -92,11 +92,16 @@
       "kind": "custom",
       "id": "summoner_jinx_fixed_borrow",
       "notes": "剧本同时含 95 与 150 时，随机配板固定借到召唤师（BOTC_AlchemistSummonerEnsure），开局与召唤师同一口径 0 恶魔；首夜不弹借能力面板（BOTC_AlcSummonerForced 拦 BOTC_AlcBorrowOpen），不获得伪装；能力只选恶魔角色（BOTC_AlcSummonerPickResolve），任何恶魔角色都可选、允许与场上重复，选定即生效并消耗，只有中毒 / 醉酒才不生效（但仍消耗）；之后走通用无恶魔判胜；选择前确定死亡判邪恶胜（BOTC_AlcSummonerDeathJudge）。"
+    },
+    {
+      "kind": "custom",
+      "id": "stage_minion_fixed_at_deal",
+      "notes": "剧本含男爵 20 / 教父 39 / 赶尸人 126 / 限 147 之一时，配板阶段随机固定本局获得哪一个（BOTC_AlchemistStagePick，教父方向同时掷定）；数量效果由 BOTC_AlchemistStageCompose / BOTC_AlchemistStageSeatSync 真正落到座位（男爵 +2 外来者、教父 ±1、赶尸人 -1、限按 0/1/2/3 概率表取绝对值并抑制其它 ± 修正），开局校验 BOTC_StartCompCheck 读 BOTC_AlchemistStageHas 保持同一份记录。BOTC_AlchemistStageGrant 写 g_alcBorrowBy、打 token 123、把魔典行改成该爪牙并私聊告知，首夜不再弹选择面板。剧本同时含 150 时让位给召唤师相克；与真身同名角色按两份叠加。"
     }
   ],
   "randomness": {
-    "declared": false,
-    "notes": ""
+    "declared": true,
+    "notes": "剧本含男爵 20 / 教父 39 / 赶尸人 126 / 限 147 之一时，配板阶段等概率四选一决定本局获得的设置阶段型能力（教父的 ±1 方向同时 50/50 掷定），换局重掷；这是把官方「说书人在设置阶段选择」落到随机配板的约定，与气球驾驶员 / 哨兵等设置调整角色同口径，不再等首夜由说书人挑。"
   },
   "implementation": {
     "required_functions": [
@@ -106,7 +111,14 @@
       "BOTC_AlchemistGuess",
       "BOTC_HasAbility",
       "BOTC_AlchemistSummonerEnsure",
-      "BOTC_AlcSummonerForced"
+      "BOTC_AlcSummonerForced",
+      "BOTC_AlchemistStageBranch",
+      "BOTC_AlchemistStagePick",
+      "BOTC_AlchemistStageHas",
+      "BOTC_AlchemistStageEnsure",
+      "BOTC_AlchemistStageCompose",
+      "BOTC_AlchemistStageSeatSync",
+      "BOTC_AlchemistStageGrant"
     ],
     "required_symbols": [
       "g_roleName[95]",
@@ -127,7 +139,11 @@
     "该局开局与召唤师本人一样 0 恶魔，前两天没有恶魔在场游戏不结束。",
     "第三个夜晚之后按通用无恶魔口径判胜：天亮时场上没有存活恶魔判善良胜，有恶魔存活则不判。",
     "炼金术士在这次选择完成之前死亡 → 邪恶阵营获胜。",
-    "相克路径与召唤师同口径：任何恶魔角色都可选、允许与场上重复，选定即生效并消耗，只有中毒 / 醉酒才不生效（但仍消耗）。"
+    "相克路径与召唤师同口径：任何恶魔角色都可选、允许与场上重复，选定即生效并消耗，只有中毒 / 醉酒才不生效（但仍消耗）。",
+    "剧本含男爵 20 时，配板阶段随机固定为男爵：外来者 +2、镇民 -2 真正落到座位，开局配比校验与配板结果一致。",
+    "教父 39 的 ±1 方向在配板时掷定；赶尸人 126 为外来者 -1、镇民 +1；限 147 按 0/1/2/3 概率表取绝对值并抑制其它 ± 修正。",
+    "与真身同名角色按两份叠加（真男爵 +2 与炼金男爵 +2 共 +4）；剧本同时含召唤师 150 时由相克接管，同一局只命中一条。",
+    "获得后按真实持有生效：教父的首夜外来者信息与外来者白天死亡当晚击杀、赶尸人的邻座活尸、限的大限都照常触发。"
   ],
   "acceptance": [
     "开局获得一个爪牙角色的能力。",
@@ -140,6 +156,10 @@
     "该局开局与召唤师本人一样 0 恶魔，前两天没有恶魔在场游戏不结束。",
     "第三个夜晚之后按通用无恶魔口径判胜：天亮时场上没有存活恶魔判善良胜，有恶魔存活则不判。",
     "炼金术士在这次选择完成之前死亡 → 邪恶阵营获胜。",
-    "相克路径与召唤师同口径：任何恶魔角色都可选、允许与场上重复，选定即生效并消耗，只有中毒 / 醉酒才不生效（但仍消耗）。"
+    "相克路径与召唤师同口径：任何恶魔角色都可选、允许与场上重复，选定即生效并消耗，只有中毒 / 醉酒才不生效（但仍消耗）。",
+    "剧本含男爵 20 时，配板阶段随机固定为男爵：外来者 +2、镇民 -2 真正落到座位，开局配比校验与配板结果一致。",
+    "教父 39 的 ±1 方向在配板时掷定；赶尸人 126 为外来者 -1、镇民 +1；限 147 按 0/1/2/3 概率表取绝对值并抑制其它 ± 修正。",
+    "与真身同名角色按两份叠加（真男爵 +2 与炼金男爵 +2 共 +4）；剧本同时含召唤师 150 时由相克接管，同一局只命中一条。",
+    "获得后按真实持有生效：教父的首夜外来者信息与外来者白天死亡当晚击杀、赶尸人的邻座活尸、限的大限都照常触发。"
   ]
 }
