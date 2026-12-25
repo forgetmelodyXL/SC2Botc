@@ -1631,7 +1631,7 @@ int         g_winAdminClose;  // 关闭胜负面板
 bool        g_winPanelOn;     // 胜负面板是否展开
 bool        g_winLocked;      // 锁定后所有胜利出口都不生效
 bool        g_manualWin;      // 说书人手动胜利：跳过自动改写，按所选阵营结算
-bool        g_manualWinHinted; // 【毕业考试（18）】「胜负必须手动宣布」的入夜提醒已经发过（整局一次）
+bool        g_gradIntroHinted;  // 【毕业考试（18）】进入剧本的三条提示（称号 / 胜负 / 纯手动）已经发过（每次进入剧本一次）
 int         g_dclaimBtn;      // 魔典上的【死后声称】按钮（跟【声称】**同一个位置**；死了才出现，用户 2026-09-20）
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 bool[14]    g_declarePick;    // 正在点头像选声称目标
@@ -3162,7 +3162,7 @@ int         g_board;
 // 【毕业考试（18）· 手动处理提醒去重】（用户 2026-12-23）：同一条提醒只给说书人一次；
 //   索引 = 座位 * 14 + 类别，见各 BOTC_BoardManualNotice() 调用点。现只剩 12 = 说书人座位；
 //   死亡触发那批 1..8 / 13 按用户 2026-12-25 要求停发，声称 9 / 10 随入口放开改发公开声明，
-//   胜负 11 改为入夜一次性提醒（BOTC_ManualWinHintOnce）。
+//   胜负 11 改为进入剧本一次性提示（见 BOTC_GraduationIntroHints）。
 bool[196]   g_manualHint;
 int[15]     g_boardVote;
 timer       g_tBoard;
@@ -5103,7 +5103,7 @@ bool   BOTC_BoardManualWakeOnly ();
 bool   BOTC_BoardManualOnly ();
 void   BOTC_BoardManualNotice (int seat, int kind, string what);
 bool   BOTC_ToolPanelBlocked (int p, int c);
-void   BOTC_ManualWinHintOnce ();
+void   BOTC_GraduationIntroHints ();                      // 【毕业考试（18）】进入剧本：三条提示各发一次
 string BOTC_BoardLightName ();
 void   BOTC_BuildBoard ();
 void   BOTC_PmVisRender ();
@@ -8024,6 +8024,10 @@ void BOTC_EnterScript (bool assignNames) {
     BOTC_ClearAllLogs();
     // 【上色缓存】名字 / 座位全部落定后再失效一次，确保聊天窗按最终名字重建。
     g_chatVer = g_chatVer + 1;
+    // 【毕业考试（18）· 进入剧本三条提示】（用户 2026-12-25）：进入剧本这一刻（取名结束 / 跳过取名，
+    //   私聊频道刚开放、日志刚清空）把「称号获取 / 胜负手动宣布 / 本剧本纯手动」一次发给说书人；
+    //   每条只发一次，正式入夜不再补发。其它剧本直接返回。
+    BOTC_GraduationIntroHints();
 }
 
 void BOTC_IntroFinish () {
@@ -24269,10 +24273,9 @@ void BOTC_GameStartGo () {
         BOTC_PubAnnounceWrap("【测试模式】", "本局人数不足 6 人（说书人 + 5 名玩家），不记录场次统计、积分与说书人评分。");
     }
     g_isNight = true;
-    // 【毕业考试（18）· 胜负必须手动宣布 · 整局一次】（用户 2026-12-25）：正式开局这一刻
-    //   （10 秒倒计时走完 → 进入第 1 夜）给说书人一条提醒；不放在每夜入夜里，整局只发一次，
-    //   重开一局由 BOTC_ResetGameVars() 把 g_manualWinHinted 清回假。其它剧本直接返回。
-    BOTC_ManualWinHintOnce();
+    // 【毕业考试（18）· 三条提示已提前】（用户 2026-12-25）：称号获取 / 胜负手动宣布 / 本剧本纯手动
+    //   三条提醒改由进入剧本时（BOTC_EnterScript → BOTC_GraduationIntroHints）一次发出，
+    //   正式入夜这里不再补发，避免同一条提示出现两次。其它剧本本来就不发。
     // 【天使 · 萌新提醒】仅开局前已添加天使时，在进入首夜时私聊说书人。
     if (first) {
         BOTC_AngelNewbieInfo();
@@ -24431,8 +24434,8 @@ void BOTC_ResetGameVars () {
     BOTC_DeathChoiceResetAll();    // 【呆瓜 / 月之子】换局不带走死亡选择倒计时 / 说书人代选状态
     g_statsDone = false;           // 新一局重新允许结算统计累计
     g_winDraw = false;             // 新一局取消平局封盘标记
-    // 【毕业考试（18）】「胜负必须手动宣布」的入夜提醒按局只发一次：换局 / 重新配板 / 取消正式开始都归零
-    g_manualWinHinted = false;
+    // 【毕业考试（18）】进入剧本那三条提示按「每次进入剧本」只发一次：换局 / 重新配板 / 取消正式开始都归零
+    g_gradIntroHinted = false;
     g_testGame = false;            // 【测试模式】新一局按实际人数重新判定
     g_proxySeat = 0;               // 【测试模式】新一局不保留代理格
     g_testSendN = 0;               // 【测试模式】镜像计数按局重置（原由已删除的开关按钮清零）
@@ -36441,7 +36444,7 @@ g_tcTab[6] = 3;   g_ocTab[6] = 1;   g_mcTab[6] = 1;
     for (i = 0; i < 196; i += 1) {
         g_manualHint[i] = false;
     }
-    g_manualWinHinted = false;         // 【毕业考试（18）】入夜那条「胜负手动宣布」提醒整局一次
+    g_gradIntroHinted = false;         // 【毕业考试（18）】进入剧本那三条提示：每次进入剧本重发一次
     g_boardCount = BOTC_BoardMax();      // 编号上限：1..50 官方 / 51..100 半原创 DLC / 101..150 完全原创 DLC
     g_boardFade = 0;
     g_boardLastSec = -1;
@@ -92179,7 +92182,7 @@ void BOTC_ShowWin (int side, string why1, string why2) {
     //   系统算出的结果在这里拦下，必须由说书人在【宣布胜负】面板手动宣布；说书人自己点【宣布胜负】
     //   时 g_manualWin 已置真，走的是手动宣布那条路，不受这条影响。
     //   【不再逐次提醒】（用户 2026-12-25）：这里原来每判一次就留一条 kind 11 提醒，本板改为
-    //   正式开局进入第 1 夜时全局只提醒一次（BOTC_ManualWinHintOnce），这里只静默拦截。
+    //   进入剧本时随三条提示一次性告知（BOTC_GraduationIntroHints），这里只静默拦截。
     if (BOTC_BoardManualOnly() && !g_manualWin) {
         return;
     }
@@ -93717,19 +93720,26 @@ bool BOTC_ToolPanelBlocked (int p, int c) {
     return true;
 }
 
-// 【毕业考试（18）· 胜负手动宣布 · 整局一次】（用户 2026-12-25）：本板不自动结算胜负，
-//   BOTC_ShowWin 的自动结果会被静默拦下，所以在正式开局（10 秒倒计时走完 → 进入第 1 夜）
-//   这一次性告诉说书人「本局胜负必须由你手动宣布」。整局只发一次；重开一局由
-//   BOTC_ResetGameVars()（换局 / 重新配板 / 取消正式开始）与 BOTC_GrimInitData() 清零。
-void BOTC_ManualWinHintOnce () {
+// 【毕业考试（18）· 进入剧本三条提示】（用户 2026-12-25）：原来「称号获取」在选板页只弹本地提示、
+//   「胜负手动宣布」挂在正式开局入夜那一刻，第三条「本剧本纯手动」也没有独立入口。现在三条合并成一次：
+//   进入剧本（取名结束 / 跳过取名 → BOTC_EnterScript，私聊频道刚开放）立刻私聊说书人各发一条，
+//   只发一次（g_gradIntroHinted），正式入夜不再补发；重开 / 重新进入剧本（BOTC_BoardOpen）后可再发一次。
+//   三条都只走 BOTC_PmStore（说书人私聊），不进公聊、不进字幕；其它剧本直接返回。
+void BOTC_GraduationIntroHints () {
     if (!BOTC_BoardManualOnly()) {
         return;
     }
-    if (g_manualWinHinted) {
+    if (g_gradIntroHinted) {
         return;
     }
-    g_manualWinHinted = true;
+    g_gradIntroHinted = true;
+    // ① 称号获取：板 18 是唯一有资格的剧本；默认开启的「骗人精（182）」算「开启了传奇」，
+    //    必须在开局前先在【添加传奇角色】里关掉。
+    BOTC_PmStore(g_teller, "【称号·完美毕业】本剧本可争取称号：需 12 名真实玩家、全程不开启任何传奇/奇遇（板 18 默认开启的「骗人精」要先在【添加传奇角色】里关掉）、第 3 天及以后封盘时存活 ≤ 3、由你手动宣布善良或邪恶阵营胜利，且结算后至少 6 名玩家打 5 分；中途有真人退出或换过说书人则本局作废。");
+    // ② 胜负提醒：BOTC_ShowWin 的自动结果会被静默拦下，必须由说书人在【宣布胜负】面板自己宣布。
     BOTC_PmStore(g_teller, "【毕业考试】本局胜负必须由你手动宣布：系统不会自动结算，请在【宣布胜负】面板自己宣布结果（本提醒整局只发一次）。");
+    // ③ 本剧本纯手动：唤醒 / 判定面板 / token / 说书人工具全部交回给说书人。
+    BOTC_PmStore(g_teller, "【毕业考试】本剧本为纯手动说书：不自动唤醒、不自动弹判定与结算面板、不自动分配 token，局内说书人工具面板也不可用；请用【发起私聊】逐项手动处理（本提醒整局只发一次）。");
 }
 
 // 【智能说书支持的板子】（用户 2026-09-20）：黯月初升（2）那些角色的自动判定还没做完，
@@ -96788,6 +96798,8 @@ void BOTC_BoardOpen () {
         g_boardVote[i] = 0;
     }
     g_boardOpen = true;
+    // 【毕业考试（18）· 进入剧本提示】（用户 2026-12-25）：回到选板页 = 新一轮，允许重新进入剧本后再发一次
+    g_gradIntroHinted = false;
     // 【称号 · 完美毕业】回到选板页 = 新一轮开始：换说书人 / 中途退出这两个「整局作废」标记清零。
     g_titleSwap = false;
     g_titleQuit = false;
@@ -97106,7 +97118,6 @@ void BOTC_BoardStartCdRender () {
 }
 
 void BOTC_BoardSelect (int b) {
-    int prev;
     if (!g_boardOpen || g_boardFade < 4 || g_boardStarting) {
         return;
     }
@@ -97114,14 +97125,9 @@ void BOTC_BoardSelect (int b) {
     if (!BOTC_BoardValid(b) || BOTC_BoardIsDlc(b)) {
         return;             // DLC 剧本角色清单接入前不可选（提示在 BOTC_ClickDo）
     }
-    prev = g_boardSel;
+    // 【称号 · 完美毕业】（用户 2026-12-25）：这里不再弹选板页提示 —— 板 18 的称号获取提示
+    //   与胜负 / 纯手动两条合并到「进入剧本」那一次私聊（BOTC_GraduationIntroHints），避免同一条出现两次。
     g_boardSel = b;
-    // 【称号 · 完美毕业】（用户 2026-12-24）：板 18 是唯一有资格的剧本；默认开启的「骗人精（182）」
-    //   算「开启了传奇」，必须进入剧本后先在【添加传奇角色】里关掉，才具备称号资格。
-    //   这里只给一条选板页提示（同一块板反复点不重复播），不改板 18 的 g_boardLegacy 数据。
-    if (b == 18 && prev != 18) {
-        BOTC_Notice(g_teller, "【称号·完美毕业】本剧本可争取称号：需 12 名真实玩家、全程不开启任何传奇/奇遇（板 18 默认开启的「骗人精」要先在【添加传奇角色】里关掉）、第 3 天及以后封盘时存活 ≤ 3、由你手动宣布善良或邪恶阵营胜利，且结算后至少 6 名玩家打 5 分；中途有真人退出或换过说书人则本局作废。");
-    }
     BOTC_BoardRender();
 }
 

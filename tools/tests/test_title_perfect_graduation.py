@@ -624,11 +624,13 @@ class WiringTests(unittest.TestCase):
 
     def test_board_18_only_gate_and_hint(self) -> None:
         self.assertIn("g_board == 18", body("BOTC_TitleGameBegin"))
+        # 【2026-12-25】称号获取提示从选板页本地提示改为「进入剧本」那三条私聊之一
+        hints = body("BOTC_GraduationIntroHints")
+        self.assertIn("【称号·完美毕业】本剧本可争取称号", hints)
+        self.assertIn("骗人精", hints)
+        self.assertIn("BOTC_PmStore(g_teller", hints)
         select = body("BOTC_BoardSelect")
-        self.assertIn("if (b == 18 && prev != 18) {", select)
-        self.assertIn("prev = g_boardSel;", select)
-        self.assertIn("骗人精", select)
-        self.assertIn("BOTC_Notice(g_teller", select)
+        self.assertNotIn("本剧本可争取称号", select)
 
 
 class AuditKnownKeyTests(unittest.TestCase):

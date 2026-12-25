@@ -1,8 +1,8 @@
 """《毕业考试》（板 18）静默三项回归（2026-12-25）。
 
 用户口径（只对板 18 生效，其它剧本行为不变）：
-    ① 「系统判出胜负但要求手动宣布」的 kind 11 逐次提醒删除；改为正式开局、10 秒倒计时结束
-       进入第 1 夜那一刻整局只提醒一次「本局胜负必须由说书人手动宣布」，重开一局重置；
+    ① 「系统判出胜负但要求手动宣布」的 kind 11 逐次提醒删除；改为进入剧本那一刻
+       一次性私聊「称号获取 / 胜负手动宣布 / 本剧本纯手动」三条，正式入夜不再补发；
     ② 取消游戏自动分配 token：开局 / 首夜自动打 token 的来源在板 18 全部不执行、不播报；
     ③ 取消「首夜不在场身份」的发放提醒；弹窗与【发送】的实际发放流程保持不变。
 
@@ -89,7 +89,7 @@ def run_body(name: str, scope: dict, funcs: dict, params=None, args=()):
 
 
 class WinHintOnceTests(unittest.TestCase):
-    """① kind 11 删除 + 入夜一次性提醒。"""
+    """① kind 11 删除 + 进入剧本三条提示（细则见 test_graduation_intro_hints.py）。"""
 
     def test_kind_11_notice_removed_from_show_win(self) -> None:
         text = body("BOTC_ShowWin")
@@ -110,49 +110,19 @@ class WinHintOnceTests(unittest.TestCase):
             [0, "善良胜", ""],
         )
 
-    def test_hint_is_sent_once_per_game(self) -> None:
-        sent: list = []
-        scope = {"g_teller": 1, "g_manualWinHinted": False}
-        funcs = {
-            "BOTC_BoardManualOnly": lambda: True,
-            "BOTC_PmStore": lambda p, text: sent.append((p, text)),
-        }
-        run_body("BOTC_ManualWinHintOnce", scope, funcs)
-        run_body("BOTC_ManualWinHintOnce", scope, funcs)
-        run_body("BOTC_ManualWinHintOnce", scope, funcs)
-        self.assertEqual(len(sent), 1, sent)
-        self.assertEqual(sent[0][0], 1)
-        self.assertIn("手动宣布", sent[0][1])
-        # 重开一局：BOTC_ResetGameVars() 把标记清回假 → 下一局还能再提醒一次
-        scope["g_manualWinHinted"] = False
-        run_body("BOTC_ManualWinHintOnce", scope, funcs)
-        self.assertEqual(len(sent), 2, sent)
-
-    def test_hint_silent_on_other_boards(self) -> None:
-        sent: list = []
-        run_body(
-            "BOTC_ManualWinHintOnce",
-            {"g_teller": 1, "g_manualWinHinted": False},
-            {
-                "BOTC_BoardManualOnly": lambda: False,
-                "BOTC_PmStore": lambda p, text: sent.append((p, text)),
-            },
-        )
-        self.assertEqual(sent, [])
-        # 其它剧本的胜负结算照旧走自动封盘
-        text = body("BOTC_ShowWin")
-        self.assertIn("if (BOTC_BoardManualOnly() && !g_manualWin) {", text)
-
-    def test_hint_fires_at_first_night_entry_not_every_night(self) -> None:
-        start = body("BOTC_GameStartGo")
-        gate = start.index("g_isNight = true;")
-        self.assertLess(gate, start.index("BOTC_ManualWinHintOnce();"))
-        # 每夜入夜入口不带这条提醒（不能每一夜都提醒）
-        self.assertNotIn("BOTC_ManualWinHintOnce", body("BOTC_NightGo"))
+    def test_hint_moved_from_first_night_to_script_entry(self) -> None:
+        # 正式入夜（第 1 夜）与每夜入夜都不再补发这三条提示
+        self.assertNotIn("BOTC_GraduationIntroHints();", body("BOTC_GameStartGo"))
+        self.assertNotIn("BOTC_GraduationIntroHints();", body("BOTC_NightGo"))
+        # 进入剧本（取名结束 / 跳过取名共用的收尾）发一次
+        self.assertIn("BOTC_GraduationIntroHints();", body("BOTC_EnterScript"))
+        # 旧的入夜一次性函数已删除，不留两套入口
+        self.assertNotIn("BOTC_ManualWinHintOnce", RAW)
 
     def test_hint_flag_reset_on_new_game(self) -> None:
-        self.assertIn("g_manualWinHinted = false;", body("BOTC_ResetGameVars"))
-        self.assertIn("g_manualWinHinted = false;", body("BOTC_GrimInitData"))
+        self.assertIn("g_gradIntroHinted = false;", body("BOTC_ResetGameVars"))
+        self.assertIn("g_gradIntroHinted = false;", body("BOTC_GrimInitData"))
+        self.assertIn("g_gradIntroHinted = false;", body("BOTC_BoardOpen"))
 
 
 class AutoTokenSuppressionTests(unittest.TestCase):
