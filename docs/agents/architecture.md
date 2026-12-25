@@ -73,6 +73,14 @@ Galaxy 语法与运行时还必须遵守：
 - UI 列表索引可能从 `0` 开始，也可能是控件编号或 `(观察者 * 14) + 格`，必须显式转换。
 - 身份与 token 按观察者分别保存；游戏判定只读当前说书人的真值行 `(g_teller * 14)`。
 - 换位后必须同步 `g_who`、观察者角色/token 行、角色目标、持续效果、夜晚行动、提示 token、私聊、投票/提名和 UI 绑定，并统一调用 `BOTC_AfterSeatChange()`。
+- 【局内换座位】（2026-12-25 恢复）是一次原子操作：`BOTC_SeatSwap(x, y)` 只接受两名玩家格（`2..13`），
+  ① 列对调 `g_mark` / `g_tokOn`（身份、token 跟着人走，旧格不残留）；② 行对调两人"知道什么"；
+  ③ 逐格状态（死亡 / 离场 / 夜间标记）对调，`BOTC_SwapPerSeatRuntime()` 补齐全部 `[SEAT]` 数组；
+  ④ `g_who` 对调；⑤ 用 `BOTC_SeatSwapTextRebind()` 把已存日志 / 公聊 / 私聊里的 `玩家N` 占位名互换；
+  ⑥ `BOTC_AfterSeatChange()` 重绑身份可见性（非说书人只看得到自己那一格）并重刷全部面板。
+  不跟着换的：`g_lab`（编号属于格子）、`g_seatOn` / `g_seatColor` / 槽位列表（属于物理槽位）、
+  玩家名 / 皮肤 / 称号 / 积分 / Bank / 会话（属于物理玩家）、UI 控件句柄（属于界面）。
+  派生缓存 `g_pairRole` / `g_pairSubImp` 直接作废重算，`g_grimSnapMark` 快照按列对调。
 - 技能目标应通过当前逻辑格与物理玩家转换定位，不得缓存旧的真实玩家槽位；`BOTC_NameStr()` 接收逻辑格，`BOTC_SayToken()` 接收物理座位。
 
 完整座位/换位、点击区域、退出和 UI 规则见 [ui-and-sessions.md](ui-and-sessions.md)。

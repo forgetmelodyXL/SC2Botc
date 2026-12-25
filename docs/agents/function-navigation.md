@@ -10,6 +10,7 @@
 - 玩家情报：`BOTC_InfoSend()`（统一发送 + 可选说书人回执）、`BOTC_InfoRoleLine()`、`BOTC_InfoSeatLine()`、`BOTC_InfoSeatRoleLine()`、`BOTC_InfoNumLine()`、`BOTC_TellAlignChange()`、`BOTC_ChangeRoleMsg()`。
 - UI 创建：各界面的 Build 前缀函数，例如 `BOTC_BuildSeatList()`。
 - 座位：`BOTC_PosOf()`、`BOTC_BuildSeatList()`、`BOTC_AfterSeatChange()`。
+- 局内换座位（2026-12-25 恢复，玩家 ↔ 玩家）：`BOTC_SeatSwap()`（原子交换）、`BOTC_SwapPerSeatRuntime()`（按格状态）、`BOTC_SeatAskStart()`、`BOTC_SeatAskSend()`、`BOTC_SeatAskAnswer()`、`BOTC_SeatAskTimeout()`、`BOTC_SeatSwapWindowOk()`、`BOTC_SeatSwapSeatValid()`、`BOTC_SeatSwapRender()`、`BOTC_SeatSwapClearAll()`、`BOTC_SeatSwapTextRebind()`、`BOTC_BuildSeatAsk()`。
 - 中途退出 / 说书人退出：`BOTC_LeftCheck()`、`BOTC_TellerLeftHandover()`、`BOTC_ClearLeftSeats()`。
 - 身份能力：`BOTC_SeatTrueRole()`、`BOTC_SetSeatRole()`、`BOTC_HasAbility()`、`BOTC_AbilityWorks()`、`BOTC_AbilitySeat()`、`BOTC_AbilityInPlay()`、`BOTC_SeatImpaired()`、`BOTC_SourceGoneCleanup()`。
 - 角色数据：`BOTC_GrimInitData()`、`BOTC_InitRoleTexts()`、`BOTC_BoardHasRole()`、`BOTC_RoleOnBoard()`。

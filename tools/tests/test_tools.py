@@ -2388,10 +2388,7 @@ class DeadPanelCleanupTests(unittest.TestCase):
         "BOTC_RoleListRender",
         "BOTC_BvReset",
         "BOTC_BoardTopVotes",
-        "BOTC_SeatAskStart",
-        "BOTC_SeatAskSend",
-        "BOTC_SeatAskAnswer",
-        "BOTC_SeatAskTimeout",
+        # BOTC_SeatAsk* 已于 2026-12-25 随「局内换座位」恢复重新启用（见 test_seat_swap_restore.py）
         "BOTC_ClaimOpen",
     )
 

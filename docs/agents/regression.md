@@ -609,8 +609,29 @@
   `g_bvPm` / `g_bvPub` / `g_bvNom` 与只写不读的 `g_setPmMin` / `g_setPubMin` / `g_setNomSec`
   必须为 0 引用；回归脚本：`tools/tests/test_tools.py` 的
   `DeadPanelCleanupTests.test_board_open_has_no_setting_vote_leftovers`。
-- 换座位请求计时（2026-12-24）：入口下线后 `g_askFrom` / `g_askSec` 只剩清理归零，`BOTC_ReqTick()`
-  不再递减；不得再补回 `BOTC_SeatAskStart` / `Send` / `Answer` / `Timeout` 一类空壳。
+- 【局内换座位 · 恢复】（2026-12-25）：入口【换座位】按钮 + `BOTC_SeatAskStart` / `Send` / `Answer` /
+  `Timeout`，交互沿用旧版（点座位 → 对方 15 秒内同意），`BOTC_ReqTick()` 必须继续递减 `g_askSec`。
+  必须逐条覆盖：
+  ① 窗口：进入剧本、取名结束洗完座之后可用；10 秒倒计时（`g_startPending`）一出现，点按钮只提示
+  「开场倒计时开始后不能换座位」，并 `BOTC_SeatSwapClearAll()` 清掉选座 / 待应答 / 请求框；
+  正式开局后按钮收起。确认发放不再关闭换座（`BOTC_ConfirmDeal` 不得调用 `BOTC_SwapCancelAll`）。
+  ② 硬限制：只有玩家 ↔ 玩家直接互换。两端都必须是有效玩家座位（`2..13` 且在座真人）；
+  说书人座位（格子 1）、空位、假座位一律拦下并提示，说书人本人也不能发起；不得提供移动 / 复制 /
+  单向换位等其它形态。
+  ③ 连续多次换座：`g_who` 始终是 `1..13` 的双射，`g_lab` 不随人搬（编号属于格子）。
+  ④ 身份可见性：换座后除说书人真值行外，每名玩家只看到自己那一格的身份（`BOTC_AfterSeatChange`
+  整行清零 + 自己那一格重绑），不得看到别人身份；说书人视角不受影响。
+  ⑤ 魔典标记：身份 / token / 死标 / 阵营 / 状态挂在格子上，换座后随人迁移、旧格不残留；
+  所有 `[SEAT]` 数组必须出现在换位函数里（`tools/botc.py check` 的换位 lint 兜底）。
+  ⑥ 日志与座位号：`BOTC_SeatSwapTextRebind()` 把 `g_pmLog` / `g_chatLines` / `g_pubLog` 里两个
+  `玩家N` 占位名互换，历史记录仍指向同一个人、只换成新座位号（`BOTC_SeatLabelSwapText` 按「玩家 +
+  完整数字」解析，不能用两次子串替换）。
+  ⑦ 聊天序号：公聊 / 私聊前缀、投票、发言顺序都按 `g_lab[当前格]` 取号，跟着换座走。
+  ⑧ 清态：换局 / 重开（`BOTC_ResetGameVars`）、退回剧本选择（`BOTC_BoardOpen`）、进入剧本
+  （`BOTC_BoardFinish`）、切阶段（`BOTC_SwapCancelAll`）都不得残留换座状态。
+  ⑨ 说书人工具与换说书人交接不受影响：`BOTC_SeatSwap` 不切板、不碰格子 1，
+  `BOTC_TellerHandover` 仍走专用通道。
+  回归脚本：`tools/tests/test_seat_swap_restore.py`（31 条）。
 - 教派投票写入点 `BOTC_CultVoteAt()` 虽然当前 UI 入口不可见，仍是角色 106 规格与 `role audit` 的必需函数，
   只能随角色 106 一起调整，不得当作死代码删除。
 

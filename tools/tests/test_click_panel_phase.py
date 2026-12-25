@@ -436,10 +436,11 @@ class DeadUiRemovalTests(unittest.TestCase):
         "g_cultDlg",            # 教派提议旧面板（已改走魔典投票键）
         "g_cultYes",
         "g_cultNo",
-        "g_askDlg",             # 换座位申请
+        # g_askDlg（换座位申请框）同样随 2026-12-25 换座恢复重新启用。
         "g_handAskDlg",         # 申请当说书人
         "g_handAskYes",
-        "g_tsBtnDlg",           # 已停用的换说书人 / 下台 / 换座
+        # g_tsBtnDlg / BOTC_BuildSeatAsk 已于 2026-12-25 随「局内换座位」恢复重新启用，
+        # 不再属于死 UI；窗口与硬限制由 tools/tests/test_seat_swap_restore.py 覆盖。
         "g_stepDownBtnDlg",
         "g_swapDlg",
         "g_swapBtn",
@@ -456,7 +457,6 @@ class DeadUiRemovalTests(unittest.TestCase):
         "BOTC_BvReset",
         "BOTC_BuildCult",
         "BOTC_CultRender",
-        "BOTC_BuildSeatAsk",
         "BOTC_BuildHandAsk",
         "BOTC_HandAskStart",
     )
