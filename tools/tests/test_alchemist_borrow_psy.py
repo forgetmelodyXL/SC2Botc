@@ -87,7 +87,8 @@ class PsychopathRechooseTests(unittest.TestCase):
         body = function_body(self.script, "void BOTC_PsyPick (int p, int q) {")
         self.assertIn("BOTC_PsyRedoAsk(p, q);", body)
         self.assertIn("g_alcBorrowBy[p] == 85 || BOTC_PsyAlchemistInScript()", body)
-        self.assertIn("&& !redoSame", body)
+        # 每次声称（含重选）都要重新问一次，不能因为「保留原目标」跳过
+        self.assertNotIn("redoSame", body)
 
     def test_repick_reuses_claim_announcement(self) -> None:
         body = function_body(self.script, "void BOTC_PsyPick (int p, int q) {")
@@ -103,9 +104,7 @@ class PsychopathRechooseTests(unittest.TestCase):
 
     def test_must_change_blocks_original_target(self) -> None:
         body = function_body(self.script, "void BOTC_PsyPick (int p, int q) {")
-        self.assertIn("if (g_psyRedoFrom[p] > 0 && g_psyRedoFrom[p] == q) {", body)
-        self.assertIn("redoSame = true;", body)
-        self.assertIn("if (g_psyRedoMust[p] && redoSame) {", body)
+        self.assertIn("if (g_psyRedoMust[p] && g_psyRedoFrom[p] > 0 && g_psyRedoFrom[p] == q) {", body)
         self.assertIn("必须换一名玩家", body)
 
     def test_judge_kind_37_timeout_defaults_to_no(self) -> None:
@@ -148,6 +147,75 @@ class PsychopathRechooseTests(unittest.TestCase):
     def test_timeout_tick_covers_kind_37(self) -> None:
         tick = function_body(self.script, "bool BOTC_Tick_Func (bool testConds, bool runActions) {")
         self.assertIn("g_judgeKind == 37", tick)
+
+    def test_reject_loops_back_into_new_claim(self) -> None:
+        # 循环：声称播报 → 驳回播报 → 新声称播报 → 再问；多轮都由重新点头像触发
+        pick = function_body(self.script, "void BOTC_PsyPick (int p, int q) {")
+        redo = function_body(self.script, "void BOTC_PsyRedoOpen (int p, int q) {")
+        self.assertLess(pick.index("BOTC_PubAnnounce("), pick.index("BOTC_PsyRedoAsk(p, q);"))
+        self.assertIn("g_psyDeclare[g_who[p]] = true;", redo)
+        self.assertIn("g_declarePick[g_who[p]] = true;", redo)
+        self.assertIn("说书人要求他重新选择一名玩家", redo)
+        redo_hits = [ln.strip() for ln in redo.splitlines() if "BOTC_PubAnnounce(" in ln]
+        self.assertEqual(len(redo_hits), 1)     # 驳回只补一条，正常声称那条在 BOTC_PsyPick
+
+    def test_multi_round_does_not_consume_extra_uses(self) -> None:
+        redo = function_body(self.script, "void BOTC_PsyRedoOpen (int p, int q) {")
+        self.assertNotIn("g_psyDone", redo)
+        self.assertNotIn("g_psyLockDay", redo)
+        self.assertNotIn("g_psyDay", redo)
+        self.assertNotIn("BOTC_DeclareCdSet", redo)
+
+
+class TwinPairAlignTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.script = SCRIPT_PATH.read_text(encoding="utf-8-sig")
+
+    def test_align_guard_only_compares_effective_align(self) -> None:
+        body = function_body(self.script, "bool BOTC_TwinAlignOK (int a, int b) {")
+        self.assertIn("BOTC_SeatAlign(a) == BOTC_SeatAlign(b)", body)
+        # 不能假设「镜像双子=善良、对立双子=邪恶」
+        self.assertNotIn("== 1)", body)
+        self.assertNotIn("== 2", body)
+
+    def test_pair_validation_delegates_to_align_guard(self) -> None:
+        body = function_body(self.script, "bool BOTC_TwinPair (int q, int role) {")
+        self.assertIn("BOTC_TwinAlignOK(g_twinA, q)", body)
+        self.assertNotIn("BOTC_RoleTeam", body)
+
+    def test_need_name_follows_mirror_twin_align(self) -> None:
+        body = function_body(self.script, "string BOTC_TwinNeedName (int a) {")
+        self.assertIn("BOTC_SeatAlign(a) == 1", body)
+        self.assertIn('return "善良";', body)
+        self.assertIn('return "邪恶";', body)
+
+    def test_panel_title_and_notice_use_need_name(self) -> None:
+        panel = function_body(self.script, "void BOTC_MiFnOpen (int seat, int role) {")
+        self.assertIn("BOTC_TwinNeedName(seat)", panel)
+        start = self.script.index("if (g_pickMode[ob] == 21) {")
+        end = self.script.index("if (g_pickMode[ob] == 22) {", start)
+        self.assertIn("BOTC_TwinNeedName(alcSeat)", self.script[start:end])
+
+    def test_grim_fill_filters_same_align_candidate(self) -> None:
+        body = function_body(self.script, "bool BOTC_TellerSeatFormClick (int q) {")
+        self.assertIn("g_miRole == 83", body)
+        self.assertIn("BOTC_SeatAlign(q) == BOTC_SeatAlign(g_miSeat)", body)
+        self.assertIn("BOTC_TwinNeedName(g_miSeat)", body)
+
+    def test_evil_alchemist_pairs_good_twin_path(self) -> None:
+        # 邪恶炼金术士（赏金猎人打「邪恶」token 15 → BOTC_SeatAlign = 1）借到镜像双子：
+        #   提示要「善良」对立双子；候选放行善良、挡掉邪恶；配对校验仍只比有效阵营。
+        need = function_body(self.script, "string BOTC_TwinNeedName (int a) {")
+        self.assertIn("BOTC_SeatAlign(a) == 1", need)
+        raw = function_body(self.script, "int BOTC_RawSeatAlign (int q) {")
+        self.assertIn("+ 15]) {", raw)                 # 赏金猎人转邪恶的写点
+        self.assertIn("return 1;", raw)
+        fill = function_body(self.script, "bool BOTC_TellerSeatFormClick (int q) {")
+        self.assertNotIn("BOTC_SeatAlign(q) == 0", fill)   # 不能只放行善良
+        self.assertNotIn("BOTC_SeatAlign(q) == 1", fill)   # 也不能只放行邪恶
+        pair = function_body(self.script, "bool BOTC_TwinPair (int q, int role) {")
+        self.assertIn("BOTC_TwinAlignOK(g_twinA, q)", pair)
 
 
 if __name__ == "__main__":

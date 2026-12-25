@@ -2624,7 +2624,7 @@ bool[14]    g_lunPickSent;     // 这个恶魔今晚已经收到
 // 【梦殒春宵 · 第 3 批】64 镜像双子 / 65 女巫 / 66 洗脑师 / 67 麻脸巫婆
 bool        g_twinPick;        // 说书人正在面板上点：给镜像双子指定对立双子
 int         g_twinA;           // 镜像双子（爪牙那只）坐在哪（0 = 没有）
-int         g_twinB;           // 对立双子（善良那只）坐在哪
+int         g_twinB;           // 对立双子坐在哪（与镜像双子有效阵营相反的那一只，不一定是邪恶）
 bool        g_twinRemake;      // 双方变为同阵营：旧配对作废，等待镜像双子在自己的夜序重选
 int         g_twinInfoB;       // 等待单独唤醒告知能力信息的对立双子（0 = 没有）
 int         g_twinInfoActive;  // 正在进行双子能力信息唤醒的对立双子（0 = 没有）
@@ -3884,6 +3884,7 @@ void   BOTC_TwinQueueB (int aRole);     // 镜像双子（64）：把对立双�
 void   BOTC_TwinInfoFlush ();           // 镜像双子（64）：入夜结束前补发尚未唤醒的对立双子信息
 void   BOTC_TwinAlignSync ();           // 任一阵营变化后，检查旧双子配对是否已变成同阵营
 bool   BOTC_TwinAlignOK (int a, int b); // 两名双子的真实阵营是否仍相反
+string BOTC_TwinNeedName (int a);       // 镜像双子（64）：对立双子应该是哪一阵营（按他本人有效阵营取反）
 void   BOTC_TwinPickAt (int q);         // 说书人指定谁当对立双子
 void   BOTC_WitchApply (int p, int q);  // 女巫（65）：诅咒某一格（她自己面板确认后进来）
 void   BOTC_WitchCurseClear (string why);
@@ -44499,7 +44500,8 @@ void BOTC_PickChoose (int ob, int idx) {
             //   `g_nightNum <= 1` 挡掉，64 本身也没有「其他夜晚」位次，结果永远不配对。
             //   这里与手动唤醒那条路径（BOTC_WakeApply 里 r == 64）完全一致：把他设为双子 A，
             //   沿用还算数的旧配对，否则弹「填对立双子座位号 + 选身份」面板。
-            //   BOTC_TwinPair 会校验两人真实阵营相反，炼金是善良 → 只能选一名邪恶玩家。
+            //   BOTC_TwinPair 只校验两人有效阵营相反（BOTC_SeatAlign），不假设炼金一定善良：
+            //   他被赏金猎人转成邪恶时，对立双子要一名善良玩家。
             if (idx == 64) {
                 if (g_twinA != alcSeat) {
                     g_twinB = 0;
@@ -44514,7 +44516,7 @@ void BOTC_PickChoose (int ob, int idx) {
                     BOTC_PmStore(g_teller, "【镜像双子】" + BOTC_NameStr(alcSeat) + " 这一对还算数（对立双子是 " + BOTC_NameStr(g_twinB) + "），这次不用再配。");
                 }
                 else {
-                    BOTC_Notice(g_teller, "【镜像双子】炼金术士借到该能力：填对立双子的座位号（必须是一名邪恶玩家），再选他的身份。");
+                    BOTC_Notice(g_teller, "【镜像双子】炼金术士借到该能力：填对立双子的座位号（必须是" + BOTC_TwinNeedName(alcSeat) + "阵营，与他相反），再选他的身份。");
                     BOTC_MiFnOpen(alcSeat, 23);
                 }
             }
@@ -61798,8 +61800,6 @@ void BOTC_GolemKill (int q) {
 // 【84 精神病患者 / 82 落难少女】（用户 2026-09-26）
 //--------------------------------------------------------------------------------------------------
 void BOTC_PsyPick (int p, int q) {
-    bool redoSame;
-    redoSame = false;
     if (p < 1 || p > 13 || q < 2 || q > 13) {
         return;
     }
@@ -61832,10 +61832,7 @@ void BOTC_PsyPick (int p, int q) {
     }
     // 【精神病患者 · 说书人驳回重选】（用户 2026-12-25）：驳回后炼金精神病患者必须换人，
     //   所以重新选择时点到原目标不算数，继续保持「点头像」阶段让他再点。
-    if (g_psyRedoFrom[p] > 0 && g_psyRedoFrom[p] == q) {
-        redoSame = true;
-    }
-    if (g_psyRedoMust[p] && redoSame) {
+    if (g_psyRedoMust[p] && g_psyRedoFrom[p] > 0 && g_psyRedoFrom[p] == q) {
         g_declarePick[g_who[p]] = true;
         g_psyDeclare[g_who[p]] = true;
         BOTC_DeclareRender();
@@ -61855,13 +61852,16 @@ void BOTC_PsyPick (int p, int q) {
     BOTC_DeclareRender();
     BOTC_PubAnnounce(BOTC_NameStr(p) + " 声称自己是【精神病患者】，并公开选择 " + BOTC_NameStr(q) + "。");
     BOTC_DeclareCdSet(g_who[p]);
-    // 【精神病患者 · 说书人驳回重选】（用户 2026-12-25）：炼金精神病患者无论选谁都弹说书人窗口；
-    //   真身精神病患者只要剧本里同时有炼金术士（95）与精神病患者（84）就弹（不要求场上真的存在
-    //   炼金精神病患者），其余板子保持原来的自动结算。
-    //   公聊这一条与首次声称共用同一句模板（BOTC_PubAnnounce），重选完成也会再播一次。
-    //   真身精神病患者驳回后保留原目标（redoSame）→ 不再二次询问，直接按原目标结算。
+    // 【精神病患者 · 说书人驳回重选】（用户 2026-12-25）：做成可多轮的循环 ——
+    //   每次声称都照常公聊播报（上面那一句），播报完再说书人问「驳回吗」；
+    //   不驳回 / 超时 → BOTC_PsyAsk 按该目标结算，流程结束；
+    //   驳回 → BOTC_PsyRedoOpen 额外播一条「说书人要求他重新选择」，他再声称一次再回到这里，
+    //   于是又播一次、又追问一次，直到说书人不驳回为止。
+    //   触发范围：炼金精神病患者（借到 84）无论选谁都弹；真身精神病患者只要剧本里同时有
+    //   炼金术士（95）与精神病患者（84）就弹（不要求场上真的存在炼金精神病患者）。
+    //   真身保留原目标也算一次正常声称：同样重新播报、重新追问，不跳过询问。
     if (BOTC_HasAbility(p, 84)) {
-        if ((g_alcBorrowBy[p] == 85 || BOTC_PsyAlchemistInScript()) && !redoSame) {
+        if (g_alcBorrowBy[p] == 85 || BOTC_PsyAlchemistInScript()) {
             BOTC_PsyRedoAsk(p, q);
             return;
         }
@@ -61872,10 +61872,11 @@ void BOTC_PsyPick (int p, int q) {
 // 【精神病患者 · 说书人驳回重选】（用户 2026-12-25）：
 //   · 炼金精神病患者（借到 84）：选定目标后无论选谁都弹说书人窗口；驳回后必须换人。
 //   · 真身精神病患者：只要剧本里同时有炼金术士（95）与精神病患者（84）就弹（不要求场上真的
-//     存在炼金精神病患者）；驳回后他可以不换（保留原目标直接结算）。
-//   · 两边重选都重新走 BOTC_PsyPick —— 会再发一次公聊声称，并沿用声称冷却与当日 g_psyLockDay 记账；
-//     驳回那一刻另发一条公聊，让全桌知道说书人要求他重选（不透露最终选择）。
-//   · 说书人 10 秒不答按「不驳回」结算（g_judgeTimeoutAns = 0，也就是按原目标继续）。
+//     存在炼金精神病患者）；驳回后他可以不换，但保留原目标也要再播一次、再问一次。
+//   · 循环：声称播报 → 驳回播报 → 新声称播报 → 再问 … 可多轮，直到说书人不驳回为止。
+//     重选都重新走 BOTC_PsyPick，沿用声称冷却与当日 g_psyLockDay 记账，
+//     多轮不会额外消耗次数（同一人同一天只记一次锁定）。
+//   · 说书人 10 秒不答按「不驳回」结算（g_judgeTimeoutAns = 0，也就是按该目标继续）。
 bool BOTC_PsyAlchemistInScript () {
     return (BOTC_RoleInScript(84) && BOTC_RoleInScript(95));
 }
@@ -65256,7 +65257,8 @@ void BOTC_MiFnOpen (int seat, int role) {
     if (role == 22 || role == 23 || role == 24 || role == 25) {
         // 1 个座位号 + 选身份：祖母 / 镜像双子配对 / 麻脸巫婆 / 洗脑师（用户 2026-09-21）
         if (role == 23) {
-            libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【镜像双子】填对立双子的座位号，再选他的身份（可直接点魔典填座）")), PlayerGroupSingle(g_teller));
+            // 【阵营按双方有效阵营取反】（用户 2026-12-25）：镜像双子被转成邪恶时，对立双子要善良玩家。
+            libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【镜像双子】填对立双子的座位号（必须是" + BOTC_TwinNeedName(seat) + "阵营，与镜像双子相反），再选他的身份（可直接点魔典填座）")), PlayerGroupSingle(g_teller));
         }
         else {
             if (role == 24) {
@@ -74358,6 +74360,14 @@ bool BOTC_TellerSeatFormClick (int q) {
     }
     if (g_miRole >= 82 && g_miRole <= 85 && g_miSeat >= 2 && g_miSeat <= 13) {
         count = 1;
+    }
+    // 【镜像双子 · 候选按阵营筛】（用户 2026-12-25）：点魔典填座只接受与镜像双子有效阵营相反的人。
+    //   不假设「镜像双子=善良」：炼金术士被赏金猎人转成邪恶后，这里要放行善良玩家、挡掉邪恶玩家。
+    if (g_miRole == 83 && g_miSeat >= 2 && g_miSeat <= 13 && q != g_miSeat
+            && BOTC_SeatAlign(q) == BOTC_SeatAlign(g_miSeat)) {
+        BOTC_Notice(g_teller, "对立双子必须与镜像双子 " + BOTC_NameStr(g_miSeat) + " 的有效阵营相反（他要一名"
+            + BOTC_TwinNeedName(g_miSeat) + "玩家）：请点另一名玩家，或直接改填座位号后再点【确定】。");
+        return true;
     }
     if (g_miRole == 41 && g_miSeat >= 2 && g_miSeat <= 13) {
         // kind 12 在此只覆盖店小二；半仙改选使用独立的 g_miRole 815。
@@ -87575,6 +87585,8 @@ bool BOTC_TwinBadInfo (int a) {
 }
 // 【两名双子的真实阵营必须相反】----
 //   只认真值行上的阵营覆盖 / 角色真身，不能用显示身份或认知覆盖代替。
+//   也不假设「镜像双子一定善良」：炼金术士被赏金猎人转成邪恶后借到镜像双子，
+//   对立双子就应该是一名善良玩家（用户 2026-12-25）。
 bool BOTC_TwinAlignOK (int a, int b) {
     int br;
     if (a < 1 || a > 13 || b < 2 || b > 13 || a == b) {
@@ -87589,6 +87601,16 @@ bool BOTC_TwinAlignOK (int a, int b) {
         return false;
     }
     return true;
+}
+
+// 【对立双子要哪一阵营】（用户 2026-12-25）：只按镜像双子本人的有效阵营取反，
+//   不假设「镜像双子=善良」。他若被赏金猎人（15 号 token）转成邪恶，就要一名善良的对立双子；
+//   面板提示、点魔典填座的候选筛选与 BOTC_TwinPair 的校验共用这一条口径。
+string BOTC_TwinNeedName (int a) {
+    if (a >= 1 && a <= 13 && BOTC_SeatAlign(a) == 1) {
+        return "善良";
+    }
+    return "邪恶";
 }
 
 // 【任一方变换阵营】：轮询所有真值阵营写点后的最终结果。
