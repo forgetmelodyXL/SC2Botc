@@ -4,7 +4,8 @@
   1. 入口就在玩家版同一个【发起提名】按钮上，说书人点它走「没有提名者」那条分支；
   2. 资格校验与玩家版一致：只在自由提名阶段、今日次数上限、自由倒计时、超时冷却；
   3. 说书人没有座位：g_nomFrom 恒为 0、g_nomFromOf 记 0，不占座位、不写 g_nomUsed；
-  4. 没有提名者 → 跳过「提名者陈述」（阶段 3），直接进入被提名者反驳（阶段 4）；
+  4. 与玩家版同一条状态机：60 秒「说书人陈述提名理由」（阶段 3）→ 60 秒被提名者反驳（阶段 4）
+     → 10 秒投票（阶段 5）；不复制新流程、不跳过发言；
   5. 提名一经公告不可撤销；同一座位当天不能重复提名；说书人不能提名自己；
   6. 贞洁者 / 女巫 / 公主等「提名者」钩子不因说书人提名被触发，也不新增特权；
   7. 跨天 / 收环节 / 投票结算都清回 g_nomByTeller / g_nomTellerPick。
@@ -155,6 +156,7 @@ class _Env:
             "g_pointOn": False,
             "g_boomResult": False,
             "g_tSpeech": 0,
+            "g_tVote": 0,
             "g_tNomFree": 0,
             "c_timeGame": 0,
             "c_messageAreaSubtitle": 0,
@@ -197,6 +199,10 @@ class _Env:
             "PlayerGroupSingle": lambda p: p,
             "libNtve_gf_StopTimer": lambda t: self.timers_started.append(("stop", t)),
             "TimerStart": lambda t, sec, rep, kind: self.timers_started.append(("start", sec)),
+            "BOTC_VoteDone": lambda: self.reasons.append("vote_done"),
+            "BOTC_PubAnnounce": lambda s: self.pub.append(s),
+            "BOTC_OrganActive": lambda: False,
+            "BOTC_SpeechAdvance": lambda f: self.advance(f),
         }
         return funcs
 
@@ -211,14 +217,20 @@ class _Env:
     def want(self):
         self.run("BOTC_TellerNomWant", [], [])
 
+    def advance(self, force: bool = False):
+        self.run("BOTC_SpeechAdvance", ["force"], [force])
+
+    def speech_timer(self):
+        self.run("BOTC_SpeechTimer_Func", ["testConds", "runActions"], [True, True])
+
 
 class TellerNominationBehaviourTests(unittest.TestCase):
-    """正常路径：没有提名者、不占座位、跳过提名者陈述。"""
+    """正常路径：没有提名者、不占座位、与玩家版走同一条发言链路。"""
 
     def test_normal_pick_lands_without_nominator(self) -> None:
         env = _Env()
         env.pick(5)
-        self.assertEqual(env.scope["g_phase"], 4, "没有提名者要跳过陈述，直接进被提名者反驳")
+        self.assertEqual(env.scope["g_phase"], 3, "落地后先进入「说书人陈述提名理由」（阶段 3）")
         self.assertEqual(env.scope["g_nomFrom"], 0, "说书人没有座位，g_nomFrom 必须是 0")
         self.assertTrue(env.scope["g_nomByTeller"])
         self.assertEqual(env.scope["g_nomTo"], 5)
@@ -227,7 +239,8 @@ class TellerNominationBehaviourTests(unittest.TestCase):
         self.assertEqual(env.scope["g_nomDayCount"], 1, "说书人提名同样计入每日次数")
         self.assertFalse(env.scope["g_nomTellerPick"])
         self.assertEqual(env.scope["g_nomPickBy"], 0)
-        self.assertEqual(env.scope["g_speechLock"], 10, "反驳发言前 5 秒不能跳过（10 拍）")
+        self.assertEqual(env.scope["g_speechLock"], 10, "陈述发言前 5 秒不能跳过（10 拍）")
+        self.assertIn(("start", 60), env.timers_started, "陈述倒计时必须是 60 秒")
 
     def test_pick_does_not_occupy_a_seat(self) -> None:
         env = _Env()
@@ -246,11 +259,11 @@ class TellerNominationBehaviourTests(unittest.TestCase):
         self.assertIn("说书人 提名", env.pub[0])
         self.assertIn("座位7", env.pub[0])
 
-    def test_stage_two_to_four_skips_stage_three(self) -> None:
+    def test_stage_two_enters_statement_stage(self) -> None:
         env = _Env()
         env.pick(5)
-        self.assertNotIn("phase=3", env.reasons, "没有提名者时不允许出现「提名者陈述」阶段")
-        self.assertIn("phase=4", env.reasons)
+        self.assertIn("phase=3", env.reasons, "说书人提名同样要先进「提名者陈述」阶段")
+        self.assertNotIn("phase=4", env.reasons, "陈述阶段不能被跳过")
 
     def test_cannot_nominate_self(self) -> None:
         env = _Env()
@@ -270,7 +283,7 @@ class TellerNominationBehaviourTests(unittest.TestCase):
     def test_second_pick_on_another_seat_is_allowed(self) -> None:
         env = _Env(taken=(5,))
         env.pick(6)
-        self.assertEqual(env.scope["g_phase"], 4)
+        self.assertEqual(env.scope["g_phase"], 3)
         self.assertEqual(env.scope["g_nomTo"], 6)
 
     def test_pick_rejected_outside_stage_two(self) -> None:
@@ -415,8 +428,8 @@ class TellerNominationScriptTests(unittest.TestCase):
     def test_pick_is_irrevocable(self) -> None:
         body = function_body("BOTC_TellerNomPick")
         self.assertNotIn("g_nomTargeted[q] = false;", body, "提名一经公告不可撤销")
-        self.assertIn("BOTC_PhaseSet(4);", body)
-        self.assertNotIn("BOTC_PhaseSet(3);", body)
+        self.assertIn("BOTC_PhaseSet(3);", body, "落地后与玩家版一样先进入陈述阶段")
+        self.assertNotIn("BOTC_PhaseSet(4);", body, "不得跳过陈述直接进反驳")
 
     def test_resets_clear_flags(self) -> None:
         for name in ("BOTC_NomReset", "BOTC_NomOpen", "BOTC_NomCloseEx", "BOTC_VoteDone"):
@@ -429,13 +442,142 @@ class TellerNominationScriptTests(unittest.TestCase):
         self.assertIn("g_nomTellerPick = false;", tick)
         self.assertIn("g_nomTellerPick = false;", function_body_code("BOTC_SpeechAdvance"))
 
-    def test_chat_lock_not_applied_without_nominator(self) -> None:
+    def test_chat_lock_covers_teller_statement(self) -> None:
         body = function_body_code("BOTC_ChatDo")
+        self.assertIn("g_phase == 3", body)
         self.assertIn(
+            "g_nomByTeller",
+            body,
+            "说书人陈述阶段只放行说书人，其它玩家保持安静（不能因为 g_nomFrom == 0 漏掉禁言）",
+        )
+        self.assertNotIn(
             "g_phase == 3 && g_nomFrom >= 2",
             body,
-            "没有提名者时不能因为 g_nomFrom == 0 把所有人禁言",
+            "新的陈述阶段对说书人提名同样生效，不再用 >= 2 守卫整段跳过",
         )
+
+
+class NominationSpeechStageTests(unittest.TestCase):
+    """两段 60 秒发言 + 10 秒投票（2026-12-26）：说书人提名与玩家提名共用同一套状态机。"""
+
+    def _teller_at_statement(self) -> _Env:
+        env = _Env()
+        env.pick(5)
+        env.scope["g_speechLock"] = 0
+        return env
+
+    def test_statement_locks_first_5_seconds(self) -> None:
+        env = _Env()
+        env.pick(5)
+        env.advance(False)
+        self.assertEqual(env.scope["g_phase"], 3, "陈述开始后的前 5 秒不接受玩家侧跳过")
+
+    def test_statement_advances_to_rebuttal_60s(self) -> None:
+        env = self._teller_at_statement()
+        env.timers_started.clear()
+        env.advance(False)
+        self.assertEqual(env.scope["g_phase"], 4)
+        self.assertIn(("start", 60), env.timers_started, "反驳发言仍是 60 秒")
+        self.assertEqual(env.scope["g_speechLock"], 10)
+
+    def test_rebuttal_advances_to_vote_10s(self) -> None:
+        env = self._teller_at_statement()
+        env.advance(False)
+        env.scope["g_speechLock"] = 0
+        env.timers_started.clear()
+        env.advance(False)
+        self.assertEqual(env.scope["g_phase"], 5)
+        self.assertIn(("start", 10), env.timers_started, "投票倒计时仍是 10 秒")
+
+    def test_speech_timeout_advances_both_stages(self) -> None:
+        env = self._teller_at_statement()
+        env.speech_timer()
+        self.assertEqual(env.scope["g_phase"], 4, "60 秒到点与手动推进走同一个 BOTC_SpeechAdvance")
+        env.speech_timer()
+        self.assertEqual(env.scope["g_phase"], 5)
+
+    def test_force_advance_ignores_speech_lock(self) -> None:
+        env = _Env()
+        env.pick(5)
+        env.advance(True)
+        self.assertEqual(env.scope["g_phase"], 4, "说书人【强制下一阶段】不受前 5 秒限制")
+
+    def test_player_statement_and_rebuttal_unchanged(self) -> None:
+        env = _Env()
+        env.scope.update({"g_phase": 3, "g_nomFrom": 3, "g_nomTo": 5, "g_nomByTeller": False})
+        env.scope["g_speechLock"] = 0
+        env.timers_started.clear()
+        env.advance(False)
+        self.assertEqual(env.scope["g_phase"], 4, "玩家提名仍是 陈述 60 秒 → 反驳 60 秒")
+        self.assertIn(("start", 60), env.timers_started)
+        self.assertEqual(env.scope["g_speechLock"], 10)
+        env.scope["g_speechLock"] = 0
+        env.timers_started.clear()
+        env.advance(False)
+        self.assertEqual(env.scope["g_phase"], 5)
+        self.assertIn(("start", 10), env.timers_started)
+
+    def test_player_self_nomination_single_speech(self) -> None:
+        env = _Env()
+        env.scope.update({"g_phase": 3, "g_nomFrom": 3, "g_nomTo": 3, "g_nomByTeller": False})
+        env.scope["g_speechLock"] = 0
+        env.timers_started.clear()
+        env.advance(False)
+        self.assertEqual(env.scope["g_phase"], 5, "自己提名自己仍只需发言一次，直接进投票")
+        self.assertIn(("start", 10), env.timers_started)
+
+    def test_player_pick_path_source_unchanged(self) -> None:
+        body = function_body("BOTC_NomPick")
+        self.assertIn("BOTC_PhaseSet(3);", body)
+        self.assertIn("g_speechLock = 20;", body, "自提名仍是前 10 秒不能跳过")
+        self.assertIn("g_speechLock = 10;", body)
+        self.assertNotIn("g_nomByTeller", body, "玩家提名路径不得混入说书人分支")
+
+
+class SpeechEndButtonTests(unittest.TestCase):
+    """【结束发言】只说书人侧隐藏、玩家侧照常；说书人推进只走【强制下一阶段】。"""
+
+    def _click_branch(self) -> str:
+        body = function_body_code("BOTC_ClickDo")
+        start = body.index("if (c == g_nomEnd) {")
+        end = body.index("if (c == g_nomForce) {")
+        return body[start:end]
+
+    def test_ui_hides_speech_end_for_teller_after_player_side(self) -> None:
+        body = function_body_code("BOTC_NomUI")
+        player_phase3 = body.index(
+            "DialogControlSetVisible(g_nomEnd, BOTC_SeatGroup(g_nomFrom), true);"
+        )
+        player_phase4 = body.index(
+            "DialogControlSetVisible(g_nomEnd, BOTC_SeatGroup(g_nomTo), true);"
+        )
+        teller_hide = body.index(
+            "DialogControlSetVisible(g_nomEnd, PlayerGroupSingle(g_teller), false);"
+        )
+        self.assertGreater(teller_hide, player_phase3, "隐藏说书人必须写在玩家侧显隐之后")
+        self.assertGreater(teller_hide, player_phase4, "隐藏说书人必须写在玩家侧显隐之后")
+        self.assertIn("g_phase == 3 && g_nomFrom >= 2", body, "玩家侧陈述阶段的显隐不变")
+
+    def test_speech_end_keeps_single_shared_handle(self) -> None:
+        source = load_script()
+        self.assertEqual(source.count("g_nomEnd   = BOTC_NewButton"), 1, "只建一个句柄，其它面板不得复用")
+        self.assertIn('"结束发言"', source)
+
+    def test_click_branch_has_no_teller_path(self) -> None:
+        branch = self._click_branch()
+        self.assertNotIn("p == g_teller", branch, "说书人拿不到按钮，点击分支也不能留说书人入口")
+        self.assertNotIn("g_phase == 5", branch, "说书人不能靠这个句柄结束投票")
+        self.assertIn("BOTC_PosOf(p) == g_nomFrom", branch, "玩家陈述阶段仍归提名者")
+        self.assertIn("BOTC_PosOf(p) == g_nomTo", branch, "玩家反驳阶段仍归被提名者")
+
+    def test_force_button_still_shown_to_teller(self) -> None:
+        body = function_body_code("BOTC_NomUI")
+        self.assertIn(
+            "DialogControlSetVisible(g_nomForce, PlayerGroupSingle(g_teller), true);",
+            body,
+            "说书人唯一的推进按钮必须保留",
+        )
+        self.assertIn("if (g_phase >= 2) {", body)
 
 
 if __name__ == "__main__":

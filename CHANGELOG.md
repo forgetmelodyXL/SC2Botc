@@ -2,6 +2,12 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-26
+
+### 行为变更
+- 【说书人发起提名 · 补齐两段发言】（用户 2026-12-26）：说书人用【发起提名】选定玩家后不再直接跳到反驳，而是走与玩家提名完全同一条状态机 —— `BOTC_TellerNomPick()` 末尾改为 `g_speechLock = 10` + `BOTC_PhaseSet(3)`，先进入 60 秒「说书人陈述提名理由」（`g_tSpeech`），再由 `BOTC_SpeechAdvance()` 推进到被提名者 60 秒反驳（阶段 4），最后照常 10 秒投票（阶段 5）与原有统计 / 处决顺序；没有复制第二套流程，60 秒时长、前 5 秒跳过锁、投票与处决结算顺序、被提名者相关相克都没有改动。提示行阶段 3 走 `BOTC_NomFromStr()` 显示「说书人 陈述提名理由（最多 60 秒）」并说明由说书人点【强制下一阶段】结束（不会再渲染空名字）；公聊限制里阶段 3 的 `g_nomFrom >= 2` 守卫改为 `g_nomByTeller || BOTC_PosOf(p) != g_nomFrom`，说书人陈述期间只放行说书人，玩家提名的放行口径不变。`tools/tests/test_teller_nomination.py` 由 27 条扩到 39 条（新增两段 60 秒推进、60 秒到点与手动推进同一入口、强制下一阶段不受前 5 秒限制、玩家陈述 / 反驳与自提名单次发言不变、玩家路径源码不含说书人分支等），并同步 `docs/agents/game-flow.md`、`docs/agents/regression.md`、`docs/agents/teller-nomination-and-mass-pointing-plan.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+- 【说书人魔典 · 不再显示【结束发言】】（用户 2026-12-26）：`BOTC_NomUI()` 在两条玩家侧显隐（阶段 3 归提名者、阶段 4 归被提名者）之后追加 `DialogControlSetVisible(g_nomEnd, PlayerGroupSingle(g_teller), false)`，说书人那一格始终拿不到【结束发言】，推进只走【强制下一阶段】（`g_nomForce`）；`BOTC_ClickDo()` 的 `g_nomEnd` 分发也删掉了「说书人在投票阶段点它直接结束投票」那条分支，句柄不会留着仍可点击。玩家侧显隐与点击判定一行未改，按钮句柄仍只有魔典上那一颗（不复用到其它面板）。
+
 ## 2026-12-25
 
 ### 新功能

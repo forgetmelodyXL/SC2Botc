@@ -31,8 +31,13 @@
   `BOTC_NomWant()` 本身不得被改动成说书人分支；说书人只能在 `g_phase == 1` 且非暴乱日进入选人。
 - 说书人没有座位：`g_nomFrom` 恒为 0 并由 `g_nomByTeller` 标记，选人期间借用 `g_nomPickBy = 1`；
   不得把提名者写成 1（会误触贞洁者、公主、女巫等按座位 1 判定的分支），也不得写 `g_nomUsed`。
-- 没有提名者时必须**跳过阶段 3**、直接进入阶段 4：漏跳过会因 `g_nomFrom == 0` 出现空名字提示行、
-  把除说书人以外所有人禁言 60 秒、并把【结束发言】发给 `BOTC_SeatGroup(0)`。
+- 说书人提名与玩家提名走同一条状态机，不得复制第二套流程：`BOTC_TellerNomPick()` 落地后 `BOTC_PhaseSet(3)`
+  进入 60 秒「说书人陈述提名理由」，`BOTC_SpeechAdvance()`（【强制下一阶段】或 `g_tSpeech` 到点）再进阶段 4
+  的 60 秒反驳，之后才是 10 秒投票；60 秒时长、前 5 秒跳过锁、投票与处决结算顺序都不得改动。
+- 说书人陈述阶段 `g_nomFrom == 0`：提示行必须走 `BOTC_NomFromStr()`（「说书人」），
+  公聊发言限制只放行说书人（`g_nomByTeller` 分支），玩家提名仍按 `g_nomFrom` 那一格放行。
+- 说书人魔典不显示【结束发言】（`BOTC_NomUI` 在玩家侧显隐之后对说书人格强制隐藏，点击分发不留说书人分支），
+  推进只走【强制下一阶段】；玩家侧阶段 3 归提名者、阶段 4 归被提名者的显隐必须保持不变。
 - 公告 / 统计 / 标题必须走 `BOTC_NomFromStr()` 与 `BOTC_NomHeadStr()` 的说书人分支；
   `BOTC_NomTally()` 里不得再出现 `BOTC_NameStr(g_nomFrom)`。
 - 说书人提名计入 `g_nomDayCount`，次数用尽走同一条 `BOTC_NomFullNotice()`；提名公告后不可撤销，
