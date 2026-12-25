@@ -219,6 +219,16 @@
 - 说书人手动红叉使用 `BOTC_MarkDeadPlain()`。
 - 夜间死亡默认等天亮统一公开。
 - 处决一天一次，处决尸体也占名额。
+- 【处决后 5 秒锁定 · 进入夜晚】（用户 2026-12-25）：说书人用【处决】真正发起一次处决后，
+  【进入夜晚】锁 5 秒，不论这次处决是否成功、目标最后有没有死亡；计时从点座位那一刻起算。
+  锁定期内点【进入夜晚】不进入 `BOTC_NightPending()` 的任何一步，只提示「还需 N 秒」；
+  10 拍（0.5 秒一拍）走完由 `BOTC_Tick_Func()` 解锁并提示「已解除：现在可以点【进入夜晚】」。
+  只有按钮路径会锁：`BOTC_ClickDo()` 的两条处决座位分支在 `BOTC_ExecToggleAt()` 之前调用
+  `BOTC_ExecNightLockArm()`，玩家座位还要求 `g_seatOn[q] && !g_execUsedToday` ——
+  被「每日限处决一次」挡下的点击（当天已处决过、本次不生效）不锁。贞洁者 / 炸弹人 / 暴乱 ×
+  无神论者 / 测试指令等非按钮处决调用 `BOTC_ExecToggleAt()` 时不上锁。
+  夜里→白天（`BOTC_NightGo()`）不受影响；`BOTC_ResetGameVars()`（换局、重开、取消正式开始）
+  与 `BOTC_BoardOpen()`（退出到剧本选择 / 切换板子）调用 `BOTC_ExecNightLockReset()` 清零。
 - 「死于今日」token 11 只在场上存在送葬者（6）或食人族（74）时，才给白天被处决死亡的玩家自动打；两者都不在场时不打，避免魔典出现无人使用的标记。食人族自身的结算仍走 `BOTC_CannSeat()` 的在场判定。
 - 畸形秀演员（60）没有第二次处决入口：`BOTC_ExecMode` 的处决标记就是唯一入口，点座位走 `BOTC_ExecToggleAt()` → `BOTC_ExecApplyKillCore()`，按普通处决显示、不写角色独特播报，照常占用当天处决次数（`g_execUsedToday`）；脚本没有为 60 单独提供处决逻辑或额外入口。
 - 利维坦局中处决陌客（15）时由说书人弹窗判定：`BOTC_LevRecluseAsk()` / `BOTC_LevRecluseAnswer()`，点【是】= 按善良阵营计入，点【否】/ X = 不计入；进入夜晚仍未作答按不计入处理。

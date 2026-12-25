@@ -1891,6 +1891,10 @@ int[12]     g_promSeat;           // 按钮下标 → 座位号（0 = 这个按�
 int         g_promClose;
 // 今天是否已经处决过人
 bool        g_execUsedToday;
+// 【处决后 5 秒锁定】（用户 2026-12-25）：说书人用【处决】真正发起一次处决之后，
+//   【进入夜晚】强制锁 5 秒（0.5 秒一拍，10 拍 = 5 秒），锁定期内点按钮只提示剩余秒数。
+//   只认「真正发起」：被「每日限处决一次」挡下的点击不锁；换局 / 重开 / 回选剧本页清零。
+int         g_execNightLock;
 bool        g_taowuExecAsk;
 int         g_taowuExecTarget;
 // 【相克 · 梼杌 × 理发师 / 舞蛇人】（2026-12-24）：换角（理发师 / 舞蛇人交换身份）时，
@@ -4445,6 +4449,9 @@ int    BOTC_PlayerRoleView (int seat, int roleIdx); // 全员追忆：玩家视�
 void   BOTC_AmnesiaSyncSeat (int seat, int roleIdx); // 全员追忆：换身份后按新类别重算占位卡
 void   BOTC_SetSeatRole (int ob, int seat, int roleIdx);
 void   BOTC_ExecMode ();
+void   BOTC_ExecNightLockArm ();                // 处决后 5 秒锁定【进入夜晚】：开始计时
+void   BOTC_ExecNightLockReset ();              // 换局 / 重开 / 回选剧本页：清掉锁定
+int    BOTC_ExecNightLockSec ();                // 锁定期剩余秒数（向上取整）
 void   BOTC_ExecToggleAt (int q, int rpsOpp);
 void   BOTC_ForceNomOpen ();
 void   BOTC_ForceNomClose ();
@@ -14488,6 +14495,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     if (p == g_teller && (g_execPick || g_deadPick)) {
         // 「说书人」那一格：处决标记 / 死亡标记模式下点它 = 标他自己（无神论者那条路）
         if (g_execPick && (c == g_saySeatBtn || c == g_saySeatLbl)) {
+            BOTC_ExecNightLockArm();       // 处决说书人也是一次真实处决：锁 5 秒【进入夜晚】
             BOTC_ExecToggleAt(1, -1);
             return true;
         }
@@ -14498,6 +14506,11 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         for (q = 2; q <= 13; q += 1) {
             if (c == g_grimSeat[q]) {
                 if (g_execPick) {
+                    // 【处决后 5 秒锁定】（用户 2026-12-25）：只有真正发起一次处决才锁；
+                    //   被「每日限处决一次」挡下（今天已经处决过）或点到空座位时不锁。
+                    if (g_seatOn[q] && !g_execUsedToday) {
+                        BOTC_ExecNightLockArm();
+                    }
                     BOTC_ExecToggleAt(q, -1);
                 }
                 else {
@@ -22174,6 +22187,13 @@ void BOTC_NightPending () {
     if (g_gameOver) {
         return;                        // 已经分出胜负：不再切昼夜
     }
+    // 【处决后 5 秒锁定】（用户 2026-12-25）：刚用【处决】真正发起过一次处决 → 5 秒内不能进入夜晚。
+    //   这一下点击不执行任何切换，只报剩余秒数，避免说书人以为按钮失灵；
+    //   计时到点由 BOTC_Tick_Func 解锁并提示。
+    if (g_execNightLock > 0) {
+        BOTC_Notice(g_teller, "【处决后锁定】刚完成一次处决，还需 " + IntToString(BOTC_ExecNightLockSec()) + " 秒才能进入夜晚。");
+        return;
+    }
     g_nightPend = true;                // ⚠ 先立旗：下面 BOTC_NomClose() 会反过来调 NightToggle
     if (g_phase != 0) {
         BOTC_NomClose();               // 提名环节立刻收掉（不然这 5 秒里还能接着提名）
@@ -25369,6 +25389,7 @@ void BOTC_ResetGameVars () {
     g_winFinalized = false;        // 【幂等】新一局重新允许封盘
     g_legionGoodWarned = false;   // 【军团】新一局重新允许私聊提醒说书人「善良 ≤ 1 → 可宣布邪恶胜」
     g_execUsedToday = false;
+    BOTC_ExecNightLockReset();     // 【处决后 5 秒锁定】换局 / 重开：不把锁定带进下一局
     g_phase = 0;
     g_dayNum = 0;
     g_nightNum = 0;
@@ -45814,6 +45835,22 @@ void BOTC_ExecMode () {
     g_execPick = true;
     libNtve_gf_SetDialogItemText(g_execBtn, StringToText("处决中"), PlayerGroupSingle(g_teller));
     BOTC_Notice(g_teller, "【处决标记】已进入处决模式：点击场上玩家的座位即可处决该玩家（占用今天的处决名额）。再次点击按钮可取消处决。");
+}
+
+// 【处决后 5 秒锁定】（用户 2026-12-25）：说书人真正发起一次处决（不论成功、目标是否死亡）之后，
+//   【进入夜晚】锁 5 秒。复用 g_nomPickCool 那套「0.5 秒一拍 + 点击只提示剩余秒数」的做法，
+//   不另造计时器：计时在 BOTC_Tick_Func 里递减，到点给说书人一条已解锁的提示。
+void BOTC_ExecNightLockArm () {
+    g_execNightLock = 10;              // 10 拍 = 5 秒
+}
+
+void BOTC_ExecNightLockReset () {
+    g_execNightLock = 0;
+}
+
+// 剩余秒数向上取整（10 拍 → 5 秒，9 拍 → 5 秒，1 拍 → 1 秒）
+int BOTC_ExecNightLockSec () {
+    return (g_execNightLock + 1) / 2;
 }
 
 // 【强制玩家发起提名】（用户 2026-11-03）：说书人点按钮 → 弹窗选目标1（发起提名者）和目标2（被提名者）
@@ -96919,6 +96956,8 @@ void BOTC_BoardOpen () {
         g_boardVote[i] = 0;
     }
     g_boardOpen = true;
+    // 【处决后 5 秒锁定】退出到剧本选择 / 换板子：清掉上一轮的锁定状态，不带进下一局
+    BOTC_ExecNightLockReset();
     // 【毕业考试（18）· 进入剧本提示】（用户 2026-12-25）：回到选板页 = 新一轮，允许重新进入剧本后再发一次
     g_gradIntroHinted = false;
     // 【称号 · 完美毕业】回到选板页 = 新一轮开始：换说书人 / 中途退出这两个「整局作废」标记清零。
@@ -129667,6 +129706,17 @@ bool BOTC_Tick_Func (bool testConds, bool runActions) {
             g_nomPickCool[p] = g_nomPickCool[p] - 1;
             if (g_nomPickCool[p] <= 0 && g_phase == 1) {
                 nomUiRefresh = true;
+            }
+        }
+    }
+    // 【处决后 5 秒锁定】（用户 2026-12-25）：0.5 秒一拍，10 拍 = 5 秒；
+    //   到点给说书人一条「已解锁」的提示，让恢复后的状态可见；
+    //   这 5 秒里已经分出胜负 / 已经不在白天时不再补提示（那时【进入夜晚】已经不该点）。
+    if (g_execNightLock > 0) {
+        g_execNightLock = g_execNightLock - 1;
+        if (g_execNightLock <= 0) {
+            if (!g_gameOver && !g_isNight) {
+                BOTC_Notice(g_teller, "【处决后锁定】已解除：现在可以点【进入夜晚】。");
             }
         }
     }
