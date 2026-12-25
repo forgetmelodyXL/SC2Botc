@@ -39,13 +39,14 @@ LUNATIC = 38
 HERMIT = 174
 MARIONETTE = 93
 DEMON = 21
+POISONER = 17
 CUSTOM_DEMON = 502
 
 # 用例里用到的角色 → 阵营（与脚本 g_roleTeam 同口径）
 TEAM_OF = {
     0: 0, 1: 0, 3: 0,
     14: 1, 38: 1, 118: 0, 174: 1,
-    93: 2, 112: 2,
+    17: 2, 93: 2, 112: 2,
     21: 3, 111: 3, 134: 3, 502: 3,
 }
 
@@ -139,6 +140,13 @@ REAL_FUNCS = (
     "BOTC_LunaticMarionetteAsk",
     "BOTC_LunInfoClean",
     "BOTC_LunInfoAdd",
+    "BOTC_LunInfoSeatSend",
+    "BOTC_LunInfoAddFake",
+    "BOTC_LunInfoShareText",
+    "BOTC_LunInfoMinionSeat",
+    "BOTC_LunInfoShareToMinions",
+    "BOTC_LunInfoShareToEvil",
+    "BOTC_LunIdentityToMinions",
     "BOTC_LunaticInfo",
     "BOTC_SendFirstNightMarionetteInfo",
 )
@@ -165,6 +173,7 @@ class BiasHarness:
             "g_lunInfoLine": Array(8, "g_lunInfoLine"),
             "g_lunInfoN": 0,
             "g_lunInfoTo": 0,
+            "g_lunIdentityToMinions": False,
             "g_autoWoke": Array(14, "g_autoWoke"),
             "g_testWoke": Array(14, "g_testWoke"),
         }
@@ -197,10 +206,15 @@ class BiasHarness:
         self.funcs["BOTC_LunaticMinionMax"] = lambda: 2
         self.funcs["BOTC_ManInfoOpenSeats"] = self.open_seats
         self.funcs["BOTC_InfoSeat"] = lambda seat, body: self.messages.append((seat, body))
+        # 借来的疯子走的是带标签通道：同样记进 messages，便于核对收件人。
+        self.funcs["BOTC_InfoSend"] = lambda seat, body, tag: self.messages.append((seat, body))
+        # Galaxy 的 StringLength / StringSub 按 UTF-8 字节算；这里照字节语义喂给解释器，
+        # 用例只核对收件人与座位号，不去美化「疯子得知「…」」的包装结果。
+        self.funcs["StringLength"] = lambda s: len(str(s).encode("utf-8"))
+        self.funcs["StringSub"] = self.string_sub
         self.funcs["BOTC_PmStore"] = lambda p, s: self.teller.append(s)
         self.funcs["BOTC_NameStr"] = lambda q: f"座位{q}"
         self.funcs["IntToString"] = lambda n: str(n)
-        self.funcs["StringLength"] = lambda s: len(str(s))
         self.funcs["BOTC_NotifyDemonsLunatic"] = self.notify_demons
         self.funcs["BOTC_SendMarionetteToDemons"] = self.send_marionette
 
@@ -217,6 +231,11 @@ class BiasHarness:
         return wrapper
 
     # ── 替身 ──────────────────────────────────────────────────
+    def string_sub(self, s, start, end):
+        """Galaxy 的 StringSub：1 基、按 UTF-8 字节切；切在半个字上时丢掉残字节。"""
+        raw = str(s).encode("utf-8")
+        return raw[max(0, start - 1):end].decode("utf-8", "ignore")
+
     def open_seats(self, seat, title, kind):
         self.popups.append((seat, kind))
 
@@ -505,9 +524,10 @@ class BiasWiringTests(unittest.TestCase):
 
     def test_info_add_is_per_seat(self) -> None:
         body = function_body("BOTC_LunInfoAdd")
-        # 不能再出现「遍历所有真疯子群发同一份」的写法。
+        # 不能再出现「遍历所有真疯子群发同一份」的写法；单条投递统一走 BOTC_LunInfoSeatSend。
         self.assertNotIn("for (i = 2; i <= 13; i += 1) {", body)
-        self.assertIn("BOTC_InfoSeat(seat, body);", body)
+        self.assertIn("BOTC_LunInfoSeatSend(seat, body);", body)
+        self.assertIn("BOTC_InfoSeat(seat, body);", function_body("BOTC_LunInfoSeatSend"))
 
     def test_minion_ask_uses_the_bias_gate(self) -> None:
         for name in ("BOTC_LunaticFakeAsk", "BOTC_LunaticMinionAsk", "BOTC_LunaticMarionetteAsk"):
@@ -681,6 +701,130 @@ class LunFakeSeatDedupTests(unittest.TestCase):
             self.assertIn(line, ok, line)
         self.assertIn("BOTC_LunFakeSeatClean(seat, g_evilA) != g_evilA", ok)
         self.assertIn("g_lunFake[seat] >= 2 && g_lunFake[seat] == g_evilA", ok)
+
+
+class LunaticHelperRecipientTests(unittest.TestCase):
+    """疯子助手（175）收件人与投递顺序（2026-12-26）。
+
+    用户口径：
+      · 第一步：全场爪牙（提线木偶除外）先得知「疯子是谁」—— 用疯子本人的真实座位；
+      · 第二步：这些爪牙再得知疯子的假爪牙 / 假提线木偶座位；
+      · 第三步：恶魔不再收到疯子的假爪牙座位（它自己的「疯子是谁」仍在正常夜序
+        由 `BOTC_NotifyDemonsLunatic()` 发，本次不动）；
+      · 说书人填的「假疯子」座位只告诉疯子本人，不再转发给爪牙 / 恶魔。
+    """
+
+    def build(self, helper: bool = True) -> BiasHarness:
+        h = BiasHarness()
+        h.seat(4, LUNATIC)                 # 疯子本人
+        h.seat(6, POISONER)                # 真爪牙
+        h.seat(9, DEMON)                   # 真恶魔
+        h.seat(5, MARIONETTE)              # 提线木偶（善良，排除）
+        h.scope["g_legacyOn"].set(175, helper)
+        return h
+
+    def test_minions_learn_the_real_lunatic_seat(self) -> None:
+        h = self.build()
+        h.call("BOTC_LunaticInfo")
+        self.assertEqual(h.seat_messages(6), ["【信息】你得知座位4是疯子。"])
+
+    def test_fake_lunatic_seat_is_not_forwarded(self) -> None:
+        h = self.build()
+        h.call("BOTC_LunaticInfo")
+        # 说书人给疯子填的「假疯子」是座位8：这条只发给疯子本人。
+        h.funcs["BOTC_LunInfoSeatSend"](4, "【信息】你得知座位8 是疯子。")
+        self.assertIn("【信息】你得知座位8 是疯子。", h.seat_messages(4))
+        for seat in (5, 6, 9):
+            for msg in h.seat_messages(seat):
+                self.assertNotIn("座位8", msg, f"座位{seat} 不该收到假疯子座位：{msg}")
+
+    def test_identity_arrives_before_fake_minions(self) -> None:
+        h = self.build()
+        h.call("BOTC_LunaticInfo")
+        h.funcs["BOTC_LunInfoAddFake"](4, "座位9,座位10 是爪牙")
+        seq = h.seat_messages(6)
+        self.assertEqual(len(seq), 2)
+        self.assertEqual(seq[0], "【信息】你得知座位4是疯子。")
+        self.assertIn("座位9,座位10", seq[1])
+
+    def test_demon_gets_no_fake_minion_seats(self) -> None:
+        h = self.build()
+        h.call("BOTC_LunaticInfo")
+        h.funcs["BOTC_LunInfoAddFake"](4, "座位9,座位10 是爪牙")
+        h.funcs["BOTC_LunInfoAddFake"](4, "座位5是提线木偶")
+        self.assertEqual(h.seat_messages(9), [], "恶魔不得再收假爪牙 / 假提线木偶座位")
+
+    def test_marionette_is_never_a_recipient(self) -> None:
+        h = self.build()
+        h.call("BOTC_LunaticInfo")
+        h.funcs["BOTC_LunInfoAddFake"](4, "座位9,座位10 是爪牙")
+        self.assertEqual(h.seat_messages(5), [])
+
+    def test_fake_marionette_still_reaches_lunatic_and_minions(self) -> None:
+        h = self.build()
+        h.funcs["BOTC_LunInfoAddFake"](4, "座位5是提线木偶")
+        self.assertIn("【信息】你得知座位5是提线木偶。", h.seat_messages(4))
+        self.assertTrue(any("座位5是提线木偶" in m for m in h.seat_messages(6)))
+
+    def test_identity_is_sent_only_once(self) -> None:
+        h = self.build()
+        h.call("BOTC_LunIdentityToMinions")
+        h.call("BOTC_LunIdentityToMinions")
+        self.assertEqual(len(h.seat_messages(6)), 1)
+        self.assertTrue(h.scope["g_lunIdentityToMinions"])
+
+    def test_helper_off_sends_nothing(self) -> None:
+        h = self.build(helper=False)
+        h.call("BOTC_LunaticInfo")
+        h.funcs["BOTC_LunInfoAddFake"](4, "座位9,座位10 是爪牙")
+        for seat in (5, 6, 9):
+            self.assertEqual(h.seat_messages(seat), [], seat)
+
+    def test_no_real_lunatic_means_no_identity(self) -> None:
+        # 只有「以为自己是恶魔」的隐士时没有疯子可指，第一步不发空信息。
+        h = BiasHarness()
+        h.seat(7, HERMIT, believes=DEMON, tokens=(179,))
+        h.seat(6, POISONER)
+        h.scope["g_legacyOn"].set(175, True)
+        h.call("BOTC_LunaticInfo")
+        self.assertEqual(h.seat_messages(6), [])
+
+
+class LunaticHelperWiringTests(unittest.TestCase):
+    """接线守卫：三步口径的入口、分支和文案都落在正确的位置上。"""
+
+    def test_identity_step_runs_before_the_popup(self) -> None:
+        body = function_body("BOTC_LunaticInfo")
+        self.assertLess(
+            body.index("BOTC_LunIdentityToMinions();"),
+            body.index("BOTC_LunBiasFakeNext();"),
+        )
+
+    def test_fake_lunatic_branch_is_lunatic_only(self) -> None:
+        ok = function_body("BOTC_ManInfoOk")
+        self.assertIn("BOTC_LunInfoSeatSend(seat, s2);", ok)
+        self.assertNotIn('BOTC_LunInfoAdd(seat, BOTC_NameStr(g_evilA) + "是疯子")', ok)
+
+    def test_fake_minion_branches_use_the_minion_only_share(self) -> None:
+        ok = function_body("BOTC_ManInfoOk")
+        self.assertIn("BOTC_LunInfoAddFake(seat, s2);", ok)
+        self.assertIn('BOTC_LunInfoAddFake(seat, BOTC_NameStr(g_evilA) + "是提线木偶");', ok)
+        self.assertNotIn('BOTC_LunInfoAdd(seat, BOTC_NameStr(g_evilA) + "是提线木偶")', ok)
+
+    def test_demon_receipt_is_untouched(self) -> None:
+        body = function_body("BOTC_NotifyDemonsLunatic")
+        self.assertIn('BOTC_PmInfoDemons("【信息】你得知" + BOTC_NameStr(lu) + "是疯子。")', body)
+
+    def test_minion_only_share_excludes_marionette_and_demons(self) -> None:
+        body = function_body("BOTC_LunInfoShareToMinions")
+        self.assertIn("BOTC_LunInfoMinionSeat(q)", body)
+        seat = function_body("BOTC_LunInfoMinionSeat")
+        self.assertIn("BOTC_IsMarionette(q)", seat)
+        self.assertIn("BOTC_LunaticRealSeat(q)", seat)
+        self.assertIn("BOTC_RoleTeam(r) == 2", seat)
+
+    def test_identity_flag_is_reset_per_game(self) -> None:
+        self.assertIn("g_lunIdentityToMinions = false;", function_body("BOTC_ResetGameVars"))
 
 
 if __name__ == "__main__":
