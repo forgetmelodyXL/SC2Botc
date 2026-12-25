@@ -750,21 +750,28 @@
   【添加传奇角色】里关掉；不得改板 18 的 `g_boardLegacy` 数据；开局就带小提琴手 183 同样算），
   且局中只要在 `BOTC_LegacyRowToggle()` 打开过任一 team 4/5 就打「已污染」（开了又关也判不合格）；
   唯一例外是局中**中途加入**的小提琴手（183），由 `BOTC_TitleMidJoinExempt()` 免污染，
-  开启 / 取消都不影响称号；④ `g_dayNum >= 3`；
+  开启 / 取消都不影响称号；④ 封盘冻结的 `g_titleDayFinal`（取自 `g_dayNum`）`>= 3`；
   ⑤ 封盘那一刻 `BOTC_AliveCountTrue() <= 3`（隐蔽死亡算死、僵怖假死按活算）；⑥ 说书人**手动**宣布
   善良或邪恶阵营胜利（平局不算）。
 - 手动胜利必须在 `BOTC_WinAdminClick()` 的点击回调里记 `g_titleManualWin`：`BOTC_ShowWin()` 返回后
   `g_manualWin` 立刻被置回假，封盘时再读永远是假。
 - 评分：`BOTC_RateSubmit()` 写盘成功后，`v == 5` 且被评人 = 封盘时记录的 `g_titleTellerPid` 才 +1；
   至少 6 名玩家各提交 5 分（按人数，不按平均、不要求全员参与）；说书人本人与重复提交仍由
-  `g_teller` / `g_rateTeller` / `g_ratedP` 拦掉。结算后实时累计，点【重新开始】即截止，不弹新窗、不跨局累计。
+  `g_teller` / `g_rateTeller` / `g_ratedP` 拦掉。结算后实时累计，不弹新窗、不跨局累计。
+- 授予时机：封盘（`BOTC_TitleFinalize()`）只冻结硬条件（`g_titleAliveFinal` / `g_titleDayFinal` /
+  `g_titleTellerPid`），**不等【重新开始】**；之后每次 5 分到达，`BOTC_TitleAwardTry()` 立刻判定，
+  第 6 个到位且条件全满足即当场授予并公聊公告一条。同一局只处理一次（`g_titleAwarded` 在写盘前置真），
+  第 7 / 8 个 5 分零播报零写盘。评分只有 5/6 时必须保持判定中，不得提前把 `g_titleLive` 置假。
+- 【重新开始】的 `BOTC_TitleAwardOnRestart()` 只是兜底（判一次后置假），自己不发公告；
+  不得再出现「封盘前授予一次 + 重开再公告一次」的两条公告路径。
 - 作废：局中任一真人（含说书人）退出 / 被踢（`BOTC_LeftCheck` / `BOTC_KickRemove` /
   `BOTC_TellerLeftHandover`），或本局发生过换说书人（`BOTC_TellerHandover`），整局不发称号；
   这两个标记跨发牌 / 取消开始保留，只在 `BOTC_BoardOpen()`（新一轮选板）清零。
 - 告知：封盘时把 6 项条件与 5 分进度（0/6 起）逐条私聊说书人；首次授予公屏告知所有人；
-  重复获得不再公告，只累计次数并私聊说书人「已拥有」。称号名上限 4 个汉字，超长在
-  `BOTC_TitleCutName()` 按 UTF-8 字符边界截断。
-- 回归脚本：`tools/tests/test_title_perfect_graduation.py`（条件矩阵、评分计数与去重、Bank 缺段 /
-  越界 / 满槽、审计未知键、只 boardOpen 显示、截断、重复获得不公告、流程接线）；
+  重复获得**完全静默**——不公聊、不私聊、不字幕、不再提示「已拥有」，只累计 `title/c{id}`。
+  称号名上限 4 个汉字，超长在 `BOTC_TitleCutName()` 按 UTF-8 字符边界截断。
+- 回归脚本：`tools/tests/test_title_perfect_graduation.py`（条件矩阵、评分计数与去重、
+  第 6 个 5 分即授予且公告一条、重复获得零播报、重开不重复公告、条件不满足不授予、
+  Bank 缺段 / 越界 / 满槽、审计未知键、只 boardOpen 显示、截断、流程接线）；
   `tools/tests/test_title_menu_p1.py`（切换入口 35 条：有 / 无称号、切到不显示、写档与刷新、
   老档缺 `sel` 回退、说书人不能改他人、局中不可用、列表随称号数量扩展、审计 `sel`）。

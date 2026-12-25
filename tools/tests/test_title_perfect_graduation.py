@@ -7,7 +7,9 @@
       离线审计 tools/bank_audit.py 必须登记这些键。
     · 判定：板 18 / 12 名真人 / 全程无传奇奇遇（局中开过也算）/ 天数 ≥ 3 / 封盘存活 ≤ 3 /
       手动宣布善良或邪恶胜利 / ≥ 6 人各打 5 分 / 无真人退出与换说书人。
-    · 重复获得只累计次数并私聊「已拥有」，不再公告。
+    · 授予时机：封盘冻结硬条件，之后第 6 个 5 分到达就立刻授予并公聊公告一次；
+      【重新开始】只做兜底，不会重复公告。
+    · 重复获得完全静默（不公聊 / 不私聊 / 不字幕），只累计次数。
 
 行为用例尽量执行真实函数体（galaxy_lite）；巨大的 UI / 流程函数用结构断言。
 """
@@ -395,7 +397,9 @@ class LegacyMidJoinExemptTests(unittest.TestCase):
             g_titlePolluted=False,
             g_titleManualWin=False,
             g_titleAliveFinal=0,
+            g_titleDayFinal=0,
             g_titleTellerPid=0,
+            g_titleAwarded=False,
             g_titleBoardOk=False,
             g_titleLive=False,
         )
@@ -453,7 +457,7 @@ class LegacyMidJoinExemptTests(unittest.TestCase):
 
 
 class AwardFlowTests(unittest.TestCase):
-    """【重新开始】授予 / 重复获得 / 说书人已离开。"""
+    """结算阶段实时授予：第 6 个 5 分到达即授予 / 重复获得静默 / 重开不重复公告。"""
 
     def make_scope(self, **overrides) -> dict:
         who = Array(14, "g_who")
@@ -461,16 +465,18 @@ class AwardFlowTests(unittest.TestCase):
         g_bank = Array(14, "g_bank")
         scope = {
             "g_titleLive": True,
+            "g_titleAwarded": False,
+            "g_winDraw": False,
             "g_board": 18,
             "g_titleHumanN": 12,
             "g_titleLegacyN": 0,
             "g_titlePolluted": False,
-            "g_dayNum": 4,
+            "g_titleDayFinal": 4,
             "g_titleAliveFinal": 2,
             "g_titleManualWin": True,
             "g_titleQuit": False,
             "g_titleSwap": False,
-            "g_titleRate5": 6,
+            "g_titleRate5": 0,
             "g_titleTellerPid": 5,
             "g_who": who,
             "g_bank": g_bank,
@@ -480,8 +486,8 @@ class AwardFlowTests(unittest.TestCase):
         scope.update(overrides)
         return scope
 
-    def run_award(self, bank: FakeBank, **overrides):
-        scope = self.make_scope(**overrides)
+    def make_funcs(self, bank: FakeBank, scope: dict, teller_type: int = 1,
+                   teller_status: int = 1) -> dict:
         funcs = title_helpers(bank)
         funcs.update({
             "BOTC_TitleGradOk": lambda *args: run_body(
@@ -495,56 +501,134 @@ class AwardFlowTests(unittest.TestCase):
             "BOTC_PmStore": lambda p, s: scope.setdefault("pms", []).append((p, s)),
             "BOTC_PubAnnounce": lambda s: scope.setdefault("pub", []).append(s),
             "BOTC_FixedSeatNameColor": lambda pos: "说书人",
-            "PlayerType": lambda pid: 1,
-            "PlayerStatus": lambda pid: 1,
+            "PlayerType": lambda pid: teller_type,
+            "PlayerStatus": lambda pid: teller_status,
         })
-        run_body("BOTC_TitleAwardOnRestart", scope, funcs)
-        return scope
+        return funcs
 
-    def test_first_award_announces_publicly(self) -> None:
+    def rate_five(self, scope: dict, funcs: dict) -> None:
+        """模拟 BOTC_RateSubmit 里一次 5 分到达（+1 后立刻判定）。"""
+        scope["g_titleRate5"] = scope["g_titleRate5"] + 1
+        run_body("BOTC_TitleAwardTry", scope, funcs)
+
+    def test_sixth_five_star_awards_and_announces_once(self) -> None:
         bank = FakeBank()
-        scope = self.run_award(bank, g_titleTellerPid=5)
+        scope = self.make_scope()
+        funcs = self.make_funcs(bank, scope)
+        for _ in range(5):
+            self.rate_five(scope, funcs)
+        self.assertEqual(scope["g_titleRate5"], 5)
+        self.assertFalse(scope.get("pub"), "未满 6 人不授予也不公告")
+        self.assertEqual(bank.saves, 0)
+        self.assertFalse(scope["g_titleAwarded"])
+        self.assertTrue(scope["g_titleLive"], "差评分时保持判定中，不能提前作废")
+        self.rate_five(scope, funcs)          # 第 6 个 5 分
         self.assertEqual(scope.get("pub"), ["【称号】说书人 达成全部条件，获得称号「完美毕业」！"])
-        self.assertFalse(scope.get("pms"), "首次获得不再私聊")
         self.assertEqual(bank.data[("title", "c1")], 1)
+        self.assertEqual(bank.data[("title", "n")], 1)
         self.assertEqual(bank.saves, 1)
-        self.assertFalse(scope["g_titleLive"])
+        self.assertEqual(bank.seals, 1)
+        self.assertTrue(scope["g_titleAwarded"])
         self.assertEqual(scope["g_chatVer"], 4)
+        self.assertFalse(scope.get("pms"), "首次获得不再私聊")
+        self.rate_five(scope, funcs)          # 第 7 个 5 分：已处理过，完全静默
+        self.rate_five(scope, funcs)
+        self.assertEqual(len(scope["pub"]), 1, "公告只发一次")
+        self.assertEqual(bank.saves, 1, "不重复写盘")
+        self.assertEqual(bank.data[("title", "c1")], 1)
 
-    def test_repeat_award_not_announced(self) -> None:
+    def test_sixth_arrival_before_other_conditions_blocks_award(self) -> None:
+        """评分满 6 但硬条件不满足：不授予，也不把判定标成已处理。"""
+        bank = FakeBank()
+        scope = self.make_scope(g_titleRate5=6, g_titleManualWin=False)
+        funcs = self.make_funcs(bank, scope)
+        run_body("BOTC_TitleAwardTry", scope, funcs)
+        self.assertFalse(scope.get("pub"))
+        self.assertEqual(bank.saves, 0)
+        self.assertFalse(scope["g_titleAwarded"])
+
+    def test_repeat_award_is_completely_silent(self) -> None:
         bank = FakeBank()
         bank.data.update({("title", "n"): 1, ("title", "t0"): 1, ("title", "c1"): 2})
-        scope = self.run_award(bank, g_titleTellerPid=5)
-        self.assertFalse(scope.get("pub"), "重复获得不再公告")
-        self.assertEqual(bank.data[("title", "c1")], 3)
-        self.assertTrue(any("已拥有" in s for _, s in scope.get("pms", [])))
+        scope = self.make_scope(g_titleRate5=6)
+        funcs = self.make_funcs(bank, scope)
+        run_body("BOTC_TitleAwardTry", scope, funcs)
+        self.assertFalse(scope.get("pub"), "重复获得不公聊")
+        self.assertFalse(scope.get("pms"), "重复获得不私聊、不提示「已拥有」")
+        self.assertEqual(scope.get("pub", []), [])
+        self.assertEqual(bank.data[("title", "c1")], 3, "只保留内部累计次数")
         self.assertEqual(bank.saves, 1)
+        self.assertTrue(scope["g_titleAwarded"])
 
-    def test_ineligible_does_not_touch_bank(self) -> None:
+    def test_restart_fallback_does_not_announce_twice(self) -> None:
         bank = FakeBank()
-        scope = self.run_award(bank, g_titleRate5=5)
-        self.assertFalse(scope.get("pub"))
-        self.assertEqual(bank.data, {})
-        self.assertEqual(bank.saves, 0)
+        scope = self.make_scope(g_titleRate5=6)
+        funcs = self.make_funcs(bank, scope)
+        funcs["BOTC_TitleAwardTry"] = lambda: run_body("BOTC_TitleAwardTry", scope, funcs)
+        run_body("BOTC_TitleAwardTry", scope, funcs)          # 第 6 个 5 分
+        self.assertEqual(len(scope["pub"]), 1)
+        run_body("BOTC_TitleAwardOnRestart", scope, funcs)    # 点【重新开始】兜底
+        self.assertEqual(len(scope["pub"]), 1, "重开不再公告")
+        self.assertEqual(bank.saves, 1, "重开不再写盘")
         self.assertFalse(scope["g_titleLive"])
+
+    def test_restart_is_only_a_fallback(self) -> None:
+        """第 6 个 5 分还没到时点【重新开始】：兜底照样能授予一次。"""
+        bank = FakeBank()
+        scope = self.make_scope(g_titleRate5=6)
+        funcs = self.make_funcs(bank, scope)
+        funcs["BOTC_TitleAwardTry"] = lambda: run_body("BOTC_TitleAwardTry", scope, funcs)
+        run_body("BOTC_TitleAwardOnRestart", scope, funcs)
+        self.assertEqual(len(scope.get("pub", [])), 1)
+        self.assertEqual(bank.data[("title", "c1")], 1)
+        self.assertFalse(scope["g_titleLive"])
+
+    def test_ineligible_conditions_never_award(self) -> None:
+        cases = {
+            "人数不足": {"g_titleHumanN": 11},
+            "传奇污染": {"g_titlePolluted": True},
+            "开局带传奇": {"g_titleLegacyN": 1},
+            "天数不足": {"g_titleDayFinal": 2},
+            "存活过多": {"g_titleAliveFinal": 4},
+            "平局": {"g_winDraw": True},
+            "换说书人": {"g_titleSwap": True},
+            "有人退出": {"g_titleQuit": True},
+            "非手动胜负": {"g_titleManualWin": False},
+            "非板18": {"g_board": 17},
+        }
+        for name, override in cases.items():
+            with self.subTest(case=name):
+                bank = FakeBank()
+                scope = self.make_scope(g_titleRate5=6, **override)
+                funcs = self.make_funcs(bank, scope)
+                run_body("BOTC_TitleAwardTry", scope, funcs)
+                self.assertFalse(scope.get("pub"), name)
+                self.assertFalse(scope.get("pms"), name)
+                self.assertEqual(bank.data, {}, name)
+                self.assertEqual(bank.saves, 0, name)
+                self.assertFalse(scope["g_titleAwarded"], name)
 
     def test_teller_left_no_award(self) -> None:
         bank = FakeBank()
-        scope = self.make_scope()
-        funcs = title_helpers(bank)
-        funcs.update({
-            "BOTC_TitleGradOk": lambda *args: True,
-            "BOTC_BankEnsure": lambda pid: None,
-            "BOTC_AcctSeal": lambda bk, pid: None,
-            "BOTC_PmStore": lambda p, s: scope.setdefault("pms", []).append((p, s)),
-            "BOTC_PubAnnounce": lambda s: scope.setdefault("pub", []).append(s),
-            "BOTC_FixedSeatNameColor": lambda pos: "说书人",
-            "PlayerType": lambda pid: 1,
-            "PlayerStatus": lambda pid: 2,
-        })
-        run_body("BOTC_TitleAwardOnRestart", scope, funcs)
+        scope = self.make_scope(g_titleRate5=6)
+        funcs = self.make_funcs(bank, scope, teller_status=2)
+        run_body("BOTC_TitleAwardTry", scope, funcs)
         self.assertFalse(scope.get("pub"))
         self.assertEqual(bank.saves, 0)
+        self.assertFalse(scope["g_titleLive"])
+
+    def test_single_announcement_site(self) -> None:
+        """公告只可能在 BOTC_TitleAwardTry 里发一次；重开兜底不自己公告。"""
+        award = body("BOTC_TitleAwardTry")
+        self.assertEqual(award.count("BOTC_PubAnnounce("), 1)
+        self.assertNotIn("BOTC_PmStore", award)
+        self.assertIn("g_titleAwarded = true;", award)
+        restart = body("BOTC_TitleAwardOnRestart")
+        self.assertNotIn("BOTC_PubAnnounce", restart)
+        self.assertNotIn("BOTC_PmStore", restart)
+        self.assertIn("BOTC_TitleAwardTry();", restart)
+        # 全脚本只有「评分到达」与「重新开始兜底」两个调用点
+        self.assertEqual(RAW.count("BOTC_TitleAwardTry();"), 2)
 
     def test_json_like_dict_guard_unknown_keys(self) -> None:
         # 防止有人把 title 段写成 acct 校验和的一部分：BOTC_AcctHash 仍是 14 键。
@@ -570,6 +654,8 @@ class WiringTests(unittest.TestCase):
     def test_finalize_takes_alive_and_reports(self) -> None:
         finalize = body("BOTC_TitleFinalize")
         self.assertIn("BOTC_AliveCountTrue()", finalize)
+        self.assertIn("g_titleAliveFinal = BOTC_AliveCountTrue();", finalize)
+        self.assertIn("g_titleDayFinal = g_dayNum;", finalize)
         self.assertIn("g_titleTellerPid = g_who[1];", finalize)
         self.assertIn("5 分评分进度", finalize)
         for marker in ("① 剧本", "② 12 名", "③ 全程", "④ 游戏天数", "⑤ 封盘存活", "⑥ 说书人手动"):
@@ -578,7 +664,7 @@ class WiringTests(unittest.TestCase):
         self.assertIn("BOTC_TitleFinalize();", win)
         self.assertLess(win.index("g_gameOver = true;"), win.index("BOTC_TitleFinalize();"))
 
-    def test_restart_awards_before_flush(self) -> None:
+    def test_restart_fallback_kept_before_flush(self) -> None:
         text = body("BOTC_WinRestart")
         self.assertIn("BOTC_TitleAwardOnRestart();", text)
         self.assertLess(text.index("BOTC_TitleAwardOnRestart();"), text.index("BOTC_StatsSaveFlush();"))
@@ -597,6 +683,10 @@ class WiringTests(unittest.TestCase):
         self.assertIn("g_rateTeller == g_titleTellerPid", text)
         self.assertIn("if (v == 5) {", text)
         self.assertLess(counted, text.index("if (pt > 0) {"))
+        # 【结算阶段实时授予】第 6 个 5 分到达就在评分入口里立刻判定，不等【重新开始】。
+        awarded = text.index("BOTC_TitleAwardTry();")
+        self.assertLess(counted, awarded)
+        self.assertLess(awarded, text.index("if (pt > 0) {"))
 
     def test_legacy_pollution_marks_started_toggles(self) -> None:
         text = body("BOTC_LegacyRowToggle")
@@ -619,8 +709,13 @@ class WiringTests(unittest.TestCase):
         self.assertIn("g_titleQuit = false;", board)
         reset = body("BOTC_ResetGameVars")
         self.assertIn("g_titleLive = false;", reset)
+        self.assertIn("g_titleAwarded = false;", reset)
         self.assertIn("g_titleRate5 = 0;", reset)
+        self.assertIn("g_titleDayFinal = 0;", reset)
         self.assertIn("g_titlePolluted = false;", reset)
+        begin = body("BOTC_TitleGameBegin")
+        self.assertIn("g_titleAwarded = false;", begin)
+        self.assertIn("g_titleDayFinal = 0;", begin)
 
     def test_board_18_only_gate_and_hint(self) -> None:
         self.assertIn("g_board == 18", body("BOTC_TitleGameBegin"))

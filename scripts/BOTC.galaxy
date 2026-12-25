@@ -1874,8 +1874,10 @@ int         g_titleRate5;         // 本局说书人收到的 5 分评分数（�
 int         g_titleHumanN;        // 开局快照：在座真实玩家数（必须 = 12）
 int         g_titleLegacyN;       // 开局快照：g_legacyOn 里 team 4/5 的数量（必须 = 0）
 int         g_titleAliveFinal;    // 封盘那一刻的 BOTC_AliveCountTrue()（必须 ≤ 3）
+int         g_titleDayFinal;      // 封盘那一刻的 g_dayNum（必须 ≥ 3）
 int         g_titleTellerPid;     // 封盘时的说书人物理座位（称号发给这个账号）
 bool        g_titleLive;          // 本局是否处于称号判定中（只有板 18 开局置真）
+bool        g_titleAwarded;       // 本局是否已授予 / 已累计（同局只处理一次，公告因此最多一条）
 bool        g_titleBoardOk;       // 快照：板号 = 18
 bool        g_titleManualWin;     // 本局说书人是否手动宣布过善良 / 邪恶胜利（平局不算）
 bool        g_titlePolluted;      // 局中在【添加传奇角色】里打开过任一 team 4/5（开了又关也算）
@@ -5641,8 +5643,9 @@ void   BOTC_TitleLegacyPollute (int r, bool wasOn);        // 局中开启过传
 bool   BOTC_TitleMidJoinExempt (int r);                    // 局中中途加入免污染角色（当前只有小提琴手 183）
 void   BOTC_TitleMarkLeave (int q);                       // 局中真人退出 / 被踢 → 整局作废
 void   BOTC_TitleGameBegin ();                            // 正式开局：拍条件快照 + 开局私聊提示
-void   BOTC_TitleFinalize ();                             // 封盘：取存活数、记录说书人、逐条私聊 6 项
-void   BOTC_TitleAwardOnRestart ();                       // 【重新开始】截止：判定并授予 / 累计
+void   BOTC_TitleFinalize ();                             // 封盘：冻结硬条件、记录说书人、逐条私聊 6 项
+bool   BOTC_TitleAwardTry ();                             // 条件全满足立刻授予 / 累计（同局一次，公告最多一条）
+void   BOTC_TitleAwardOnRestart ();                       // 【重新开始】兜底：补一次判定，不重复公告
 bool   BOTC_TitleGradOk (int board, int humanN, int legacyN, bool polluted, int dayNum, int aliveN, bool manualWin, bool quit, bool swap, int rate5);
 bool   BOTC_CMgrNameDup (string nm, int skipSlot);  // 【自定义角色名查重】（用户 2026-12-07）
 void   BOTC_CustomStart ();
@@ -24503,10 +24506,12 @@ void BOTC_ResetGameVars () {
     // 【称号 · 完美毕业】换局清掉本局的判定状态；g_titleSwap / g_titleQuit 只在 BOTC_BoardOpen
     //   （新一轮选板）清空，保证「局中途换过说书人 / 有人退出」不会被发牌或取消开始洗掉。
     g_titleLive = false;
+    g_titleAwarded = false;
     g_titleBoardOk = false;
     g_titleHumanN = 0;
     g_titleLegacyN = 0;
     g_titleAliveFinal = 0;
+    g_titleDayFinal = 0;
     g_titleTellerPid = 0;
     g_titleRate5 = 0;
     g_titleManualWin = false;
@@ -92844,6 +92849,9 @@ void BOTC_RateSubmit (int p, int v) {
             if (g_titleRate5 > 99) {
                 g_titleRate5 = 99;
             }
+            // 【结算阶段实时授予】（用户 2026-12-25）：第 6 个 5 分到达就判定，
+            //   条件全部满足立刻授予并公聊公告；同局最多一次，重开不会再播。
+            BOTC_TitleAwardTry();
         }
     }
     // 【评分后发积分】（用户 2026-11-26）：评分成功后，才把结算时暂存的本局 100 / 50 积分发给评分玩家。
@@ -93021,8 +93029,8 @@ void BOTC_WinRestart () {
     if (g_winDraw) {
         return;
     }
-    // 【称号 · 完美毕业】（用户 2026-12-24）：点【重新开始】= 评分截止；先判定并授予 / 累计，
-    //   再走原有的写盘与换局清理（BOTC_ResetGameVars 会把本局的称号临时状态清掉）。
+    // 【称号 · 完美毕业】（用户 2026-12-25）：正常路径在结算阶段随第 6 个 5 分就授予完了，
+    //   这里只做兜底（同局已处理过就不会再发公告），随后照旧走写盘与换局清理。
     BOTC_TitleAwardOnRestart();
     // 【延后保存】重新开始前先把结算时攒下的场次等统计写完；未评分玩家的待发积分不保存、不补发。
     BOTC_StatsSaveFlush();
@@ -116300,7 +116308,9 @@ void BOTC_TitleGameBegin () {
     g_titlePolluted = false;
     g_titleManualWin = false;
     g_titleAliveFinal = 0;
+    g_titleDayFinal = 0;
     g_titleTellerPid = 0;
+    g_titleAwarded = false;
     g_titleBoardOk = (g_board == 18);
     if (BOTC_TitleHumanSeatsOk()) {
         g_titleHumanN = 12;
@@ -116323,7 +116333,7 @@ void BOTC_TitleGameBegin () {
     }
 }
 
-// 封盘：取一次真值存活数、记录说书人，并把 6 项条件与 5 分进度逐条私聊说书人。
+// 封盘：冻结硬条件（存活数 / 天数）、记录说书人，并把 6 项条件与 5 分进度逐条私聊说书人。
 void BOTC_TitleFinalize () {
     string s;
     if (!g_titleLive) {
@@ -116333,11 +116343,12 @@ void BOTC_TitleFinalize () {
         return;                        // 说书人退出 / 平局封盘：本局已作废，不再打扰
     }
     g_titleAliveFinal = BOTC_AliveCountTrue();
+    g_titleDayFinal = g_dayNum;
     g_titleTellerPid = g_who[1];
     if (g_titleTellerPid < 1 || g_titleTellerPid > 13) {
         g_titleTellerPid = g_teller;
     }
-    BOTC_PmStore(g_teller, "【称号·完美毕业】本局结算：逐条核对如下，点【重新开始】时截止并按最终评分结算称号。");
+    BOTC_PmStore(g_teller, "【称号·完美毕业】本局结算：逐条核对如下，评分陆续到达后只要全部满足就立刻授予，不再等点【重新开始】。");
     if (g_titleBoardOk) {
         s = "① 剧本 = 毕业考试（18）：是";
     }
@@ -116388,7 +116399,7 @@ void BOTC_TitleFinalize () {
         s = "⑥ 说书人手动宣布善良 / 邪恶胜利：否（平局不算）";
     }
     BOTC_PmStore(g_teller, s);
-    BOTC_PmStore(g_teller, "5 分评分进度：" + IntToString(g_titleRate5) + "/6（至少 6 名玩家各提交 5 分；说书人本人不计，结算后实时累计）。");
+    BOTC_PmStore(g_teller, "5 分评分进度：" + IntToString(g_titleRate5) + "/6（至少 6 名玩家各提交 5 分；说书人本人不计，结算后实时累计，第 6 个到达即授予）。");
     if (g_titleQuit) {
         BOTC_PmStore(g_teller, "【作废】本局有真人中途退出，整局作废、不发称号。");
     }
@@ -116426,20 +116437,27 @@ bool BOTC_TitleGradOk (int board, int humanN, int legacyN, bool polluted, int da
     return true;
 }
 
-// 【重新开始】= 称号截止：判定通过就授予说书人账号；重复获得只累计次数并私聊一句「已拥有」。
-void BOTC_TitleAwardOnRestart () {
+// 条件全部满足就立刻授予（结算阶段随评分实时触发）：硬条件在 BOTC_TitleFinalize 冻结，
+//   这里只补读 5 分人数。同一局最多处理一次（g_titleAwarded），所以公聊公告最多一条。
+//   返回 true = 本次完成授予 / 累计。
+bool BOTC_TitleAwardTry () {
     bank bk;
     int pid;
     int id;
-    int n;
     bool ok;
     if (!g_titleLive) {
-        return;
+        return false;
     }
-    ok = BOTC_TitleGradOk(g_board, g_titleHumanN, g_titleLegacyN, g_titlePolluted, g_dayNum, g_titleAliveFinal, g_titleManualWin, g_titleQuit, g_titleSwap, g_titleRate5);
+    if (g_titleAwarded) {
+        return false;                  // 本局已处理过：完全静默，不重复公告也不重复累计
+    }
+    if (g_winDraw) {
+        g_titleLive = false;           // 平局封盘：整局作废
+        return false;
+    }
+    ok = BOTC_TitleGradOk(g_board, g_titleHumanN, g_titleLegacyN, g_titlePolluted, g_titleDayFinal, g_titleAliveFinal, g_titleManualWin, g_titleQuit, g_titleSwap, g_titleRate5);
     if (!ok) {
-        g_titleLive = false;
-        return;
+        return false;                  // 条件还差（例如评分未满 6 人）：保持判定中，等后续评分
     }
     id = 1;
     pid = g_titleTellerPid;
@@ -116448,28 +116466,39 @@ void BOTC_TitleAwardOnRestart () {
     }
     if (pid < 1 || pid > 13) {
         g_titleLive = false;
-        return;
+        return false;
     }
     if (PlayerType(pid) != 1 || PlayerStatus(pid) == 2) {
         g_titleLive = false;               // 说书人已不是真人 / 已离开：不发
-        return;
+        return false;
     }
+    g_titleAwarded = true;                 // 先置位：同局只可能授予 / 累计一次
     BOTC_BankEnsure(pid);
     bk = g_bank[pid];
     if (BOTC_TitleOwned(bk, id)) {
         BOTC_TitleBump(bk, id);
-        n = BOTC_TitleCountOf(bk, id);
         BOTC_AcctSeal(bk, pid);            // 写盘前重算 acct 摘要（title 段不进校验和）
         BankSave(bk);
-        // 【重复获得不公告】只累计次数 + 私聊说书人一句「已拥有」。
-        BOTC_PmStore(g_teller, "【称号】你已拥有「完美毕业」（累计 " + IntToString(n) + " 次），本次不重复公告。");
+        // 【重复获得完全静默】（用户 2026-12-25）：不公聊、不私聊、不字幕，只累计次数。
+        return true;
     }
-    else if (BOTC_TitleGrant(bk, id)) {
+    if (BOTC_TitleGrant(bk, id)) {
         BOTC_AcctSeal(bk, pid);
         BankSave(bk);
         BOTC_PubAnnounce("【称号】" + BOTC_FixedSeatNameColor(1) + " 达成全部条件，获得称号「完美毕业」！");
         g_chatVer = g_chatVer + 1;         // 授予后让聊天窗重绘（选板页前缀立即生效）
+        return true;
     }
+    return false;
+}
+
+// 【重新开始】兜底：正常路径在结算阶段随评分就授予完了，这里只在极端遗漏时补一次。
+//   公告只可能由 BOTC_TitleAwardTry 发出且 g_titleAwarded 已拦截，所以重开不会重复播。
+void BOTC_TitleAwardOnRestart () {
+    if (!g_titleLive) {
+        return;
+    }
+    BOTC_TitleAwardTry();
     g_titleLive = false;
 }
 
