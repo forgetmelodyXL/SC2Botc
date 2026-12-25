@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-26
+
+### 行为变更
+- 【最后一推提醒 · 只私聊说书人】触发条件与出场时机不变（天亮结算后按公开存活 4 人 / 3 人各提醒一次，当夜排队复活的玩家仍算活人），改的是投递渠道与文案：删掉两条 `BOTC_PubAnnounce`（公聊 + 全场字幕），也不再走 `BOTC_NoticeKeep`，整条提醒搬进新函数 `BOTC_FinalPushRemind()`（由 `BOTC_NightGo()` 的白天分支调用，阶段仍记在 `g_finalPushDone`，同一触发点每局只发一次）。文案统一为「【最后一推】当前场上存活 X/Y 人，可能为最后一推，建议适当延长本日的公聊时间。」，X 取判定时点的 `BOTC_AliveCountForFinalPush()`、Y 取新增的 `BOTC_SeatCountForFinalPush()`（与 X 同口径数 `g_seatOn`，不写死），「本日若不能找出并处决恶魔，邪恶阵营可能获胜」这类结论整段删除。新增 `tools/tests/test_final_push_pm.py`（12 条）：公聊 / 字幕不再出现该提醒、私聊说书人有且仅一次、人数取真实存活数、旧「邪恶阵营可能获胜」文案已不存在。同步 `AGENTS.md` 统计行。本轮未 build、未实机。
+
 ## 2026-12-25
 
 ### 新功能
