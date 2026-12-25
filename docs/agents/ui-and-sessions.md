@@ -284,7 +284,7 @@
   行里万一出现也只提示「【骗人精】只能开局前添加或取消，正式开局后不能中途加入或关闭。」。
   183 小提琴手仍允许中途加入（`BOTC_FiddlerStart()`），177 天使按原规则走 `BOTC_AngelMidToggle()`；
   称号侧「局中开传奇算污染」的口径不变（`BOTC_TitleLegacyPollute()` 现算 `g_legacyOn`）。
-- 回归守卫：`tools/tests/test_legend_panel_rules.py`（16 条：两处文案、板 18 赛前只 182、
+- 回归守卫：`tools/tests/test_legend_panel_rules.py`（18 条：两处文案、板 18 赛前只 182、
   板 18 局内增删拒绝、182 全剧本地内增删拒绝而开局前可、177 / 183 / 113 不回归）。
 
 
