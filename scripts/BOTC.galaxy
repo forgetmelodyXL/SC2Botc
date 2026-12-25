@@ -8658,6 +8658,24 @@ void BOTC_PubLineRaw (string s) {
     BOTC_PubLogStore(s);
 }
 
+// 【冒号前缀不收口】（用户 2026-12-26）：BOTC_SysPunct 会给「…角色有：」这种以冒号收尾的前缀
+//   补一个「。」，拼到正文前面就成了「有：。甲、乙」。这里按收口前的原前缀把冒号后多出来的
+//   句号去掉，前缀仍然用「：」引出后面的列表 / 引文。
+string BOTC_SysHeadColonFix (string raw, string head) {
+    int n;
+    if (StringLength(raw) < 3 || StringLength(head) < 6) {
+        return head;
+    }
+    if (StringSub(raw, StringLength(raw) - 2, StringLength(raw)) != "：") {
+        return head;
+    }
+    n = StringLength(head);
+    if (StringSub(head, n - 5, n) == "：。") {
+        return StringSub(head, 1, n - 3);
+    }
+    return head;
+}
+
 // 【长公告换行】（用户 2026-11-03；2026-11-07 改为按可见宽度）：公聊每行都是固定高度，
 //   太长会被裁成省略号。跟 BOTC_PubSay 共用 BOTC_WrapCut：
 //   首行容量 = 公聊内容区宽度 − head 的可见宽度，续行不重复 head、按 head 宽度缩进对齐。
@@ -8671,7 +8689,9 @@ void BOTC_PubAnnounceWrap (string head, string msg) {
     bool first;
     string part;
     string all;
+    string rawHead;
     all = head + msg;
+    rawHead = head;
     if (StringFind(all, "----", false) <= 0) {
         msg = BOTC_SysPunct(msg);
     }
@@ -8680,6 +8700,7 @@ void BOTC_PubAnnounceWrap (string head, string msg) {
     if (StringFind(all, "----", false) <= 0) {
         cat = BOTC_SysCatOfText(all);
         head = BOTC_SysNormalizeCat(0, head, cat);
+        head = BOTC_SysHeadColonFix(rawHead, head);
     }
     n = StringLength(msg);
     if (n <= 0) {
@@ -21563,7 +21584,7 @@ void BOTC_LegacyAnnounce () {
         n = n + 1;
     }
     if (n > 0) {
-        BOTC_PubAnnounceWrap("【流程】本局的传奇/奇遇角色有", s + "。");
+        BOTC_PubAnnounceWrap("【流程】本局的传奇/奇遇角色有：", s + "。");
     }
     // 【私货商人·邪恶茶会（173）】（用户 2026-12-04，2026-12-14 修订）：
     //   含任意数量自定义角色（301..500）时，只要添加就正常发送开局公告，

@@ -14,7 +14,8 @@
   · 两段拼接都以句读结尾 / 连续句读：折叠成一个；
   · 收口幂等：重复经过公告、通知、私聊、字幕入口不会叠加句读；
   · 不出现「。。」，不用省略号截断；
-  · 静态扫描：全脚本播报字面量不得以「。。」「…」「...」结尾。
+  · 静态扫描：全脚本播报字面量不得以「。。」「…」「...」结尾；
+  · 前缀以全角冒号引出列表时前缀不收口（`【流程】本局的传奇/奇遇角色有：甲、乙。`）。
 """
 
 import re
@@ -442,6 +443,71 @@ class BroadcastTailScanTests(unittest.TestCase):
                 self.assertNotIn("…", once)
                 self.assertTrue(once.endswith("。"))
                 self.assertFalse(once[:-1].endswith("。"), "句尾被追加了第二个句号")
+
+
+class HeadColonFixHarness(SysPunctHarness):
+    """在 SysPunctHarness 之上再解释执行 BOTC_SysHeadColonFix()。"""
+
+    PARAMS = dict(SysPunctHarness.PARAMS, BOTC_SysHeadColonFix=("raw", "head"))
+
+
+class HeadColonBroadcastTests(unittest.TestCase):
+    """前缀用全角冒号接列表：`【流程】本局的传奇/奇遇角色有：甲、乙。`（用户 2026-12-26）。
+
+    根因：前缀（head）单独过一次收口时，`BOTC_SysPunct()` 会给以「：」结尾的前缀补一个「。」，
+    拼到正文前面就成了「角色有。甲」或「有：。甲」。修正后前缀停在冒号上，列表直接跟在冒号后面。
+    """
+
+    HEAD = "【流程】本局的传奇/奇遇角色有："
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.source = load()
+        cls.punct = SysPunctHarness(cls.source)
+        cls.fix = HeadColonFixHarness(cls.source)
+
+    def fix_head(self, raw: str, head: str) -> str:
+        return to_bytes(self.fix.call("BOTC_SysHeadColonFix", raw, head)).decode("utf-8")
+
+    def test_announcement_uses_fullwidth_colon(self) -> None:
+        body = executable_body(self.source, "BOTC_LegacyAnnounce")
+        self.assertIn(
+            'BOTC_PubAnnounceWrap("【流程】本局的传奇/奇遇角色有：", s + "。");', body
+        )
+        # 枚举口径与播报时机不动：仍然只收 team 4 / 5，顿号连接，显示名沿用原函数。
+        self.assertIn("BOTC_RoleTeam(r) != 4 && BOTC_RoleTeam(r) != 5", body)
+        self.assertIn('s = s + "、";', body)
+        self.assertIn("s = s + BOTC_LegacyDisplayName(r);", body)
+
+    def test_wrap_helper_strips_period_after_colon_head(self) -> None:
+        body = executable_body(self.source, "BOTC_PubAnnounceWrap")
+        self.assertIn("rawHead = head;", body)
+        self.assertIn("head = BOTC_SysHeadColonFix(rawHead, head);", body)
+
+    def test_colon_head_keeps_colon_without_period(self) -> None:
+        norm = self.punct.punct(self.HEAD)
+        self.assertEqual(norm, self.HEAD + "。")  # 收口确实会给前缀补句号
+        self.assertEqual(self.fix_head(self.HEAD, norm), self.HEAD)
+
+    def test_single_and_multi_role_lines_have_no_stray_period(self) -> None:
+        head = self.fix_head(self.HEAD, self.punct.punct(self.HEAD))
+        for names in ("骗人精。", "灯神、私货商人、骗人精。"):
+            with self.subTest(names=names):
+                line = head + names
+                self.assertEqual(line, "【流程】本局的传奇/奇遇角色有：" + names)
+                self.assertNotIn("有。", line)
+                self.assertNotIn("：。", line)
+
+    def test_heads_without_colon_are_untouched(self) -> None:
+        raw = "【流程】本局时间"
+        norm = self.punct.punct(raw)
+        self.assertEqual(self.fix_head(raw, norm), norm)
+        self.assertEqual(self.fix_head("", "【流程】。"), "【流程】。")
+
+    def test_other_colon_heads_are_fixed_the_same_way(self) -> None:
+        # 造谣者「公开声明：」这类「前缀 + 冒号 + 引文」同样不再多出一个句号。
+        raw = "【造谣者】[2] 雷诺 公开声明："
+        self.assertEqual(self.fix_head(raw, self.punct.punct(raw)), raw)
 
 
 if __name__ == "__main__":
