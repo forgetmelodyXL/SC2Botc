@@ -153,6 +153,9 @@ def hag_scope(night: int = 3) -> dict:
         "g_hagAllBlock": False,
         "g_taotieTitle": 0,
         "g_taotieHagAll": 0,
+        "g_taotieDlg": 0,
+        "g_taotieOpen": Array(14, "g_taotieOpen"),
+        "g_skillPicking": Array(14, "g_skillPicking"),
     }
 
 
@@ -297,6 +300,69 @@ class HagDeathStepResolveTests(unittest.TestCase):
         self.assertTrue(any("没有额外造成任何死亡" in str(msg) for _, msg in pm.calls))
 
 
+class HagDeathStepSkipTests(unittest.TestCase):
+    """面板没选完就点【唤醒下一个】＝ 跳过这一步（不拦阻）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.body = function_body("BOTC_HagDeathStepSkip")
+
+    def run_skip(self, picks: list[int] | None = None, night: int = 3):
+        scope = hag_scope(night)
+        scope["g_hagPhase"] = True
+        scope["g_hagEarlyOpen"] = True
+        scope["g_hagEarlyNight"] = night
+        scope["g_hagNoDemonKill"] = True
+        scope["g_hagCand"].set(9, True)
+        scope["g_hagCandN"] = 1
+        scope["g_taotieOpen"].set(TELLER, True)
+        scope["g_skillPicking"].set(1, True)
+        chosen = [4, 7] if picks is None else picks
+        scope["g_hagExtraN"] = len(chosen)
+        for index, seat in enumerate(chosen):
+            scope["g_hagExtraList"].set(index, seat)
+        killed: list[int] = []
+        pm = _Recorder()
+        funcs = _FuncTable(
+            {
+                "BOTC_MarkDeathByTok": lambda q, t: killed.append((q, t)),
+                "BOTC_PmStore": pm,
+                "PlayerGroupSingle": lambda p: p,
+                "DialogSetVisible": lambda dlg, group, flag: None,
+                "DialogControlSetVisible": lambda item, group, flag: None,
+                "BOTC_CheckWin": lambda: None,
+            }
+        )
+        run_function_body(self.body, scope, funcs)
+        return scope, killed, pm
+
+    def test_skips_without_killing_anyone(self) -> None:
+        scope, killed, pm = self.run_skip()
+        self.assertEqual(killed, [])                        # 已选中的也不落地
+        self.assertEqual(scope["g_hagExtraN"], 0)
+        self.assertEqual(scope["g_hagExtraList"].get(0), 0)
+        self.assertTrue(any("视为跳过" in str(msg) for _, msg in pm.calls))
+
+    def test_closes_the_panel(self) -> None:
+        scope, _, _ = self.run_skip()
+        self.assertFalse(scope["g_taotieOpen"].get(TELLER))
+        self.assertFalse(scope["g_skillPicking"].get(1))
+        self.assertFalse(scope["g_hagEarlyOpen"])
+        self.assertFalse(scope["g_hagPhase"])
+
+    def test_marks_the_step_done_for_the_night(self) -> None:
+        scope, _, _ = self.run_skip(night=3)
+        self.assertEqual(scope["g_hagEarlyNight"], 3)       # 同夜不再重复插入
+        self.assertTrue(scope["g_hagNoDemonKill"])          # 恶魔刀仍进「阻止恶魔死亡」
+        self.assertTrue(scope["g_hagCand"].get(9))
+        self.assertEqual(scope["g_hagCandN"], 1)
+
+    def test_next_night_can_insert_again(self) -> None:
+        scope, _, _ = self.run_skip(night=3)
+        scope["g_nightNum"] = 4
+        self.assertNotEqual(scope["g_hagEarlyNight"], scope["g_nightNum"])
+
+
 class HagPhase1AfterEarlyStepTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -366,13 +432,14 @@ class WiringTests(unittest.TestCase):
         body = function_body("BOTC_AutoWakeNext")
         self.assertIn("bestOrd >= 7000 || best < 2", body)
 
-    def test_wake_button_is_blocked_while_the_step_is_open(self) -> None:
+    def test_wake_button_skips_instead_of_blocking(self) -> None:
         body = function_body("BOTC_AutoWakeNext")
-        self.assertIn("g_hagEarlyOpen", body)
+        self.assertIn("BOTC_HagDeathStepSkip();", body)
+        self.assertNotIn("先在【生死无常 · 造成死亡】面板里", body)
         self.assertLess(
-            body.index("g_hagEarlyOpen"),
+            body.index("BOTC_HagDeathStepSkip();"),
             body.index("g_wakeCd = 2;"),
-            "面板没选完时必须在冷却与唤醒之前就挡住",
+            "跳过必须在冷却与唤醒之前处理，才能继续唤醒下一位",
         )
 
     def test_submit_routes_the_inserted_step_first(self) -> None:

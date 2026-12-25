@@ -4064,6 +4064,7 @@ void   BOTC_HagPhase2Open ();                  // 【生死无常 · 第②步�
 void   BOTC_HagResolve ();                     // 【生死无常 · 结算】统一落地（从全局数组读额外死亡列表）
 void   BOTC_HagDeathStepOpen ();               // 【生死无常 · 插入夜序】麻脸巫婆唤醒结束后单独一步：造成死亡
 void   BOTC_HagDeathStepResolve ();            // 插入夜序那一步的结算：只落地额外死亡（token 93）
+void   BOTC_HagDeathStepSkip ();               // 插入夜序那一步没选完就点【唤醒下一个】：跳过、不落地死亡
 void   BOTC_HagPhaseClear ();                  // 清空两轮面板的临时状态（不动 g_hagNoDemonKill）
 void   BOTC_HagBelieveOpen (int who, int kind); // 酒鬼 / 疯子：再选一次他以为的身份
 void   BOTC_HagBelieve (int role);
@@ -79339,11 +79340,10 @@ void BOTC_AutoWakeNext () {
         BOTC_Notice(g_teller, "先在技能目标面板里确认或取消（小怪宝 / 军团 / 造谣者 / 赏金猎人），再继续唤醒。");
         return;
     }
-    // 【生死无常 · 插入夜序】（用户 2026-12-25）：这一步必须先选完（或点【一个也不选】）才能唤醒下一位，
-    //   否则面板会一直盖在下一位的技能面板上面。
+    // 【生死无常 · 插入夜序 · 跳过】（用户 2026-12-25 调整）：面板还开着、没选完就点【唤醒下一个】
+    //   → 视为跳过这一步（关弹窗、不落地任何额外死亡、同夜不再重复插入），然后照常唤醒下一位。
     if (g_hagEarlyOpen) {
-        BOTC_Notice(g_teller, "先在【生死无常 · 造成死亡】面板里点【确认选择】或【一个也不选】，再继续唤醒下一位。");
-        return;
+        BOTC_HagDeathStepSkip();
     }
     if (g_dwLegAsk) {
         BOTC_Notice(g_teller, "先在【军团 · 是否全部一同死亡】弹窗中选择确认或取消；两种选择都会解散军团私聊。");
@@ -88389,6 +88389,26 @@ void BOTC_HagDeathStepResolve () {
         BOTC_PmStore(g_teller, "【结果】麻脸巫婆 · 生死无常：额外死亡已结算，继续唤醒下一位；「阻止恶魔死亡」仍在所有恶魔行动之后弹出。");
     }
     BOTC_CheckWin();
+}
+
+// 【生死无常 · 插入夜序 · 跳过】（用户 2026-12-25 调整）：面板还开着、没选完就点【唤醒下一个】
+//   → 视为跳过这一步：关掉弹窗、不落地任何额外死亡，g_hagEarlyNight 已经记成当晚（同夜不再重复插入），
+//     之后照常唤醒下一位；恶魔刀仍由「阻止恶魔死亡」那一步处理。
+void BOTC_HagDeathStepSkip () {
+    int i;
+    g_taotieOpen[g_teller] = false;
+    g_skillPicking[1] = false;
+    if (g_taotieDlg > 0) {
+        DialogSetVisible(g_taotieDlg, PlayerGroupSingle(g_teller), false);
+    }
+    DialogControlSetVisible(g_taotieHagAll, PlayerGroupSingle(g_teller), false);
+    g_hagExtraN = 0;
+    for (i = 0; i < 12; i += 1) {
+        g_hagExtraList[i] = 0;
+    }
+    g_hagEarlyOpen = false;
+    g_hagPhase = false;
+    BOTC_PmStore(g_teller, "【提醒】麻脸巫婆 · 生死无常：这次【唤醒下一个】视为跳过「造成死亡」这一步 —— 不落地任何额外死亡，今晚不再重复插入；恶魔刀仍由之后「阻止恶魔死亡」那一步处理。");
 }
 
 // 【生死无常】清空两轮面板的临时状态（不动 g_hagNoDemonKill，恶魔刀是否延后由调用方决定）
