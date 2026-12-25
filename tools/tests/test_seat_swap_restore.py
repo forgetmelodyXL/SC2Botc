@@ -332,5 +332,43 @@ class StorytellerToolTests(unittest.TestCase):
         self.assertNotIn("BOTC_SwapCancelAll();", body)
 
 
+class SeatSwapConfigSwitchTests(unittest.TestCase):
+    """⑩ 与选剧本页【游戏配置 · 是否开启换座位】联动，复用既有 `opts/swp` 字段。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.source = read_source()
+
+    def test_reuses_existing_storage_field(self) -> None:
+        """只有一份开关状态：读档点仍是 opts/swp，不得另造第二份配置。"""
+        self.assertEqual(1, len(re.findall(r"^bool\s+g_swapOn\s*;", self.source, re.M)))
+        self.assertIn('BankKeyExists(bk, "opts", "swp")', self.source)
+        for name in ("BOTC_SeatSwapRender", "BOTC_SeatAskStart", "BOTC_SeatAskSend"):
+            self.assertIn("g_swapOn", function_body(self.source, name), f"{name} 没读配置开关")
+
+    def test_off_hides_button(self) -> None:
+        body = function_body(self.source, "BOTC_SeatSwapRender")
+        self.assertRegex(body, r"if\s*\(!g_swapOn")
+
+    def test_off_rejects_start_and_send(self) -> None:
+        for name in ("BOTC_SeatAskStart", "BOTC_SeatAskSend"):
+            body = function_body(self.source, name)
+            self.assertRegex(body, r"if\s*\(!g_swapOn\)[\s\S]{0,160}换座位功能未开启")
+
+    def test_off_never_creates_request(self) -> None:
+        """关掉后点座位不能进入请求流程：拒绝分支必须排在写 g_askFrom 之前。"""
+        body = function_body(self.source, "BOTC_SeatAskSend")
+        guard = body.index("if (!g_swapOn)")
+        assign = body.index("g_askFrom[to] = p;")
+        self.assertLess(guard, assign)
+        self.assertLess(body.index("g_askPick[p] = false;"), guard)
+
+    def test_turning_off_clears_in_progress(self) -> None:
+        body = function_body(self.source, "BOTC_SwapCfgClick")
+        self.assertIn("g_swapOn = !g_swapOn;", body)
+        self.assertRegex(body, r"if\s*\(!g_swapOn\)\s*\{\s*BOTC_SeatSwapClearAll\(\);\s*\}")
+        self.assertIn("BOTC_BsBtnRender", body)   # 关掉后立刻按开关刷新按钮显隐
+
+
 if __name__ == "__main__":
     unittest.main()

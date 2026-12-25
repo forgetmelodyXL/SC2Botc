@@ -3255,7 +3255,7 @@ bool        g_fakeSeatsOn;        // 【补假座位】进入地图总人数不�
 int         g_proxySeat;          // P1 代理座位（逻辑格 2..13；0 = 未代理）
 int         g_testSendN;          // 应发给假座位的情报条数（验收对照用）
 int         g_testSinkN;          // 实际镜像进说书人私聊的条数
-bool        g_swapOn;             // 【游戏配置 · 换座位】是否开启（默认关闭，按说书人账号保存）
+bool        g_swapOn;             // 【游戏配置 · 换座位】是否开启（缺 key 默认开启，按说书人账号保存；局内按钮与发起都读它）
 bool        g_pmVisOn;            // true = 恢复完整私聊列表；false = 非说书人只保留自己所在会话
 int         g_pmVisFor;           // 【跨局持久化】这份开关已经从哪个说书人账号读过（-1 / 0 = 还没读）
 
@@ -94258,13 +94258,18 @@ void BOTC_NameModeClick () {
     }
 }
 
-// 【换座位】开关：默认关闭，打开后才显示【换座位】按钮并受理换座请求。
+// 【换座位】开关：关掉时局内不显示【换座位】按钮、点座位也不受理（2026-12-25 起与局内换座联动）。
 void BOTC_SwapCfgClick () {
     if (g_teller < 1 || g_teller > 13) {
         return;
     }
     g_swapOn = !g_swapOn;
     BOTC_SwapCfgSave();
+    // 【关掉开关 → 清掉进行中的换座】（2026-12-25）：选座模式 / 待应答请求 / 请求框一起撤，
+    //   避免开关关了还有人能靠已经发出的请求完成交换。
+    if (!g_swapOn) {
+        BOTC_SeatSwapClearAll();
+    }
     BOTC_CfgRender();
     if (g_swapOn) {
         BOTC_PubAnnounceWrap("【游戏配置】", "说书人开启了换座位。");
@@ -96185,6 +96190,12 @@ void BOTC_SeatAskSend (int p, int cell) {
         else {
             BOTC_Notice(p, "游戏已经正式开始，不能换座位。");
         }
+        return;
+    }
+    // 【游戏配置 · 换座位】关掉时：已经进了选座模式也不许发请求（2026-12-25）。
+    if (!g_swapOn) {
+        BOTC_SeatSwapClearAll();
+        BOTC_Notice(p, "换座位功能未开启。");
         return;
     }
     if (g_kickTar >= 1) {

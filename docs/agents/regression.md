@@ -631,7 +631,11 @@
   （`BOTC_BoardFinish`）、切阶段（`BOTC_SwapCancelAll`）都不得残留换座状态。
   ⑨ 说书人工具与换说书人交接不受影响：`BOTC_SeatSwap` 不切板、不碰格子 1，
   `BOTC_TellerHandover` 仍走专用通道。
-  回归脚本：`tools/tests/test_seat_swap_restore.py`（31 条）。
+  ⑩ 与【游戏配置 · 是否开启换座位】联动：开关只有一份 `g_swapOn`，存储字段沿用 `opts/swp`
+  （缺 key 默认开启）。关闭时局内不显示【换座位】按钮，`BOTC_SeatAskStart` / `BOTC_SeatAskSend`
+  只回「换座位功能未开启。」且点座位不写 `g_askFrom`；换座进行中关闭开关，
+  `BOTC_SwapCfgClick` 立即 `BOTC_SeatSwapClearAll()` 清掉选座 / 待应答 / 请求框。
+  回归脚本：`tools/tests/test_seat_swap_restore.py`（36 条）。
 - 教派投票写入点 `BOTC_CultVoteAt()` 虽然当前 UI 入口不可见，仍是角色 106 规格与 `role audit` 的必需函数，
   只能随角色 106 一起调整，不得当作死代码删除。
 

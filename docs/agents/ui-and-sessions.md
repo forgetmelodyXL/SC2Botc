@@ -37,6 +37,10 @@
   ③ 确认发放不再关闭换座（`BOTC_ConfirmDeal` 只刷按钮显隐），窗口结束只认 10 秒倒计时。
   ④ 换局 / 重开（`BOTC_ResetGameVars`）、退回剧本选择（`BOTC_BoardOpen`）、进入剧本
   （`BOTC_BoardFinish`）、切阶段（`BOTC_SwapCancelAll`）都会清空换座状态。
+  ⑤ 与选剧本页【游戏配置 · 是否开启换座位】联动：开关状态只有一份 `g_swapOn`，读写仍走
+  `opts/swp`（缺 key 默认开启）。关掉时局内不显示【换座位】按钮，`BOTC_SeatAskStart` /
+  `BOTC_SeatAskSend` 都只回「换座位功能未开启。」，点座位不会写 `g_askFrom`；
+  换座进行中关掉开关由 `BOTC_SwapCfgClick` 立刻 `BOTC_SeatSwapClearAll()` 清掉选座 / 待应答 / 请求框。
 - 普通换座不再碰说书人格：格子 1 的交接只走【让位】的 `BOTC_TellerHandover`，
   `BOTC_SeatSwap` 对 `x/y` 落在 1 的情况直接拦下，不会把整局清回选板页。
 - `g_hideSeat` 一律按**格子**口径使用（`BOTC_BuildSeatList()` 与 `BOTC_ShuffleSeats()` 一致）。
