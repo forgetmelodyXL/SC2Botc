@@ -7,18 +7,18 @@
 而魔典标记存的是「角色索引 + 1」；301..500 的玩家自定义角色、501..1000 的
 DLC 角色全部被判成「没有身份」，整条标注被跳过，`n` 一直是 0。
 
-同批需求（用户 2026-12-26，当日二次调整为准）：认知偏差五类（酒鬼 / 疯子 / 悟道者 /
-提线木偶 / 隐士）与食人族 / 炼金术士 / 小怪宝 同一口径 —— `真身（魔典上的牌）`：
-前缀由 token 认定真身，括号里是魔典真值行写的那张牌，同名不拼括号；
-普通隐士（没打「是隐士」179、没有「以为的角色」）按普通角色发送，不拼括号。
-不再输出「以为的身份（真实：真身）」这种括号。
+同批需求（用户 2026-12-26，当日三次调整为准）：统一成 `魔典上的牌（真身）` ——
+外面是魔典真值行上写的那张牌，括号里是 token 认定的真身；同名不拼括号、只发牌名；
+只有 token 没有牌时只发真身名，不拼空括号。认知偏差五类（酒鬼 / 疯子 / 悟道者 /
+提线木偶 / 隐士）与食人族 / 炼金术士 / 小怪宝 / 哲学家共用这一条格式，
+真身链叠加时括号内按原顺序拼接（如「哲学家食人族」）。
 
 覆盖：
   1. 自定义角色 301..500 与 DLC 角色 501..1000 都能生成标注文本；
   2. 空标记 / 没有名称的未定义角色仍然不发（不放开空槽）；
-  3. 带「是哲学家 / 是酒鬼」token 的自定义角色按口径拼标签；
+  3. 带「是哲学家 / 是酒鬼」token 的自定义角色按「牌（真身）」拼标签；
   4. 阵营倒置 token 按 BOTC_RoleTeam 给自定义角色加「（邪恶）/（善良）」；
-  5. 五类认知偏差都发「真身（魔典上的牌）」，普通隐士不加括号；
+  5. 认知偏差五类与食人族 / 炼金术士 / 小怪宝 / 哲学家逐条断言；
   6. `BOTC_ShareGrim()` 真实函数体在有自定义角色 / 认知偏差的魔典上真的发出
      私聊并起冷却。
 
@@ -351,18 +351,19 @@ class GrimShareRoleTextTest(unittest.TestCase):
         self.assertEqual(text_case(185), "")
 
     def test_custom_role_with_philosopher_token(self) -> None:
+        # 牌在前、真身在后：魔典上写自定义角色，真身是哲学家。
         self.assertEqual(
             text_case(CUSTOM_ROLE + 1, CUSTOM_NAME, tokens=(70,)),
-            "哲学家（" + CUSTOM_NAME + "）",
+            CUSTOM_NAME + "（哲学家）",
         )
 
     def test_custom_role_with_drunk_token(self) -> None:
-        # 自定义角色只是魔典上写的那张牌，真身是酒鬼：按「酒鬼（魔典上的牌）」发送。
+        # 魔典上写自定义角色，真身是酒鬼。
         self.assertEqual(
             text_case(
                 CUSTOM_ROLE + 1, CUSTOM_NAME, tokens=(8,), true_role=DRUNK,
             ),
-            "酒鬼（" + CUSTOM_NAME + "）",
+            CUSTOM_NAME + "（酒鬼）",
         )
 
     def test_custom_role_evil_align_badge(self) -> None:
@@ -381,54 +382,94 @@ class GrimShareRoleTextTest(unittest.TestCase):
 
 
 class CognitionShareTest(unittest.TestCase):
-    """认知偏差五类：与食人族同一口径「真身（魔典上的牌）」，普通隐士不加括号。"""
+    """标签统一「魔典上的牌（真身）」：外面是魔典真值行上的牌，括号里是 token 认定的真身。"""
 
-    def test_label_format_is_true_role_with_grim_card(self) -> None:
+    def test_label_format_is_grim_card_with_true_role(self) -> None:
         body = role_text_body()
+        self.assertIn("string trueLabel;", body)
+        self.assertIn('label = roleName + "（" + trueLabel + "）";', body)
         self.assertIn('if (hasHermit) { id = "隐士"; }', body)
         self.assertNotIn("（真实：", body)
-        self.assertNotIn("BOTC_SeatTrueRole", body)   # 发送不再读真值函数，前缀只看 token
+        self.assertNotIn("BOTC_SeatTrueRole", body)   # 发送不读真值函数，真身只看 token
+        self.assertNotIn("label = id;", body)         # 不再有「真身在前」的旧拼法
 
-    def test_drunk_sends_true_role_with_grim_card(self) -> None:
-        # 真身酒鬼，魔典标成厨师。
+    def test_drunk_card_first(self) -> None:
+        # 魔典标成厨师，真身酒鬼。
         self.assertEqual(
             text_case(3 + 1, "厨师", tokens=(8,), true_role=DRUNK),
-            "酒鬼（厨师）",
+            "厨师（酒鬼）",
         )
 
-    def test_lunatic_sends_true_role_with_grim_card(self) -> None:
-        # 真身疯子，魔典标成他以为的恶魔。
+    def test_lunatic_card_first(self) -> None:
+        # 魔典标成他以为的恶魔，真身疯子。
         self.assertEqual(
             text_case(21 + 1, "小恶魔", tokens=(49,), true_role=LUNATIC),
-            "疯子（小恶魔）",
+            "小恶魔（疯子）",
         )
 
-    def test_marionette_sends_true_role_with_grim_card(self) -> None:
-        # 真身提线木偶，魔典标成他以为的镇民。
+    def test_marionette_card_first(self) -> None:
+        # 魔典标成他以为的镇民，真身提线木偶。
         self.assertEqual(
             text_case(3 + 1, "厨师", tokens=(118,), true_role=MARIONETTE),
-            "提线木偶（厨师）",
+            "厨师（提线木偶）",
         )
 
-    def test_enlightened_sends_true_role_with_grim_card(self) -> None:
-        # 真身悟道者，魔典标成他以为的外来者。
+    def test_enlightened_card_first(self) -> None:
+        # 魔典标成他以为的外来者，真身悟道者。
         self.assertEqual(
             text_case(HERMIT + 1, "隐士", tokens=(140,), true_role=ENLIGHTENED),
-            "悟道者（隐士）",
+            "隐士（悟道者）",
         )
 
-    def test_hermit_deviation_sends_true_role_with_grim_card(self) -> None:
-        # 带 179、有「以为的角色」的隐士：真身隐士，括号里是魔典上的牌。
+    def test_hermit_deviation_card_first(self) -> None:
+        # 带 179：魔典上的牌在前，真身隐士在括号里。
         self.assertEqual(
             text_case(3 + 1, "厨师", tokens=(179,), true_role=HERMIT),
-            "隐士（厨师）",
+            "厨师（隐士）",
         )
 
-    def test_hermit_same_name_has_no_bracket(self) -> None:
-        # 带 179 但魔典上写的也是隐士：同名不拼括号。
+    def test_cannibal_card_first(self) -> None:
+        # 借用类同样翻转：魔典写隐士，真身食人族。
+        self.assertEqual(
+            text_case(HERMIT + 1, "隐士", tokens=(97,), true_role=74),
+            "隐士（食人族）",
+        )
+
+    def test_alchemist_card_first(self) -> None:
+        self.assertEqual(
+            text_case(41 + 1, "刺客", tokens=(123,), true_role=95),
+            "刺客（炼金术士）",
+        )
+
+    def test_lm_card_first(self) -> None:
+        self.assertEqual(
+            text_case(6 + 1, "士兵", tokens=(134,), true_role=112),
+            "士兵（小怪宝）",
+        )
+
+    def test_philosopher_card_first(self) -> None:
+        self.assertEqual(
+            text_case(HERMIT + 1, "隐士", tokens=(70,), true_role=56),
+            "隐士（哲学家）",
+        )
+
+    def test_philosopher_stacks_in_original_order(self) -> None:
+        # 真身链叠加：哲学家 + 食人族 → 括号里「哲学家食人族」。
+        self.assertEqual(
+            text_case(HERMIT + 1, "隐士", tokens=(70, 97), true_role=56),
+            "隐士（哲学家食人族）",
+        )
+
+    def test_same_name_has_no_bracket(self) -> None:
+        # 带 179 但魔典上写的也是隐士：同名只发牌名。
         self.assertEqual(
             text_case(HERMIT + 1, "隐士", tokens=(179,), true_role=HERMIT),
             "隐士",
+        )
+        # 牌与真身同名（魔典直接写酒鬼 + 是酒鬼 8）。
+        self.assertEqual(
+            text_case(DRUNK + 1, "酒鬼", tokens=(8,), true_role=DRUNK),
+            "酒鬼",
         )
 
     def test_plain_hermit_has_no_bracket(self) -> None:
@@ -438,37 +479,26 @@ class CognitionShareTest(unittest.TestCase):
             "隐士",
         )
 
-    def test_hermit_token_without_card_sends_name_only(self) -> None:
-        # 只打了 179、魔典上没有任何身份标记：只发真身「隐士」，不拼空括号、不报错。
+    def test_token_without_card_sends_true_name_only(self) -> None:
+        # 只打 token、魔典上没有牌：只发真身名，不拼空括号、不报错。
         self.assertEqual(text_case(0, tokens=(179,)), "隐士")
+        self.assertEqual(text_case(0, tokens=(97,)), "食人族")
+        self.assertEqual(text_case(0, tokens=(70,)), "哲学家")
+        self.assertEqual(text_case(0, tokens=(70, 97)), "哲学家食人族")
 
-    def test_cannibal_same_style(self) -> None:
-        # 食人族沿用同一口径：真身食人族，括号里是吃到的角色。
-        self.assertEqual(
-            text_case(HERMIT + 1, "隐士", tokens=(97,), true_role=74),
-            "食人族（隐士）",
-        )
-
-    def test_alchemist_and_lm_same_style(self) -> None:
-        # 炼金术士 / 小怪宝同样是「真身（魔典上的牌）」。
-        self.assertEqual(
-            text_case(41 + 1, "刺客", tokens=(123,), true_role=95),
-            "炼金术士（刺客）",
-        )
-        self.assertEqual(
-            text_case(6 + 1, "士兵", tokens=(134,), true_role=112),
-            "小怪宝（士兵）",
-        )
-
-    def test_cog_label_keeps_align_badge(self) -> None:
-        # 阵营倒置 token 仍然加在整条前面（阵营按魔典上那张牌算）。
+    def test_align_badge_uses_grim_card(self) -> None:
+        # 阵营倒置仍加在整条最前，按魔典上那张牌的阵营判定。
         self.assertEqual(
             text_case(3 + 1, "厨师", team=0, tokens=(8, 15), true_role=DRUNK),
-            "（邪恶）酒鬼（厨师）",
+            "（邪恶）厨师（酒鬼）",
+        )
+        self.assertEqual(
+            text_case(41 + 1, "刺客", team=2, tokens=(123, 14), true_role=95),
+            "（善良）刺客（炼金术士）",
         )
 
     def test_grim_truth_values_for_cog_tokens(self) -> None:
-        # 游戏侧真值：同样这几枚 token 在 BOTC_SeatTrueRole() 里读回的真身（前缀与之同义）。
+        # 游戏侧真值：同样这几枚 token 在 BOTC_SeatTrueRole() 里读回的真身（括号里的标签与之同义）。
         self.assertEqual(seat_true_role(3 + 1, (8,)), DRUNK)
         self.assertEqual(seat_true_role(21 + 1, (49,)), LUNATIC)
         self.assertEqual(seat_true_role(3 + 1, (118,)), MARIONETTE)
@@ -514,7 +544,7 @@ class ShareGrimSendTest(unittest.TestCase):
         case.share()
         self.assertEqual(
             case.messages.calls,
-            [(TELLER, "2：酒鬼（厨师）；4：隐士（士兵）；5：" + CUSTOM_NAME)],
+            [(TELLER, "2：厨师（酒鬼）；4：士兵（隐士）；5：" + CUSTOM_NAME)],
         )
         self.assertEqual(case.notices.calls, [])
         self.assertEqual(case.share_cd.get(TELLER), 30)
