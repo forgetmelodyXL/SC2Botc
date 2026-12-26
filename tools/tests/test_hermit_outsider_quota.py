@@ -157,23 +157,27 @@ class ManualQuotaAlignmentTests(unittest.TestCase):
 
 
 class StartCheckHermitTests(unittest.TestCase):
-    """开局校验：按「隐士真身在场 + 实际名额」，并拦住「隐士在场但外来者 0 名」。"""
+    """开局校验：隐士 -0 / -1 两种结果都合法，只拦「真身在场却算出 0 名」。"""
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.script = load_script()
         cls.body = function_body(cls.script, "BOTC_StartCompCheck", clean=False)
 
-    def test_uses_actual_presence(self) -> None:
-        start = self.body.index("if (BOTC_SeatOfRole(174) >= 2) {")
+    def test_both_directions_are_enumerated(self) -> None:
+        # 2026-12-26 缺陷修复：扣减改由 BOTC_OutsiderAllowMatch 枚举（与教父 ±1 同一套，
+        #   判据仍是「真身在场 + 实际名额」），不再在校验里把 oc 一律预扣 1。
+        start = self.body.index("hermitOn = (BOTC_SeatOfRole(174) >= 2);")
         block = self.body[start : self.body.index("maxOc = n - mn - demonN;", start)]
-        self.assertIn("if (oc >= 2) {", block)
-        self.assertIn("oc = oc - 1;", block)
+        self.assertIn("if (hermitOn && oc <= 0) {", block)
+        self.assertNotIn("oc = oc - 1;", block)
         self.assertNotIn("g_hermitMinus", block)
         self.assertNotIn("g_boardRoleN[g_board]", block)
+        self.assertIn("BOTC_OutsiderAllowMatch(oc, k, maxOc,", self.body)
+        self.assertIn("hermitOn)", self.body)
 
     def test_rejects_zero_slots_with_hermit_present(self) -> None:
-        start = self.body.index("else if (oc <= 0) {")
+        start = self.body.index("if (hermitOn && oc <= 0) {")
         block = self.body[start : start + 400]
         self.assertIn("隐士在场时外来者名额至少为 1", block)
         self.assertIn("oc = 1;", block)

@@ -2142,21 +2142,21 @@ class SetupCompositionTests(unittest.TestCase):
         self.assertIn("BOTC_MarionetteFakeIs(77)", check)
         self.assertIn("g_legacyOn[88]", check)
         self.assertIn("maxOc = n - mn - demonN;", check)
-        self.assertIn("g_ocTab[n] == 0 && BOTC_OutsiderSetupMatch(oc + 1", check)
-        # 隐士 -0/-1 也进入开局校验（2026-12-24 方案 A）：判据是「真身在场 + 实际名额」，
-        #   不再按掷骰 / 剧本池判断；在场但名额为 0 时直接判错。
-        hermit_start = check.index("if (BOTC_SeatOfRole(174) >= 2) {")
+        self.assertIn("g_ocTab[n] == 0 && BOTC_OutsiderAllowMatch(oc + 1", check)
+        # 隐士 -0/-1 也进入开局校验：2026-12-26 起改走与教父 ±1 同一套离散枚举
+        #   （BOTC_OutsiderAllowMatch），不再把 oc 一律预扣 1；在场但名额为 0 时仍直接判错。
+        hermit_start = check.index("hermitOn = (BOTC_SeatOfRole(174) >= 2);")
         hermit_end = check.index("maxOc = n - mn - demonN;", hermit_start)
         hermit = check[hermit_start:hermit_end]
-        self.assertIn("if (oc >= 2) {", hermit)
-        self.assertIn("oc = oc - 1;", hermit)
-        self.assertIn("else if (oc <= 0) {", hermit)
+        self.assertIn("if (hermitOn && oc <= 0) {", hermit)
         self.assertIn("隐士在场时外来者名额至少为 1", hermit)
         self.assertIn("oc = 1;", hermit)
+        self.assertNotIn("oc = oc - 1;", hermit)
         # 不得再退回「按掷骰 / 按剧本角色池」的旧口径
         self.assertNotIn("g_hermitMinus", hermit)
         self.assertNotIn("g_boardRoleN[g_board]", hermit)
         self.assertNotIn("k = real;", hermit)
+        self.assertIn("BOTC_OutsiderAllowMatch(oc, k, maxOc,", check)
         self.assertIn("允许开始游戏的外来者数量为", check)
         self.assertNotIn("外来者数量不符合在场角色的设置调整", check)
 
