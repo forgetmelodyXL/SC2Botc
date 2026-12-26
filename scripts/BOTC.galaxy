@@ -3564,8 +3564,9 @@ int[5]      g_pickCogBtn;      // 【隐士（174）· 认知偏差面板】（2
 int         g_tokDlg;
 int         g_tokTitle;
 int[256]     g_tokBtn;          // 每个 token 一个透明按钮（吃点击）
-int[256]     g_tokRole;         // 【角色专属 token】这个 token 是哪个身份带来的（-1 = 通用，永远出现在列表里）
+int[512]     g_tokRole;         // 【角色专属 token】这个 token 是哪个身份带来的（-1 = 通用，永远出现在列表里）
                                 //   用户 2026-09-19：token 绑定角色 ---- 只有「带来它的那个角色」在场时才列出来
+                                //   （2026-12-26：容量 256 -> 512，与 g_tokName 等元数据表同长）
 int[256]     g_tokIconCtl;      // 格子里的图标（复用已有的身份图）
 int[256]     g_tokLbl;          // 图标下面那一行小字
 int         g_tokClear;         // 底部第 8 个按钮【清除全部】（t = 7）
@@ -3650,11 +3651,17 @@ int[200]    g_mark;
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_selfRoleAuto;  // 每人当前本人座位上次由真值 / 认知同步出的角色（0 = 尚未同步）；用于保留手动笔记
 bool[50176] g_tokOn;          // 14 观察者 × 14 座位 × 256 个 token 槽（2026-10-10：128 -> 256，何方教众要加标记）
+// 【自定义 token · 第二块存储】（2026-12-26 V1）：布局与 g_tokOn 完全一致（196 × 256 = 50176），
+//   槽位 t 承载 token ID 256 + t，即 token 256..511。单块不能扩到 512 槽（196 × 512 = 100352，
+//   超过 Galaxy 单数组 65536 上限会被运行时截断），所以 0..255 继续留在 g_tokOn，256..511 走这一块。
+//   旧代码对 g_tokOn 的直接读写保持原样；新代码统一走 BOTC_TokGet / BOTC_TokSet 两个访问器。
+bool[50176] g_cTokOn;
 bool[1176]  g_firstInfoSrc;   // [能力者座位*84 + 目标座位*6 + token 0~5] = 该能力者放置过此标记
 // 【换座位时临时保存说书人真值行】（用户 2026-10-21）：涉及说书人格时，
 // 先保存当前真值身份 + token 整行，换完再明确写进新说书人的观察者行。
 int[14]     g_swapTruthMark;
 bool[3584]  g_swapTruthTok;    // 14 格 × 256 token
+bool[3584]  g_swapTruthCTok;   // 自定义 token 块（256..511）的真值行快照，与 g_swapTruthTok 同布局
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 bool[14]    g_swapOwnShown;    // 【换位前】各玩家自己那一格原本有没有露出身份（用户 2026-11-07）
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
@@ -3682,11 +3689,39 @@ string[340] g_kwBuiltinWord;           // 内置关键词快照：用于「内�
 int[340]    g_kwBuiltinLen;            // 上面每个词的长度
 int         g_kwBuiltinN;
 bool        g_kwBuiltinOk;             // 快照只建一次
-string[256]  g_tokName;
-string[256]  g_tokShort;
-string[256]  g_tokIcon;         // 这个 token 用哪张图（空 = 没有图，只显示文字）
+string[512]  g_tokName;         // 0..255 内置（旧 256 槽）+ 256..511 自定义 token（V1 只扩容量，不登记名字）
+string[512]  g_tokShort;
+string[512]  g_tokIcon;         // 这个 token 用哪张图（空 = 没有图，只显示文字）
+int[512]     g_tokKind;         // 能力档：0 无能力 / 1 死亡 / 2 复活 / 3 醉酒·中毒（合并档）
+int[512]     g_tokBindRole;     // 绑定的自定义角色 id（-1 = 未绑定；内置 / 预留槽恒为 -1）
 int[256]     g_tokOrder;        // 【token 面板排序】（用户 2026-12-12 改）：全部 token 按名称 StringCompare 升序，名称相同按槽位号升序
+                                //   面板目前仍只画 256 格，所以这张排序表保持 256；自定义 token 上架时再一起扩。
 bool         g_tokOrderOk;      // g_tokOrder 是否已经生成过
+//--------------------------------------------------------------------------------------------------
+// 【自定义 token · 槽位区间】（2026-12-26 V1）：只定常量与校验函数，不做分配、不接 UI。
+//   0..231    内置已用（现有 g_tokName 已登记的部分）
+//   232..255  内置预留
+//   256..447  自定义角色 token（192 槽，走 g_cTokOn 第二块存储）
+//   448..511  原创 / DLC 预留（同样走 g_cTokOn）
+//   512..767  未来扩展（本版没有存储，访问器一律按「没有」处理）
+//--------------------------------------------------------------------------------------------------
+const int    c_tokIdCap          = 512;   // 已接入存储的槽位总数（g_tokOn 0..255 + g_cTokOn 256..511）
+const int    c_tokBuiltinUsedMax = 231;   // 0..231 内置已用
+const int    c_tokReserveMin     = 232;   // 232..255 内置预留
+const int    c_tokReserveMax     = 255;
+const int    c_tokCustomMin      = 256;   // 256..447 自定义角色 token
+const int    c_tokCustomMax      = 447;
+const int    c_tokDlcMin         = 448;   // 448..511 原创 / DLC 预留
+const int    c_tokDlcMax         = 511;
+const int    c_tokFutureMin      = 512;   // 512..767 未来扩展（无存储）
+const int    c_tokFutureMax      = 767;
+const int    c_tokCustomSlots    = 192;   // 256..447 的槽位数
+const int    c_tokKindNone       = 0;     // g_tokKind：无能力
+const int    c_tokKindDeath      = 1;     // g_tokKind：死亡
+const int    c_tokKindRevive     = 2;     // g_tokKind：复活
+const int    c_tokKindImpair     = 3;     // g_tokKind：醉酒 / 中毒（合并档）
+int[192]     g_cTokAlloc;        // 自定义 token 槽（256 + i）→ 绑定的自定义角色 id（-1 = 空槽）
+int          g_cTokN;            // 已分配的自定义 token 数（V1 没有分配逻辑，恒为 0）
 int[1001]    g_roleDeathTok;    // 【角色 → 专属死亡 token】-1 = 这个角色没有专属死因，用大类 token（用户 2026-09-20；长度必须 ≥ 角色上限 +1）
 bool[1001]    g_scrUsed;          // 随机发牌用过的身份（下标 = 身份索引；301..500 = 自定义角色）
 int[16]     g_scrSeat;
@@ -25704,10 +25739,12 @@ void BOTC_ResetGameVars () {
     //   以前 BOTC_Deal 只清当前 g_teller 那一行；手动配板则一行都没彻底清。
     //   换过说书人后旧行里的死亡 token 会在下一局重新被读到，表现为有人一开局就死、
     //   只能投死人票。这里一次性清空 14×14×256 的全部 token。
+    //   （2026-12-26：自定义 token 块 g_cTokOn 承载 256..511，同布局同循环一起清。）
     for (i = 0; i <= 13; i += 1) {
         for (j = 0; j <= 13; j += 1) {
             for (k = 0; k < 256; k += 1) {
                 g_tokOn[(((i * 14) + j) * 256) + k] = false;
+                g_cTokOn[(((i * 14) + j) * 256) + k] = false;
             }
         }
     }
@@ -34867,11 +34904,12 @@ void BOTC_GrimInitData () {
     //   用户 2026-09-19：token 改成「图 + 小字」；图是把身份图缩成 48×48 的小图（botc_tkNN.dds），
     //   因为星际的图片控件不缩放、只裁剪，控件尺寸要和图片尺寸对齐。
     //   处决 / 善良 / 邪恶暂时没有图，那三格只显示文字。
-    // 【token 空串初始化】（用户 2026-11-18）：g_tokName / g_tokShort / g_tokIcon 是 string[256]，
-    //   只赋值到 211，中间还有空洞（177/179/181..191/203 等），212..255 全部保持默认 0（null）。
+    // 【token 空串初始化】（用户 2026-11-18）：g_tokName / g_tokShort / g_tokIcon 是 string[512]，
+    //   只赋值到 231，中间还有空洞（177/179/181..191/203 等），其余槽位全部保持默认 0（null）。
     //   BOTC_TokOrderBuild 会对 256 个槽逐个调 StringCompare，
     //   null 槽直接抛「无法从参数获取 string（值 0）」，初始化触发器反复中断。
-    for (i = 0; i < 256; i += 1) {
+    //   （2026-12-26：容量 256 -> 512，为自定义 token 预留 256..511，本版仍然全部空串。）
+    for (i = 0; i < 512; i += 1) {
         g_tokName[i] = "";
         g_tokShort[i] = "";
         g_tokIcon[i] = "";
@@ -34902,8 +34940,11 @@ void BOTC_GrimInitData () {
     g_tokName[18] = "失去能力（内部记账）"; g_tokShort[18] = "";       g_tokIcon[18] = "";
     g_tokName[19] = "死亡（猎手）";     g_tokShort[19] = "死亡";       g_tokIcon[19] = "botc_tk10.dds";
     // 【token → 角色】通用 token 留 -1；角色专属的填那个身份的索引（-1 = 通用）
-    for (i = 0; i < 256; i += 1) {
+    // 【自定义 token · 元数据默认值】（2026-12-26 V1）：能力档 0 = 无能力，绑定角色 -1 = 未绑定。
+    for (i = 0; i < 512; i += 1) {
         g_tokRole[i] = -1;
+        g_tokKind[i] = c_tokKindNone;
+        g_tokBindRole[i] = -1;
     }
     g_tokRole[0] = 0;    g_tokRole[1] = 0;      // 镇民 / 错误（洗衣妇）
     g_tokRole[2] = 1;    g_tokRole[3] = 1;      // 外来者 / 错误（图书管理员）
@@ -49066,6 +49107,87 @@ bool BOTC_BoardLegacyHas (int r) {
         }
     }
     return false;
+}
+
+//==================================================================================================
+// 【自定义 token · 存储访问器与槽位校验】（2026-12-26 V1：只做内部改造，零行为变化）
+//   g_tokOn  = token 0..255（旧代码继续直接读写，本版一行不动）
+//   g_cTokOn = token 256..511（同一「观察者 × 座位 × 256」布局，槽位 t 存的就是 256 + t）
+//   新代码统一走下面的访问器；512..767 只是区间常量，还没有存储，读写一律按「没有」处理。
+//==================================================================================================
+bool BOTC_TokStored (int t) {
+    return t >= 0 && t < c_tokIdCap;
+}
+
+bool BOTC_TokGet (int ob, int q, int t) {
+    int rown;
+    if (!BOTC_TokStored(t)) {
+        return false;
+    }
+    if (ob < 0 || ob > 13 || q < 0 || q > 13) {
+        return false;
+    }
+    rown = (((ob * 14) + q) * 256);
+    if (t < 256) {
+        return g_tokOn[rown + t];
+    }
+    return g_cTokOn[(rown + t) - 256];
+}
+
+void BOTC_TokSet (int ob, int q, int t, bool on) {
+    int rown;
+    if (!BOTC_TokStored(t)) {
+        return;
+    }
+    if (ob < 0 || ob > 13 || q < 0 || q > 13) {
+        return;
+    }
+    rown = (((ob * 14) + q) * 256);
+    if (t < 256) {
+        g_tokOn[rown + t] = on;
+        return;
+    }
+    g_cTokOn[(rown + t) - 256] = on;
+}
+
+// 区间校验：0..231 内置已用 / 232..255 内置预留 / 256..447 自定义 / 448..511 DLC 预留 / 512..767 未来。
+bool BOTC_TokIsBuiltinUsed (int t) {
+    return t >= 0 && t <= c_tokBuiltinUsedMax;
+}
+
+bool BOTC_TokIsBuiltinReserve (int t) {
+    return t >= c_tokReserveMin && t <= c_tokReserveMax;
+}
+
+bool BOTC_TokIsCustomSlot (int t) {
+    return t >= c_tokCustomMin && t <= c_tokCustomMax;
+}
+
+bool BOTC_TokIsDlcSlot (int t) {
+    return t >= c_tokDlcMin && t <= c_tokDlcMax;
+}
+
+bool BOTC_TokIsFutureSlot (int t) {
+    return t >= c_tokFutureMin && t <= c_tokFutureMax;
+}
+
+bool BOTC_TokIdValid (int t) {
+    return t >= 0 && t <= c_tokFutureMax;
+}
+
+// 元数据读取：越界或没有存储的槽位按默认值回答（0 = 无能力 / -1 = 未绑定）。
+int BOTC_TokKindOf (int t) {
+    if (!BOTC_TokStored(t)) {
+        return c_tokKindNone;
+    }
+    return g_tokKind[t];
+}
+
+int BOTC_TokBindRoleOf (int t) {
+    if (!BOTC_TokStored(t)) {
+        return -1;
+    }
+    return g_tokBindRole[t];
 }
 
 bool BOTC_TokHidden (int t, int ob) {
@@ -94168,6 +94290,7 @@ void BOTC_GrimResetPerPlayer () {
             g_mark[(ob * 14) + t] = 0;
             for (k = 0; k < 256; k += 1) {
                 g_tokOn[(((ob * 14) + t) * 256) + k] = false;
+                g_cTokOn[(((ob * 14) + t) * 256) + k] = false;   // 自定义 token 块（256..511）一起清
             }
         }
     }
@@ -94193,6 +94316,7 @@ void BOTC_GrimClearAllRows () {
             g_mark[(ob * 14) + t] = 0;
             for (k = 0; k < 256; k += 1) {
                 g_tokOn[(((ob * 14) + t) * 256) + k] = false;
+                g_cTokOn[(((ob * 14) + t) * 256) + k] = false;   // 自定义 token 块（256..511）一起清
             }
         }
     }
@@ -98234,6 +98358,10 @@ void BOTC_SeatSwap (int x, int y) {
             bb = g_tokOn[(((ob * 14) + x) * 256) + t];
             g_tokOn[(((ob * 14) + x) * 256) + t] = g_tokOn[(((ob * 14) + y) * 256) + t];
             g_tokOn[(((ob * 14) + y) * 256) + t] = bb;
+            // 【自定义 token 块】256..511 同布局，跟着同一列对调。
+            bb = g_cTokOn[(((ob * 14) + x) * 256) + t];
+            g_cTokOn[(((ob * 14) + x) * 256) + t] = g_cTokOn[(((ob * 14) + y) * 256) + t];
+            g_cTokOn[(((ob * 14) + y) * 256) + t] = bb;
         }
     }
     // 【保存旧说书人的真值行】（列已经先换过，所以这份快照就是换位后的完整真值 token 行）。
@@ -98242,6 +98370,7 @@ void BOTC_SeatSwap (int x, int y) {
             g_swapTruthMark[q] = g_mark[(g_teller * 14) + q];
             for (t = 0; t < 256; t += 1) {
                 g_swapTruthTok[(q * 256) + t] = g_tokOn[(((g_teller * 14) + q) * 256) + t];
+                g_swapTruthCTok[(q * 256) + t] = g_cTokOn[(((g_teller * 14) + q) * 256) + t];
             }
         }
     }
@@ -98254,6 +98383,9 @@ void BOTC_SeatSwap (int x, int y) {
             bb = g_tokOn[(((a * 14) + q) * 256) + t];
             g_tokOn[(((a * 14) + q) * 256) + t] = g_tokOn[(((b * 14) + q) * 256) + t];
             g_tokOn[(((b * 14) + q) * 256) + t] = bb;
+            bb = g_cTokOn[(((a * 14) + q) * 256) + t];
+            g_cTokOn[(((a * 14) + q) * 256) + t] = g_cTokOn[(((b * 14) + q) * 256) + t];
+            g_cTokOn[(((b * 14) + q) * 256) + t] = bb;
         }
     }
     // ③ 每格自己的数组（死亡）—— ⚠ `g_seatOn` 不换（同【换说书人】：那是"槽位有没有真人"，跟着槽位走）
@@ -98374,6 +98506,7 @@ void BOTC_TellerHandover (int p, int seat) {
         g_swapTruthMark[q] = g_mark[(old * 14) + q];
         for (t = 0; t < 256; t += 1) {
             g_swapTruthTok[(q * 256) + t] = g_tokOn[(((old * 14) + q) * 256) + t];
+            g_swapTruthCTok[(q * 256) + t] = g_cTokOn[(((old * 14) + q) * 256) + t];
         }
     }
     for (q = 1; q <= 13; q += 1) {
@@ -98391,6 +98524,9 @@ void BOTC_TellerHandover (int p, int seat) {
             b = g_tokOn[(((old * 14) + q) * 256) + t];
             g_tokOn[(((old * 14) + q) * 256) + t] = g_tokOn[(((newSeat * 14) + q) * 256) + t];
             g_tokOn[(((newSeat * 14) + q) * 256) + t] = b;
+            b = g_cTokOn[(((old * 14) + q) * 256) + t];
+            g_cTokOn[(((old * 14) + q) * 256) + t] = g_cTokOn[(((newSeat * 14) + q) * 256) + t];
+            g_cTokOn[(((newSeat * 14) + q) * 256) + t] = b;
         }
     }
     for (ob = 1; ob <= 13; ob += 1) {
@@ -98398,6 +98534,9 @@ void BOTC_TellerHandover (int p, int seat) {
             b = g_tokOn[(((ob * 14) + posOld) * 256) + t];
             g_tokOn[(((ob * 14) + posOld) * 256) + t] = g_tokOn[(((ob * 14) + seat) * 256) + t];
             g_tokOn[(((ob * 14) + seat) * 256) + t] = b;
+            b = g_cTokOn[(((ob * 14) + posOld) * 256) + t];
+            g_cTokOn[(((ob * 14) + posOld) * 256) + t] = g_cTokOn[(((ob * 14) + seat) * 256) + t];
+            g_cTokOn[(((ob * 14) + seat) * 256) + t] = b;
         }
     }
     // 【间谍 / 寡妇抄录快照也要跟着换列】（用户 2026-11-10）：快照按格子索引，而名字是按格子实时渲染的，
@@ -98532,6 +98671,7 @@ void BOTC_TellerHandover (int p, int seat) {
         g_mark[(g_teller * 14) + q] = g_swapTruthMark[ib];
         for (t = 0; t < 256; t += 1) {
             g_tokOn[(((g_teller * 14) + q) * 256) + t] = g_swapTruthTok[(ib * 256) + t];
+            g_cTokOn[(((g_teller * 14) + q) * 256) + t] = g_swapTruthCTok[(ib * 256) + t];
         }
     }
     // 【说书人换人要释放隐藏格】（用户 2026-11-20）：g_hideSeat 记的是原说书人的玩家号，
@@ -120833,6 +120973,8 @@ void BOTC_TokClearAll (int ob) {
     for (t = 0; t < 256; t += 1) {
         if (t != 222 && !(ob == g_teller && t == 119)) {
             g_tokOn[(((ob * 14) + g_tokWho[ob]) * 256) + t] = false;
+            // 【自定义 token 块】同布局的 256..511 一起清（槽位 t 就是 256 + t）。
+            g_cTokOn[(((ob * 14) + g_tokWho[ob]) * 256) + t] = false;
             // 【抄录魔典 · 本人标记写进快照】（用户 2026-11-20）：抄录后显示的是快照，清除也要清快照行。
             if (g_grimSnapOn[ob]) {
                 g_grimSnapTok[(((ob * 14) + g_tokWho[ob]) * 256) + t] = false;
