@@ -874,6 +874,21 @@
   ⑦ kind 0 / 3 仍然只写标记（醉酒中毒留 V6）。
   回归脚本：`tools/tests/test_custom_token_revive.py`。
 
+- **自定义 token 醉酒中毒自动化 V6**（2026-12-26，只接 kind 3，合并档）：
+  ① 给存活玩家放「醉酒 / 中毒」类自定义 token → 该座位立刻能力失效（信息可错、主动 / 被动技能都不生效），
+  夜间仍会被唤醒（面板照开）；判定收口是既有的 `BOTC_TokIsImpairTok` / `BOTC_SeatHasImpairMark` /
+  `BOTC_SeatIsDrunkRaw` / `BOTC_SeatIsPoisonedOther`，不新增结算；
+  ② 撤掉同一枚 → 同一拍内 `BOTC_SeatImpaired` 回到 false，能力恢复（毒醉状态只存在 `g_cTokOn`，无第二份记账）；
+  ③ 在场存活的无神论者被拦在写入之前（提示与内置毒醉同一句、`kind = 2`），撤掉照常放行；
+  有存活恶魔时不拦；自定义毒醉落在无神论者身上一律不算中毒 / 醉酒 / 失去能力；
+  ④ 哲学家同步不误清：`BOTC_PhiloDrunkSync` 只维护 token 90，不读写自定义块；
+  哲学家本人被自定义毒醉弄失效时，他选的角不再被算作醉酒（与内置来源同口径），恢复后自动回来；
+  ⑤ 与 230 / 231 并存：230 只算中毒、231 只算醉酒，自定义那枚两者都算；撤掉自定义不改变 230 / 231 的结论；
+  ⑥ 与 V4 / V5 共存：kind 1 / 2 放置不产生任何毒醉判定，kind 3 也不被死亡 / 复活扫描认成自己那一档；
+  ⑦ 换局 / 换板（`BOTC_CustomTokRelease()`）清掉标记即等于没有毒醉，第二局无残留；
+  ⑧ kind 0 仍只写标记（不改变生死、毒醉、唤醒任何结论）。
+  回归脚本：`tools/tests/test_custom_token_impair.py`。
+
 ## Bank 本地完整性（`acct` 段 · P0）
 
 - 每个 `BankSave()` 之前必须先调用 `BOTC_AcctSeal()`：顺序反了 `acct/bk`（上一份自洽摘要）会记录成新值，

@@ -221,6 +221,10 @@ class PanelHarness:
             #   test_custom_token_revive.py 覆盖，这里同样只给空转替身。
             "BOTC_TokKindOf": lambda t: int(self.scope["g_tokKind"].get(t)) if 0 <= t < 512 else 0,
             "BOTC_CustomReviveApply": lambda q, t: None,
+            # 【V6】放置入口在写入之前统一问一次「无神论者拦不拦」；拦截本身由
+            #   test_custom_token_impair.py / test_atheist_impair_guard.py 覆盖，这里不拦。
+            "BOTC_AtheistBlockTokAdd": lambda ob, seat, t: False,
+            "BOTC_AtheistImpairNotice": lambda seat, kind, t: None,
         }
         for name in FUNCS:
             self.funcs[name] = self._make(name)

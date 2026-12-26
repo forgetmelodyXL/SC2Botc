@@ -185,6 +185,12 @@ def base_funcs(scope: dict, roles=None, dead=None) -> dict:
         "BOTC_PmStore": lambda p, s: None,
         "BOTC_AtheistImpairNotice": notice,
         "g_tokName": list(range(256)),
+        # 【V6】自定义毒醉 token（256..511）由 test_custom_token_impair.py 覆盖；
+        #   本文件只跑 0..255 内置槽，这里固定按「本局没有自定义 token」返回，既有预期不变。
+        "BOTC_TokCustomImpairOn": lambda t: False,
+        "BOTC_SeatHasCustomImpairTok": lambda q: False,
+        # 【V6】BOTC_AtheistBlockTokAdd 的「已经亮着」判定改为走统一访问器；0..255 与旧直算等价。
+        "BOTC_TokGet": lambda ob, seat, t: bool(scope["g_tokOn"].get((((ob * 14) + seat) * 256) + t)),
     }
     funcs["_calls"] = calls
     return funcs
