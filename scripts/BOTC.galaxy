@@ -11709,20 +11709,11 @@ bool BOTC_GrimShareTok (int ob, int q, int t) {
     return g_tokOn[rown + t];
 }
 
-// 【认知偏差五类】（用户 2026-12-26）：酒鬼(14) / 疯子(38) / 提线木偶(93) / 悟道者(118) / 隐士(174)。
-//   这五类的魔典真值行写的是「他以为的身份」，真身靠 token（8 / 49 / 118 / 140 / 179）读回，
-//   发送魔典时按「以为的身份（真实：真身）」输出。普通隐士（没打 179、没登记「以为的角色」）
-//   真身和魔典写的是同一张牌，由调用处的同名判断排除，不拼括号。
-bool BOTC_GrimShareCogRole (int r) {
-    if (r == 14 || r == 38 || r == 93) {
-        return true;
-    }
-    return (r == 118 || r == 174);
-}
-
+// 【发送魔典 · 认知偏差统一成「真身（魔典上的牌）」】（用户 2026-12-26 二次调整）
+//   酒鬼 8 / 疯子 49 / 提线木偶 118 / 悟道者 140 / 隐士 179 与食人族 97 / 炼金术士 123 / 小怪宝 134
+//   同一口径：前缀由 token 认定真身，括号里是魔典真值行上写的那张牌（g_mark）；同名不拼括号。
 string BOTC_GrimShareRoleText (int ob, int q) {
     int role;
-    int cogRole;
     int team;
     string roleName;
     string id;
@@ -11735,6 +11726,7 @@ string BOTC_GrimShareRoleText (int ob, int q) {
     bool hasMarionette;
     bool hasWudao;
     bool hasLm;
+    bool hasHermit;
     if (ob < 1 || ob > 13 || q < 2 || q > 13) {
         return "";
     }
@@ -11759,8 +11751,12 @@ string BOTC_GrimShareRoleText (int ob, int q) {
     hasMarionette = BOTC_GrimShareTok(ob, q, 118);
     hasWudao = BOTC_GrimShareTok(ob, q, 140);
     hasLm = BOTC_GrimShareTok(ob, q, 134);
+    // 【隐士（174）】（用户 2026-12-26）：只认「是隐士」179；普通隐士（没打 179、魔典直接写 174）
+    //   不进来，仍按魔典上写的「隐士」发送、不拼括号。判定顺序与 BOTC_SeatTrueRole() 一致，179 排最前。
+    hasHermit = BOTC_GrimShareTok(ob, q, 179);
     id = "";
-    if (hasDrunk) { id = "酒鬼"; }
+    if (hasHermit) { id = "隐士"; }
+    else if (hasDrunk) { id = "酒鬼"; }
     else if (hasLunatic) { id = "疯子"; }
     else if (hasCannibal) { id = "食人族"; }
     else if (hasAlchemist) { id = "炼金术士"; }
@@ -11793,14 +11789,6 @@ string BOTC_GrimShareRoleText (int ob, int q) {
         else {
             label = roleName;
         }
-    }
-    // 【认知偏差五类：发「以为的身份（真实：真身）」】（用户 2026-12-26）
-    //   酒鬼 / 疯子 / 悟道者 / 提线木偶 / 隐士 的魔典真值行写的是他以为的身份，真身另由 token 读回：
-    //   先给魔典上展示的那张牌，再用括号补真值身份；真身与展示同名（普通隐士）时只发名字、不加括号。
-    //   真身统一取 BOTC_SeatTrueRole()（魔典真值身份），不读显示座位、也不读玩家自己那份魔典。
-    cogRole = BOTC_SeatTrueRole(q);
-    if (roleName != "" && BOTC_GrimShareCogRole(cogRole) && g_roleName[cogRole] != roleName) {
-        label = roleName + "（真实：" + g_roleName[cogRole] + "）";
     }
     if (label == "") {
         return "";
