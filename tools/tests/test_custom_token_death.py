@@ -327,6 +327,9 @@ class DeathHarness:
             "BOTC_VillageSync": lambda: None,
             "BOTC_DeadVoteMarkClear": lambda q: None,
             "BOTC_DeathChoiceEnd": lambda q: None,
+            # 【V5 起】BOTC_TokCustomToggle 的放置入口会分派复活档；本文件只测死亡档，
+            #   场景里目标都没死，真实函数同样空转，这里给一个空替身即可（不改本文件任何预期）。
+            "BOTC_CustomReviveApply": lambda q, t: None,
         }
         for name in REAL:
             self.funcs[name] = self._make(name)

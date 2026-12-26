@@ -5409,6 +5409,9 @@ bool   BOTC_SeatHasCustomDeathTok (int q);     // 【自定义 token V4】这一
 void   BOTC_CustomTokApply (int q, int t, bool on);   // 【自定义 token V4】按能力档分派（本版只接死亡档）
 void   BOTC_CustomDeathTokApply (int q, int t);       // 【自定义 token V4】自定义死亡落账
 void   BOTC_CustomDeathTokClear (int q);              // 【自定义 token V4】撤标 / 释放时清死亡状态
+bool   BOTC_SeatHasCustomReviveTok (int q);           // 【自定义 token V5】这一格有没有已放置的自定义复活 token
+void   BOTC_CustomReviveTokClear (int q);             // 【自定义 token V5】静默撤掉该座位的自定义复活标记
+void   BOTC_CustomReviveApply (int q, int t);         // 【自定义 token V5】夜间只标记 / 白天立即复活
 void   BOTC_Deal ();
 void   BOTC_DealLoadPlayers (int n);
 void   BOTC_ConfirmDeal ();
@@ -50000,6 +50003,11 @@ void BOTC_TokCustomToggle (int ob, int t) {
     on = !BOTC_TokGet(ob, seat, t);
     BOTC_TokSet(ob, seat, t, on);
     BOTC_CustomTokApply(seat, t, on);      // 【自定义 token V4】死亡档在这里落账 / 清死，其它档位空转
+    // 【自定义 token V5】复活档在这里分派：只有「放置」需要结算（白天已公开死亡 → 立即复活），
+    //   夜间只留标记，撤销只撤标记、不动生死。
+    if (on && BOTC_TokKindOf(t) == c_tokKindRevive) {
+        BOTC_CustomReviveApply(seat, t);
+    }
     if (on) {
         s = "【自定义 token】已给 " + BOTC_NameStr(seat) + " 放置「" + g_tokName[t] + "」。";
     }
@@ -50097,7 +50105,8 @@ void BOTC_CustomDeathTokClear (int q) {
     BOTC_ClearDeath(q);                   // 里面有死亡记录、死人票、声称面板等一整套复活收口
 }
 
-// 按能力档分派：本版只接死亡档，其余档位仍然只写标记（V5 复活 / V6 醉酒中毒再补）。
+// 按能力档分派：本函数只接死亡档（kind 1）；复活档在 BOTC_TokCustomToggle 的放置入口单独分派，
+//   kind 0 / 3 仍然只写标记（醉酒中毒留 V6）。
 void BOTC_CustomTokApply (int q, int t, bool on) {
     if (BOTC_TokKindOf(t) != c_tokKindDeath) {
         return;
@@ -50108,6 +50117,74 @@ void BOTC_CustomTokApply (int q, int t, bool on) {
     else {
         BOTC_CustomDeathTokClear(q);
     }
+}
+
+//==================================================================================================
+// 【自定义 token · 复活能力自动化】（2026-12-26 V5，只接 kind 2）
+//   与内置 42 / 43 / 113 同权 ----
+//     · 当夜按内部存活处理（BOTC_PendingRevive 放行 → 可被唤醒 / 可被选为目标 / 不计入胜负死亡数）；
+//     · 天亮：本来就没死 → 静默撤标（不播报、不私聊）；已公开死亡 → 走天亮队列 ② 自动复活
+//       （撤红叉 + 播报一次 + 恢复一次性能力），清标在 BOTC_DawnRevealCore 里与 42 / 43 / 113 一起做；
+//     · 白天：已公开死亡 → 立即复活（走 BOTC_DeathToggle 的复活分支，与 113 的白天分支同一段收口）。
+//   与自定义死亡 token 同座时的先后语义沿用天亮队列 ① ② ③ 的既有顺序：
+//     已公开死亡的座位 → ② 先复活（③ 的 pending 被 BOTC_ClearDeath 清掉，不会重复播报）；
+//     还没公开死亡的座位 → ① 把复活标记当「他没死」静默撤掉，再由 ③ 正常公布死亡（V4 链路不受影响）。
+//   复活状态只存在 g_cTokOn 里，不新增记账：撤标 / 换局 / 换板 / 角色变化（分配释放）时标记被清掉即等于没有复活状态。
+//==================================================================================================
+bool BOTC_SeatHasCustomReviveTok (int q) {
+    int i;
+    int t;
+    if (q < 1 || q > 13) {
+        return false;
+    }
+    if (g_cTokN <= 0) {
+        return false;                     // 非板 7 / 本局没有自定义 token：零开销
+    }
+    for (i = 0; i < g_cTokN; i += 1) {
+        t = c_tokCustomMin + i;
+        if (BOTC_TokKindOf(t) != c_tokKindRevive) {
+            continue;
+        }
+        if (BOTC_TokGet(g_teller, q, t)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 静默撤标：只清自定义复活标记，不改生死、不播报、不写私聊（天亮队列 ① 与复活收尾共用）。
+void BOTC_CustomReviveTokClear (int q) {
+    int i;
+    int t;
+    if (q < 1 || q > 13) {
+        return;
+    }
+    for (i = 0; i < g_cTokN; i += 1) {
+        t = c_tokCustomMin + i;
+        if (BOTC_TokKindOf(t) != c_tokKindRevive) {
+            continue;
+        }
+        BOTC_TokSet(g_teller, q, t, false);
+    }
+}
+
+// 放置复活档：只有「已公开死亡」才结算 ----
+//   夜间：只标记，当夜按存活处理，天亮由队列 ② 统一复活并公布；
+//   白天：立即复活（BOTC_DeathToggle 的复活分支：清死亡记录 + 一次性能力 + 音效 + 公屏各一次）。
+//   没死的座位：什么都不做（标记留着，天亮队列 ① 静默撤掉），与方案「不产生多余播报」一致。
+void BOTC_CustomReviveApply (int q, int t) {
+    if (q < 2 || q > 13) {
+        return;                           // 说书人自己那一格不参与生死（与死亡档同口径）
+    }
+    if (!BOTC_PublicDead(q)) {
+        return;
+    }
+    if (g_isNight) {
+        BOTC_PmStore(g_teller, "【自定义 token】已为 " + BOTC_NameStr(q) + " 标记「" + g_tokName[t] + "」：当晚按存活处理，天亮统一公布。");
+        return;
+    }
+    // 白天立即复活：与 113「复活（哈迪寂亚）」的白天分支同一段收口，只播一次。
+    BOTC_DeathToggle(q, 0, 0, -1);
 }
 
 bool BOTC_TokHidden (int t, int ob) {
@@ -50301,9 +50378,14 @@ bool BOTC_PendingRevive (int q) {
     if (q < 2 || q > 13 || !g_isNight) {
         return false;
     }
-    return (g_tokOn[(((g_teller * 14) + q) * 256) + 42] ||
+    if (g_tokOn[(((g_teller * 14) + q) * 256) + 42] ||
             g_tokOn[(((g_teller * 14) + q) * 256) + 43] ||
-            g_tokOn[(((g_teller * 14) + q) * 256) + 113]);
+            g_tokOn[(((g_teller * 14) + q) * 256) + 113]) {
+        return true;
+    }
+    // 【自定义复活 token】（2026-12-26 V5）：与 42 / 43 / 113 同权 ----
+    //   当夜按内部存活处理（可被唤醒、可被选为目标、不计入胜负死亡数），天亮统一公布复活。
+    return BOTC_SeatHasCustomReviveTok(q);
 }
 
 // 【胜负 / 人数统计要用的「确定死亡」】（用户 2026-09-20）：**红叉 + 真的死了**都成立才算 ----
@@ -93056,9 +93138,22 @@ void BOTC_DawnResolveCore () {
             BOTC_PmStore(g_teller, "【天亮】" + BOTC_NameStr(q) + " 身上有「复活」标记但他没死，标记先撤掉。");
         }
     }
+    // ①-b 【自定义复活 token】（2026-12-26 V5）：同一判断口径（只看公开红叉），但撤标完全静默 ----
+    //   方案要求「目标未死亡时静默撤标、不产生多余播报」，所以连说书人私聊也不写；
+    //   单独一轮而不是塞进 ①，是为了不改变上面那段既有代码的结构与播报口径。
+    for (q = 2; q <= 13; q += 1) {
+        if (!BOTC_SeatHasCustomReviveTok(q)) {
+            continue;
+        }
+        if (BOTC_PublicDead(q)) {
+            continue;
+        }
+        BOTC_CustomReviveTokClear(q);
+    }
     // ② 排队：先复活（按座位号）
     for (q = 2; q <= 13; q += 1) {
-        if (!g_tokOn[(((g_teller * 14) + q) * 256) + 42] && !g_tokOn[(((g_teller * 14) + q) * 256) + 43] && !g_tokOn[(((g_teller * 14) + q) * 256) + 113]) {
+        if (!BOTC_SeatHasCustomReviveTok(q)
+                && !g_tokOn[(((g_teller * 14) + q) * 256) + 42] && !g_tokOn[(((g_teller * 14) + q) * 256) + 43] && !g_tokOn[(((g_teller * 14) + q) * 256) + 113]) {
             continue;
         }
         if (!BOTC_PublicDead(q)) {
@@ -93210,6 +93305,9 @@ void BOTC_DawnRevealCore (int q, int kind) {
         g_tokOn[(((g_teller * 14) + q) * 256) + 42] = false;
         g_tokOn[(((g_teller * 14) + q) * 256) + 43] = false;
         g_tokOn[(((g_teller * 14) + q) * 256) + 113] = false;
+        // 【自定义复活 token】（2026-12-26 V5）：与 42 / 43 / 113 一起清干净 ----
+        //   复活只播这一次；标记清掉之后同一格再进队列也不会重复播报（这时已不再公开死亡）。
+        BOTC_CustomReviveTokClear(q);
         for (ob = 1; ob <= 13; ob += 1) {
             BOTC_GrimRender(ob);
         }
