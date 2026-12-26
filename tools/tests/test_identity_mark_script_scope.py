@@ -237,6 +237,9 @@ class TokenHarness:
         names, roles_map = token_table()
         self.scope: dict = {
             "g_board": board,
+            # 【自定义 token V3】256..511 的自定义块：本套用例只查 0..255，这里固定成「一枚都没分配」
+            "c_tokCustomMin": 256,
+            "g_cTokN": 0,
             "g_boardRoleN": Array(BOARD_COUNT, "g_boardRoleN"),
             "g_boardRole": Array(BOARD_COUNT * 256, "g_boardRole"),
             "g_tokName": Array(256, "g_tokName"),
@@ -280,6 +283,7 @@ class TokenHarness:
         self.funcs["BOTC_RoleInScript"] = self.role_in_script
         self.funcs["BOTC_RoleInScriptOrGrim"] = self.role_in_script_or_grim
         self.funcs["BOTC_TokHidden"] = self.hidden
+        self.funcs["BOTC_TokCustomLive"] = lambda t: False
 
     def board_has_role(self, r: int) -> bool:
         return bool(

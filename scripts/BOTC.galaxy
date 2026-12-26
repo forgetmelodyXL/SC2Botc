@@ -3604,7 +3604,12 @@ string[14]  g_tokFind;
 int[14]     g_tokFindWait;
 int[14]     g_tokRecentN;
 int[224]    g_tokRecent;        // ob * 16 + 槽位，最多保留 16 个最近手动添加的 token
-int[8]      g_tokTabBtn;
+int[9]      g_tokTabBtn;        // 第 0..7 格 = 8 个分类页签（全部 / 镇民 / 外来者 / 爪牙 / 恶魔 / 其他 / 已标记 / 自定义）
+// 【自定义 token · 面板格位映射】（2026-12-26 V3）：自定义页一页 35 格，
+//   g_tokCellTok[观察者 * 35 + 格位] = 该格对应的 token ID（-1 = 空格）。
+//   只在「自定义」页有效：离开这一页整表置 -1，点击路由先查它再打 token，
+//   所以翻页、按上下页、来回切分类都只会打到当前页真正画出来的那一枚。
+int[490]    g_tokCellTok;
 int         g_tokFindEdit;
 int         g_tokFindClear;
 
@@ -3740,6 +3745,10 @@ const int    c_tokKindRevive     = 2;     // g_tokKind：复活
 const int    c_tokKindImpair     = 3;     // g_tokKind：醉酒 / 中毒（合并档）
 int[192]     g_cTokAlloc;        // 自定义 token 槽（256 + i）→ 绑定的自定义角色 id（-1 = 空槽）
 int          g_cTokN;            // 已分配的自定义 token 数（板 7 且剧本含自定义角色时由 BOTC_CustomTokSync 重算）
+// 【自定义 token · 面板排序】（2026-12-26 V3）：面板「自定义」页的顺序
+//   = 绑定角色的阵营（镇民 → 外来者 → 爪牙 → 恶魔 → 其它）→ 角色名 → 该角色的 token 序号。
+int[192]     g_tokCOrder;
+int          g_tokCOrderN;       // 排序表有效条数（= g_cTokN，没有分配时为 0）
 //--------------------------------------------------------------------------------------------------
 // 【自定义 token · 角色级定义】（2026-12-26 V2）：绑定在自定义角色（301..500）上的 token 定义。
 //   下标 = 角色 ID × 3 + 序号（0..2），g_cTokDefN[角色] = 已定义数量（0..3）。
@@ -5382,6 +5391,12 @@ void   BOTC_TokRender (int ob);
 void   BOTC_TokToggle (int ob, int idx);
 void   BOTC_TokToggleAt (int ob, int seat, int t);
 void   BOTC_TokClearAll (int ob);
+bool   BOTC_TokCustomLive (int t);             // 【自定义 token V3】槽位是否已分配且有名字
+bool   BOTC_TokCustomTabShown ();              // 【自定义 token V3】面板第 8 页签是否出现
+int    BOTC_TokCellOf (int ob, int cell);      // 【自定义 token V3】格位 → token ID（-1 = 空格）
+void   BOTC_TokCustomToggle (int ob, int t);   // 【自定义 token V3】放置 / 撤销（仅说书人）
+bool   BOTC_TokGet (int ob, int q, int t);     // 【自定义 token V1】按块分派读标记
+void   BOTC_TokSet (int ob, int q, int t, bool on);   // 【自定义 token V1】按块分派写标记
 void   BOTC_Deal ();
 void   BOTC_DealLoadPlayers (int n);
 void   BOTC_ConfirmDeal ();
@@ -13777,9 +13792,9 @@ bool BOTC_TokClick (int p, int c) {
         BOTC_TokRender(p);
         return true;
     }
-    for (q = 0; q < 7; q += 1) {
+    for (q = 0; q < 8; q += 1) {
         if (c == g_tokTabBtn[q]) {
-            g_tokFilter[p] = BOTC_TokTabFilter(q);     // 0 格 = 全部，其余 1..6（「常用」已删除）
+            g_tokFilter[p] = BOTC_TokTabFilter(q);     // 0 格 = 全部，其余 1..6，第 8 格 = 自定义
             g_tokPage[p] = 1;
             BOTC_TokRender(p);
             return true;
@@ -13803,6 +13818,14 @@ bool BOTC_TokClick (int p, int c) {
     }
     for (q = 0; q < 256; q += 1) {             // 表扩到 256：新加的 token 也要能手动打
         if (c == g_tokBtn[q]) {
+            if (g_tokFilter[p] == 8 && !g_tokFake) {
+                // 【自定义页】（2026-12-26 V3）：格位先查映射表再打 token，
+                //   这样翻页 / 切分类之后（映射已整表置 -1）绝不会把别的 token 打到错座位。
+                if (q < 35) {
+                    BOTC_TokToggle(p, BOTC_TokCellOf(p, q));
+                }
+                return true;
+            }
             BOTC_TokToggle(p, q);
             return true;
         }
@@ -41967,14 +41990,21 @@ string BOTC_TokTabName (int q) {
     if (q == 6) {
         return "已标记";
     }
+    if (q == 8) {
+        return "自定义";          // 【自定义 token 页】（2026-12-26 V3）：仅板 7 且本局有已分配的自定义 token
+    }
     return "全部";
 }
 
 // 底部第 i 格筛选按钮对应的筛选值：第 1 格（i = 0）是「全部」，其余 1..6 依次
-//   镇民 / 外来者 / 爪牙 / 恶魔 / 其他 / 已标记；建面板、点击分发和选中态刷新共用这一份映射
+//   镇民 / 外来者 / 爪牙 / 恶魔 / 其他 / 已标记，第 8 格（i = 7）是「自定义」（2026-12-26 V3）；
+//   建面板、点击分发和选中态刷新共用这一份映射
 int BOTC_TokTabFilter (int i) {
     if (i <= 0) {
         return 7;
+    }
+    if (i >= 7) {
+        return 8;
     }
     return i;
 }
@@ -42020,20 +42050,20 @@ void BOTC_BuildTok () {
     g_tokPageLbl = BOTC_NewLabel(g_tokDlg, 600, 34, 250, 512, StringToText("第 1 / 1 页"));
     libNtve_gf_SetDialogItemStyle(g_tokPageLbl, "ModLeftSize16", PlayerGroupAll());
     libNtve_gf_SetDialogItemAcceptMouse(g_tokPageLbl, false, PlayerGroupAll());
-    // 【底部一排 9 个按钮统一算宽】（用户 2026-12-12）：从左到右依次是
-    //   全部 / 镇民 / 外来者 / 爪牙 / 恶魔 / 其他 / 已标记 / 清除全部 / 关闭；「常用」筛选按钮删除。
+    // 【底部一排 10 个按钮统一算宽】（用户 2026-12-12 / 2026-12-26 V3）：从左到右依次是
+    //   全部 / 镇民 / 外来者 / 爪牙 / 恶魔 / 其他 / 已标记 / 自定义 / 清除全部 / 关闭。
     //   宽度和起点按弹窗宽 1320、左右各留 14 的边距、按钮间 8 像素间隔一次算出：
-    //   1292 - 8×8 = 1228，9 等分每格 136，剩 4 像素左右各分 2，所以起点是 16。
+    //   1292 - 9×8 = 1220，10 等分每格 122，刚好整除，起点就是 14。
     //   行高 36，底边 562 + 36 = 598，与翻页行（512..546）留 16 像素间隔，互不重叠。
-    q = 9;
+    q = 10;
     bw = ((1320 - 28) - ((q - 1) * 8)) / q;
     slack = ((1320 - 28) - ((q - 1) * 8)) - (bw * q);
     bx = 14 + (slack / 2);
     for (t = 0; t < q; t += 1) {
-        if (t == 7) {
+        if (t == 8) {
             g_tokClear = BOTC_NewButton(g_tokDlg, bw, 36, bx, 562, "清除全部");
         }
-        else if (t == 8) {
+        else if (t == 9) {
             g_tokClose = BOTC_NewButton(g_tokDlg, bw, 36, bx, 562, "关闭");
         }
         else {
@@ -42041,6 +42071,9 @@ void BOTC_BuildTok () {
         }
         bx = (bx + bw) + 8;
     }
+    // 【自定义页签默认收起】（2026-12-26 V3）：只有板 7 且本局真的分配到自定义 token 时才由
+    //   BOTC_TokRender / BOTC_TokCustomRender 打开，其它剧本连入口都不出现。
+    DialogControlSetVisible(g_tokTabBtn[7], PlayerGroupAll(), false);
 }
 
 int BOTC_Lerp (int a, int b, int num, int den) {
@@ -42248,35 +42281,50 @@ void BOTC_GrimRender (int ob) {
         //   不会被中毒 / 醉酒 / 免死这些挤掉），第二轮再画其它。
         n = 0;
         for (k = 0; k < 2; k += 1) {
-            for (t = 0; t < 256; t += 1) {
-                // 222 是革命者内部配对槽，任何魔典视图（含偷看、快照和伪造）都不显示。
-                if (t == 222) {
-                    continue;
-                }
-                // 【间谍 / 寡妇偷看：现在 token 全都能看】（用户 2026-10-04 要求解除旧限制）：
-                //   这里原来有一层过滤（`ob == g_peekNoTok` + `BOTC_PeekTokVisible`）——
-                //   只放行「真身 / 阵营」两类标记，其余 token 一律不显示。现在整段拿掉，
-                //   偷看时和说书人自己看到的完全一样（身份 + 所有 token + 红叉照旧规则）。
-                if (snap) {
-                    if (!g_grimSnapTok[(((ob * 14) + q) * 256) + t]) {
+            for (t = 0; t < c_tokIdCap; t += 1) {
+                if (t < c_tokCustomMin) {
+                    // 222 是革命者内部配对槽，任何魔典视图（含偷看、快照和伪造）都不显示。
+                    if (t == 222) {
                         continue;
                     }
-                }
-                else if (fake) {
-                    if (!g_fakeTok[((q * 256) + t)]) {
-                        continue;
+                    // 【间谍 / 寡妇偷看：现在 token 全都能看】（用户 2026-10-04 要求解除旧限制）：
+                    //   这里原来有一层过滤（`ob == g_peekNoTok` + `BOTC_PeekTokVisible`）——
+                    //   只放行「真身 / 阵营」两类标记，其余 token 一律不显示。现在整段拿掉，
+                    //   偷看时和说书人自己看到的完全一样（身份 + 所有 token + 红叉照旧规则）。
+                    if (snap) {
+                        if (!g_grimSnapTok[(((ob * 14) + q) * 256) + t]) {
+                            continue;
+                        }
+                    }
+                    else if (fake) {
+                        if (!g_fakeTok[((q * 256) + t)]) {
+                            continue;
+                        }
+                    }
+                    else {
+                        if (!g_tokOn[(((src * 14) + q) * 256) + t]) {
+                            continue;
+                        }
+                    }
+                    if (BOTC_TokHidden(t, ob)) {
+                        // 【间谍 / 寡妇偷看：token 全给看】（用户 2026-10-07）：偷看的是**真魔典**，
+                        //   不再按"板子上有没有这个角色"过滤；只有"空槽 / 内部记账槽(18)"照旧不给。
+                        //   【测试模式代理】（用户 2026-12-26）：假座位的这份魔典挂在说书人那一格，按代理目标认领。
+                        if (!((g_spyP >= 2 && ob == BOTC_SeatPid(g_spyP) && t != 18 && g_tokName[t] != "") || (snap && t != 18 && g_tokName[t] != "") || (fake && t != 18 && g_tokName[t] != ""))) {
+                            continue;
+                        }
                     }
                 }
                 else {
-                    if (!g_tokOn[(((src * 14) + q) * 256) + t]) {
+                    // 【自定义 token】（2026-12-26 V3）：只画在真实魔典上 —— 伪造魔典与抄录快照不支持
+                    //   （g_fakeTok / g_grimSnapTok 仍是 256 步长，不做扩展），读第二块存储 g_cTokOn。
+                    if (snap || fake) {
                         continue;
                     }
-                }
-                if (BOTC_TokHidden(t, ob)) {
-                    // 【间谍 / 寡妇偷看：token 全给看】（用户 2026-10-07）：偷看的是**真魔典**，
-                    //   不再按"板子上有没有这个角色"过滤；只有"空槽 / 内部记账槽(18)"照旧不给。
-                    //   【测试模式代理】（用户 2026-12-26）：假座位的这份魔典挂在说书人那一格，按代理目标认领。
-                    if (!((g_spyP >= 2 && ob == BOTC_SeatPid(g_spyP) && t != 18 && g_tokName[t] != "") || (snap && t != 18 && g_tokName[t] != "") || (fake && t != 18 && g_tokName[t] != ""))) {
+                    if (!BOTC_TokGet(src, q, t)) {
+                        continue;
+                    }
+                    if (BOTC_TokHidden(t, ob)) {
                         continue;
                     }
                 }
@@ -49603,8 +49651,315 @@ void BOTC_CustomTokSync () {
     BOTC_CustomTokAlloc(false);
 }
 
+//==================================================================================================
+// 【自定义 token · 面板分类页与放置】（2026-12-26 V3）
+//   只做「看得到 + 说书人能放 / 能撤」：kind 0 / 1 / 2 / 3 在本版一律只写标记，
+//   不进生死 / 复活 / 毒醉 / 唤醒 / 胜负任何一条判定（自动化留到 V4–V6）。
+//   面板复用现有 256 组格子控件，靠 g_tokCellTok 记「格位 → token ID」，
+//   所以翻页、按上下页、切分类都不会把别的 token 打到错座位上。
+//==================================================================================================
+// 已分配：只有 256..255+g_cTokN 且名字非空的槽位才算「这一局真的有」。
+//   DLC 预留 448..511 与未分配槽位一律按「没有」处理（不显示、不可点）。
+bool BOTC_TokCustomLive (int t) {
+    if (t < c_tokCustomMin || t >= c_tokIdCap) {
+        return false;
+    }
+    if (t >= (c_tokCustomMin + g_cTokN)) {
+        return false;
+    }
+    return g_tokName[t] != "";
+}
+
+// 第 8 页签「自定义」只在自定义剧本（板 7）且本局真的分配到自定义 token 时出现；
+//   伪造魔典面板不提供这一页（伪造数据仍是 256 步长，不支持自定义块）。
+bool BOTC_TokCustomTabShown () {
+    if (g_tokFake) {
+        return false;
+    }
+    return g_board == 7 && g_cTokN > 0;
+}
+
+// 格位映射：g_tokCellTok[观察者 * 35 + 格位] = token ID；越界 / 空格一律 -1。
+int BOTC_TokCellOf (int ob, int cell) {
+    if (ob < 0 || ob > 13 || cell < 0 || cell >= 35) {
+        return -1;
+    }
+    return g_tokCellTok[(ob * 35) + cell];
+}
+
+// 整表置 -1：离开自定义页 / 重新分页时先清，杜绝上一页残留的格位继续响应点击。
+void BOTC_TokCellReset (int ob) {
+    int i;
+    if (ob < 0 || ob > 13) {
+        return;
+    }
+    for (i = 0; i < 35; i += 1) {
+        g_tokCellTok[(ob * 35) + i] = -1;
+    }
+}
+
+// 阵营档：镇民 0 → 外来者 1 → 爪牙 2 → 恶魔 3 → 其它 4（排序用，不参与任何判定）。
+int BOTC_TokCustomTeam (int t) {
+    int r;
+    r = g_tokRole[t];
+    if (!BOTC_RoleIsCustom(r)) {
+        return 4;
+    }
+    r = BOTC_RoleTeam(r);
+    if (r < 0 || r > 3) {
+        return 4;
+    }
+    return r;
+}
+
+// 自定义页排序：先按绑定角色的阵营，再按角色名，最后按槽位号（= 该角色内 token 的定义序号）。
+void BOTC_TokCustomOrderBuild () {
+    int i;
+    int j;
+    int cur;
+    int a;
+    int ta;
+    int tc;
+    int cmp;
+    for (i = 0; i < g_cTokN; i += 1) {
+        g_tokCOrder[i] = c_tokCustomMin + i;
+    }
+    g_tokCOrderN = g_cTokN;
+    for (i = 1; i < g_tokCOrderN; i += 1) {
+        cur = g_tokCOrder[i];
+        tc = BOTC_TokCustomTeam(cur);
+        j = i - 1;
+        while (j >= 0) {
+            a = g_tokCOrder[j];
+            ta = BOTC_TokCustomTeam(a);
+            if (ta < tc) {
+                break;
+            }
+            if (ta == tc) {
+                cmp = StringCompare(BOTC_RoleNameSafe(g_tokRole[a]), BOTC_RoleNameSafe(g_tokRole[cur]), true);
+                if (cmp < 0) {
+                    break;
+                }
+                if (cmp == 0 && a < cur) {
+                    break;
+                }
+            }
+            g_tokCOrder[(j + 1)] = a;
+            j = j - 1;
+        }
+        g_tokCOrder[(j + 1)] = cur;
+    }
+}
+
+// 顶部搜索框在自定义页同样生效：按 token 名 / 短名 / 绑定角色名匹配。
+bool BOTC_TokCustomMatch (int ob, int t) {
+    string key;
+    int r;
+    key = g_tokFind[ob];
+    if (key == "") {
+        return true;
+    }
+    if (StringFind(g_tokName[t], key, false) > 0) {
+        return true;
+    }
+    if (StringFind(g_tokShort[t], key, false) > 0) {
+        return true;
+    }
+    r = g_tokRole[t];
+    if (r >= 0 && BOTC_RoleIdValid(r)) {
+        if (StringFind(g_roleName[r], key, false) > 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 把第 page 页的 35 个格位写进 g_tokCellTok（纯数据，UI 由 BOTC_TokCustomRender 画）。
+//   返回夹紧后的页码；进函数先整表置 -1，所以空格与翻页都不会残留上一页的 token。
+int BOTC_TokCustomPageMap (int ob, int page) {
+    int i;
+    int k;
+    int n;
+    int t;
+    int total;
+    int pages;
+    if (ob < 0 || ob > 13) {
+        return 1;
+    }
+    BOTC_TokCustomOrderBuild();
+    total = 0;
+    for (i = 0; i < g_tokCOrderN; i += 1) {
+        if (BOTC_TokCustomMatch(ob, g_tokCOrder[i])) {
+            total = total + 1;
+        }
+    }
+    pages = ((total + 34) / 35);
+    if (pages < 1) {
+        pages = 1;
+    }
+    if (page < 1) {
+        page = 1;
+    }
+    if (page > pages) {
+        page = pages;
+    }
+    BOTC_TokCellReset(ob);
+    n = 0;
+    for (i = 0; i < g_tokCOrderN; i += 1) {
+        t = g_tokCOrder[i];
+        if (!BOTC_TokCustomMatch(ob, t)) {
+            continue;
+        }
+        if (((n / 35) + 1) == page) {
+            k = (n % 35);
+            g_tokCellTok[(ob * 35) + k] = t;
+        }
+        n = n + 1;
+    }
+    return page;
+}
+
+// 画自定义页：先把 256 个普通格全部收起来，再用前 35 个格位画这一页的 token。
+void BOTC_TokCustomRender (int ob) {
+    int i;
+    int q;
+    int t;
+    int total;
+    int pages;
+    int page;
+    int w;
+    int x;
+    int y;
+    string s;
+    for (i = 0; i < 256; i += 1) {
+        DialogControlSetVisible(g_tokBtn[i], PlayerGroupSingle(ob), false);
+        DialogControlSetVisible(g_tokIconCtl[i], PlayerGroupSingle(ob), false);
+        DialogControlSetVisible(g_tokLbl[i], PlayerGroupSingle(ob), false);
+    }
+    page = BOTC_TokCustomPageMap(ob, g_tokPage[ob]);
+    g_tokPage[ob] = page;
+    total = 0;
+    for (i = 0; i < g_tokCOrderN; i += 1) {
+        if (BOTC_TokCustomMatch(ob, g_tokCOrder[i])) {
+            total = total + 1;
+        }
+    }
+    pages = ((total + 34) / 35);
+    if (pages < 1) {
+        pages = 1;
+    }
+    for (i = 0; i < 35; i += 1) {
+        t = BOTC_TokCellOf(ob, i);
+        if (t < 0) {
+            continue;
+        }
+        x = 174 + ((i % 7) * 148);
+        y = 50 + ((i / 7) * 86);
+        DialogControlSetPosition(g_tokBtn[i], PlayerGroupSingle(ob), c_anchorTopLeft, x, y);
+        if (g_tokIcon[t] == "") {
+            // 没有图（只可能出现在手工改过元数据的槽位）：整格只显示名字
+            DialogControlSetVisible(g_tokIconCtl[i], PlayerGroupSingle(ob), false);
+            if (BOTC_TokGet(ob, g_tokWho[ob], t)) {
+                s = "√ " + g_tokName[t];
+            }
+            else {
+                s = g_tokName[t];
+            }
+            w = StringLength(s) * 16;
+            if (w > 144) {
+                w = 144;
+            }
+            DialogControlSetPosition(g_tokLbl[i], PlayerGroupSingle(ob), c_anchorTopLeft, x + ((144 - w) / 2), y + 32);
+            libNtve_gf_SetDialogItemText(g_tokLbl[i], StringToText(s), PlayerGroupSingle(ob));
+        }
+        else {
+            if (BOTC_TokGet(ob, g_tokWho[ob], t)) {
+                s = "√ " + g_tokShort[t];
+                libNtve_gf_SetDialogItemText(g_tokLbl[i], TextWithColor(StringToText(s), Color(120, 255, 120)), PlayerGroupSingle(ob));
+            }
+            else {
+                s = g_tokShort[t];
+                libNtve_gf_SetDialogItemText(g_tokLbl[i], StringToText(s), PlayerGroupSingle(ob));
+            }
+            libNtve_gf_SetDialogItemImage(g_tokIconCtl[i], g_tokIcon[t], PlayerGroupSingle(ob));
+            DialogControlSetPosition(g_tokIconCtl[i], PlayerGroupSingle(ob), c_anchorTopLeft, x + 20, y + 7);
+            DialogControlSetVisible(g_tokIconCtl[i], PlayerGroupSingle(ob), true);
+            w = StringLength(s) * 16;
+            if (w > 144) {
+                w = (144 - w) / 2;
+                if (w < 0) {
+                    w = 0;
+                }
+            }
+            else {
+                w = 20 + ((43 - w) / 2);
+            }
+            DialogControlSetPosition(g_tokLbl[i], PlayerGroupSingle(ob), c_anchorTopLeft, x + w, y + 52);
+        }
+        DialogControlSetVisible(g_tokLbl[i], PlayerGroupSingle(ob), true);
+        DialogControlSetVisible(g_tokBtn[i], PlayerGroupSingle(ob), true);
+    }
+    // 页签选中态与第 8 页签显隐（按观察者单独刷新）
+    for (i = 0; i < 8; i += 1) {
+        q = BOTC_TokTabFilter(i);
+        s = BOTC_TokTabName(q);
+        if (q == 8) {
+            DialogControlSetVisible(g_tokTabBtn[i], PlayerGroupSingle(ob), BOTC_TokCustomTabShown());
+        }
+        if (q == g_tokFilter[ob]) {
+            s = "【" + s + "】";
+        }
+        libNtve_gf_SetDialogItemText(g_tokTabBtn[i], StringToText(s), PlayerGroupSingle(ob));
+    }
+    if (total <= 0) {
+        libNtve_gf_SetDialogItemText(g_tokPageLbl, StringToText("这一局没有可用的自定义 token"), PlayerGroupSingle(ob));
+        DialogControlSetVisible(g_tokPrev, PlayerGroupSingle(ob), false);
+        DialogControlSetVisible(g_tokNext, PlayerGroupSingle(ob), false);
+        DialogControlSetVisible(g_tokPageLbl, PlayerGroupSingle(ob), true);
+        return;
+    }
+    libNtve_gf_SetDialogItemText(g_tokPageLbl, StringToText("第 " + IntToString(page) + " / " + IntToString(pages) + " 页 · 共 " + IntToString(total) + " 个自定义 token"), PlayerGroupSingle(ob));
+    DialogControlSetVisible(g_tokPrev, PlayerGroupSingle(ob), pages > 1);
+    DialogControlSetVisible(g_tokNext, PlayerGroupSingle(ob), pages > 1);
+    DialogControlSetVisible(g_tokPageLbl, PlayerGroupSingle(ob), true);
+}
+
+// 放置 / 撤销：只翻转这一枚自定义 token 的标记，不写死亡 / 毒醉 / 唤醒 / 胜负（V3 口径）。
+//   方案 D4：仅说书人可放置 / 撤销；玩家侧入口一律拒绝并提示，不写标记、不发私聊。
+void BOTC_TokCustomToggle (int ob, int t) {
+    int seat;
+    bool on;
+    string s;
+    if (!BOTC_TokCustomLive(t)) {
+        return;
+    }
+    if (ob != g_teller) {
+        BOTC_Notice(ob, "仅说书人可放置 / 撤销自定义 token。");
+        return;
+    }
+    seat = g_tokWho[ob];
+    if (seat < 2 || seat > 13) {
+        return;
+    }
+    on = !BOTC_TokGet(ob, seat, t);
+    BOTC_TokSet(ob, seat, t, on);
+    if (on) {
+        s = "【自定义 token】已给 " + BOTC_NameStr(seat) + " 放置「" + g_tokName[t] + "」。";
+    }
+    else {
+        s = "【自定义 token】已撤掉 " + BOTC_NameStr(seat) + " 的「" + g_tokName[t] + "」。";
+    }
+    BOTC_NoticeKeep(g_teller, s);
+    BOTC_GrimRender(ob);
+}
+
 bool BOTC_TokHidden (int t, int ob) {
     int r;
+    // 【自定义 token】（2026-12-26 V3）：256..511 只显示本局真的分配到的槽位
+    //   （DLC 预留 448..511 与未分配槽位一律藏掉），并且必须排在下面对 0..255 的守卫之前。
+    if (t >= c_tokCustomMin) {
+        return !BOTC_TokCustomLive(t);
+    }
     if (t < 0 || t > 255) {
         return true;
     }
@@ -49702,6 +50057,10 @@ bool BOTC_TokHidden (int t, int ob) {
 
 bool BOTC_IsHiddenTok (int t) {
     int r;
+    // 【自定义 token】（2026-12-26 V3）：和 BOTC_TokHidden 同一口径，先判 256..511 的自定义块。
+    if (t >= c_tokCustomMin) {
+        return !BOTC_TokCustomLive(t);
+    }
     if (t < 0 || t > 255) {
         return true;
     }
@@ -92055,6 +92414,25 @@ void BOTC_SeatDump (int q) {
             tk = tk + g_tokShort[t];
         }
     }
+    // 【自定义 token】（2026-12-26 V3）：按自定义页同一份排序追加，口径与魔典小格一致
+    //   （已分配 + 有名字 + 该座位真的放着），内部记账槽不会出现在这一块。
+    BOTC_TokCustomOrderBuild();
+    for (oi = 0; oi < g_tokCOrderN; oi += 1) {
+        t = g_tokCOrder[oi];
+        if (!BOTC_TokGet(g_teller, q, t)) {
+            continue;
+        }
+        if (BOTC_IsHiddenTok(t)) {
+            continue;
+        }
+        if (g_tokShort[t] == "") {
+            continue;
+        }
+        if (tk != "") {
+            tk = tk + "、";
+        }
+        tk = tk + g_tokShort[t];
+    }
     if (tk == "") {
         tk = "（没有）";
     }
@@ -94737,6 +95115,12 @@ void BOTC_GrimClearAllRows () {
     // 【自定义 token · 换板 / 换局重置】（2026-12-26 V2）：分配台账与 256..511 元数据一起作废，
     //   下一次进入板 7 时由 BOTC_CustomTokSync 重新分配。
     BOTC_CustomTokRelease();
+    // 【自定义 token 页 · 格位映射】（2026-12-26 V3）：换板 / 换局整表作废 + 排序表清零，
+    //   上一局的格位不能再响应点击（坑位号会随剧本重新分配而变）。
+    for (ob = 1; ob <= 13; ob += 1) {
+        BOTC_TokCellReset(ob);
+    }
+    g_tokCOrderN = 0;
     for (ob = 1; ob <= 13; ob += 1) {
         g_grimSnapOn[ob] = false;
         BOTC_GrimRender(ob);
@@ -121020,6 +121404,18 @@ void BOTC_TokRender (int ob) {
     if (!g_tokOrderOk) {
         BOTC_TokOrderBuild();
     }
+    // 【自定义页】（2026-12-26 V3）：只有板 7 且本局有已分配的自定义 token 才有这一页。
+    //   页签消失时把筛选值退回「全部」，否则面板会停在一个没有入口的页上。
+    if (g_tokFilter[ob] == 8 && !BOTC_TokCustomTabShown()) {
+        g_tokFilter[ob] = 7;
+        g_tokPage[ob] = 1;
+    }
+    if (g_tokFilter[ob] == 8) {
+        BOTC_TokCustomRender(ob);
+        return;
+    }
+    // 非自定义页：格位映射整表作废，翻页 / 切分类都不会留下上一页的可点格位。
+    BOTC_TokCellReset(ob);
     // 先数一遍「当前分类和搜索条件下能看到的 token」有几个，算出总页数（每页 35 个）
     k = 0;
     for (oi = 0; oi < 256; oi += 1) {
@@ -121109,10 +121505,14 @@ void BOTC_TokRender (int ob) {
         k = k + 1;
     }
     // 页码、匹配数量和空结果提示；分类按钮的选中态按当前观察者单独刷新
-    //   底部第 0 格是「全部」（筛选值 7），1..6 依次对应镇民..已标记；「常用」按钮已删除
-    for (n = 0; n < 7; n += 1) {
+    //   底部第 0 格是「全部」（筛选值 7），1..6 依次对应镇民..已标记，第 8 格是「自定义」
+    for (n = 0; n < 8; n += 1) {
         q = BOTC_TokTabFilter(n);
         s = BOTC_TokTabName(q);
+        if (q == 8) {
+            // 【自定义页签】（2026-12-26 V3）：板 7 且本局有已分配的自定义 token 才出现
+            DialogControlSetVisible(g_tokTabBtn[n], PlayerGroupSingle(ob), BOTC_TokCustomTabShown());
+        }
         if (q == g_tokFilter[ob]) {
             s = "【" + s + "】";
         }
@@ -121209,6 +121609,16 @@ void BOTC_TokOpen (int ob, int who) {
 
 void BOTC_TokToggle (int ob, int idx) {
     bool wasMarked;
+    if (idx < 0) {
+        return;
+    }
+    // 【自定义 token】（2026-12-26 V3）：256..511 走另一块存储，不读 g_tokOn 的 256 步长行，
+    //   否则下标会落到下一个座位的格子里（串格）。
+    if (idx >= c_tokCustomMin) {
+        BOTC_TokCustomToggle(ob, idx);
+        BOTC_TokRender(ob);
+        return;
+    }
     wasMarked = BOTC_TokMarkedFor(ob, idx);
     BOTC_TokToggleAt(ob, g_tokWho[ob], idx);
     if (!wasMarked && BOTC_TokMarkedFor(ob, idx)) {
@@ -121229,6 +121639,12 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
     // 【即将被处决（军团）119】：说书人不能通过面板、圆桌或伪造魔典手动增删；
     //   自动结算直接维护 g_tokOn，不经过这个入口。
     if (t == 222 || (ob == g_teller && t == 119)) {
+        return;
+    }
+    // 【自定义 token】（2026-12-26 V3）：256..511 不在 g_tokOn 这一块，统一交给自定义入口，
+    //   避免下面任何一处 256 步长下标把标记写到别的座位上。
+    if (t >= c_tokCustomMin) {
+        BOTC_TokCustomToggle(ob, t);
         return;
     }
     // 222 是内部配对槽，任何观察者都不能通过手动入口增删；系统同步仍直接写 g_tokOn。
@@ -121605,6 +122021,13 @@ void BOTC_TokClearAll (int ob) {
             continue;
         }
         if (BOTC_TokMarkedFor(ob, t)) {
+            n = n + 1;
+        }
+    }
+    // 【自定义 token】（2026-12-26 V3）：这块只有说书人会放，计数时一起算，避免
+    //   座位上只剩自定义 token 时误报「没有可以清除的标记」。
+    for (t = c_tokCustomMin; t < (c_tokCustomMin + g_cTokN); t += 1) {
+        if (BOTC_TokGet(ob, g_tokWho[ob], t)) {
             n = n + 1;
         }
     }

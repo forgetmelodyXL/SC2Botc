@@ -2789,7 +2789,7 @@ class LleechSelfHostConfirmTests(unittest.TestCase):
 
 
 class TokenPanelBottomRowTests(unittest.TestCase):
-    """【token 面板底部按钮】（用户 2026-12-12）：九项一排，宽度按弹窗宽度统一计算。"""
+    """【token 面板底部按钮】（用户 2026-12-12 / 2026-12-26 V3）：十项一排，宽度按弹窗宽度统一计算。"""
 
     def _source(self) -> str:
         return (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
@@ -2807,8 +2807,8 @@ class TokenPanelBottomRowTests(unittest.TestCase):
         # 关闭和清除全部改到底部同一行，宽度取自统一算出的 bw
         self.assertIn('g_tokClose = BOTC_NewButton(g_tokDlg, bw, 36, bx, 562, "关闭");', build)
         self.assertIn('g_tokClear = BOTC_NewButton(g_tokDlg, bw, 36, bx, 562, "清除全部");', build)
-        # 9 个按钮、宽度和起点统一算，不再逐个硬编码坐标
-        self.assertIn("q = 9;", build)
+        # 10 个按钮（8 个分类页签 + 清除全部 + 关闭）、宽度和起点统一算，不再逐个硬编码坐标
+        self.assertIn("q = 10;", build)
         self.assertIn("bw = ((1320 - 28) - ((q - 1) * 8)) / q;", build)
         self.assertIn("bx = 14 + (slack / 2);", build)
         self.assertIn("for (t = 0; t < q; t += 1) {", build)
@@ -2822,7 +2822,7 @@ class TokenPanelBottomRowTests(unittest.TestCase):
         dialog_h = 640
         margin = 14
         gap = 8
-        count = 9
+        count = 10
         usable = (dialog_w - (margin * 2)) - ((count - 1) * gap)
         width = usable // count
         slack = usable - (width * count)
@@ -2841,14 +2841,14 @@ class TokenPanelBottomRowTests(unittest.TestCase):
             self.assertEqual(right - left, width)
         for prev, cur in zip(rects, rects[1:]):
             self.assertGreaterEqual(cur[0] - prev[1], gap)
-        # 四字按钮不截断：现网 130 宽的【清空搜索】已够放四个汉字
-        self.assertGreaterEqual(width, 130)
+        # 四字按钮不截断：10 等分每格 122，仍放得下四个汉字（字号 16，约 64 像素）
+        self.assertGreaterEqual(width, 120)
         # 纵向：底边在弹窗内，且不与翻页行（512..546）重叠
         self.assertLessEqual(row_y + row_h, dialog_h)
         self.assertGreaterEqual(row_y, 512 + 34 + 8)
         # 顺序：第一格「全部」贴左，最后一格「关闭」贴右
-        self.assertEqual(rects[0][0], 16)
-        self.assertEqual(rects[-1][1], 1304)
+        self.assertEqual(rects[0][0], 14)
+        self.assertEqual(rects[-1][1], 1306)
 
     def test_buttons_and_click_mapping_follow_new_order(self) -> None:
         source = self._source()
@@ -2858,11 +2858,11 @@ class TokenPanelBottomRowTests(unittest.TestCase):
         self.assertIn('return "外来者";', source)
         self.assertNotIn('return "常用";', source)
         self.assertNotIn('return "外来";', source)
-        # 点击分发同样走筛选值映射，7 格筛选按钮
+        # 点击分发同样走筛选值映射，8 格分类按钮（含第 8 格「自定义」）
         start = source.index("bool BOTC_TokClick (int p, int c) {")
         end = source.index("\nvoid ", start)
         click = source[start:end]
-        self.assertIn("for (q = 0; q < 7; q += 1) {", click)
+        self.assertIn("for (q = 0; q < 8; q += 1) {", click)
         self.assertIn("g_tokFilter[p] = BOTC_TokTabFilter(q);", click)
         # 默认停在「全部」，不再默认「常用」（0）
         self.assertIn("g_tokFilter[i] = 7;", source)
