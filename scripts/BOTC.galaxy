@@ -1534,6 +1534,7 @@ bool        g_philoDrunkManual;  // 【哲学家醉酒 90】（用户 2026-10-12
 bool        g_stormSaid;         // 【暴风捕手】「暴风捕手保护X」那条公聊播报已经发过（换局清零）
 bool        g_stormEvilSent;     // 【暴风捕手】「你得知 A 是 B」已经发给邪恶（换局清零）
 bool        g_lunaticIdentitySent; // 疯子的身份是否已在邪恶互认后告诉恶魔（一局一次）
+bool        g_lunIdentityToMinions; // 【疯子助手（175）· 第一步】「疯子本人是谁」是否已告诉全场爪牙（一局一次，换局清零）
 bool        g_marionetteSent;    // 真实的提线木偶是否已告知恶魔（一局一次，避免罂粟互认重复发送）
 bool        g_marionetteAligned; // 【小怪宝 × 提线木偶】首夜带宝者确认后是否已按带宝者对齐过一次（只做一次，换局清零）
 bool        g_marionettePending; // 【提线木偶 · 暂不落位】召唤师局 / 小怪宝局配板时先把木偶留到恶魔首次出现（换局清零）
@@ -5037,8 +5038,14 @@ void   BOTC_LunFakeCancel ();                 // 【疯子·假能力】跳过 /
 bool   BOTC_LunFakeStep (int stepOrd);        // 【疯子·假能力】独立夜序节点
 int    BOTC_LunFakeRoleByName (string s);     // 按中文角色名反查角色索引
 void   BOTC_LunInfoClean ();                  // 【疯子信息合批】丢弃攒下的内容
-void   BOTC_LunInfoAdd (int seat, string line); // 【疯子信息合批】把一条信息攒起来
+void   BOTC_LunInfoAdd (int seat, string line); // 【疯子信息】把一条信息单独发给该座位，175 开启时按旧口径同步邪恶
+void   BOTC_LunInfoSeatSend (int seat, string body);   // 【疯子信息】只发给这一条链的座位本人
+void   BOTC_LunInfoAddFake (int seat, string line);    // 【假爪牙 / 假提线木偶】只同步给真爪牙（恶魔不收）
 void   BOTC_LunInfoFlush ();                  // 【疯子信息合批】一次性发出去
+string BOTC_LunInfoShareText (string body);   // 【疯子助手（175）】转发文案：改成「疯子得知「…」」
+bool   BOTC_LunInfoMinionSeat (int q);        // 【疯子助手（175）】这名座位要不要收同步（真爪牙，排除提线木偶）
+void   BOTC_LunInfoShareToMinions (string share); // 【疯子助手（175）· 第二步】假爪牙 / 假提线木偶只发给真爪牙
+void   BOTC_LunIdentityToMinions ();          // 【疯子助手（175）· 第一步】先把疯子真实座位告诉全场真爪牙
 void   BOTC_LunInfoShareToEvil (string body); // 【私货商人·疯子助手（175）】把疯子收到的信息同步发给真恶魔 + 真爪牙
 int    BOTC_LunaticMinionMax ();      // 【疯子假爪牙】当前剧本可填的爪牙上限（默认 2）
 void   BOTC_VixenChoose (int p, int target);
@@ -21580,10 +21587,11 @@ void BOTC_LegacyAnnounce () {
             }
         }
     }
-    // 【私货商人·疯子助手（175）】（用户 2026-12-04，2026-12-14 修订）：
-    //   含任意数量自定义角色时，只要添加就正常发送开局公告，不再做阻挡检测。
+    // 【私货商人·疯子助手（175）】（用户 2026-12-04，2026-12-14 / 2026-12-26 修订）：
+    //   含任意数量自定义角色时，只要添加就正常发送开局公告，不再做阻挡检测；
+    //   公屏只报一句结论，不展开三步细节（细节见说书人私聊说明）。
     if (g_legacyOn[175]) {
-        BOTC_PubAnnounceWrap("【私货商人·疯子助手】", "疯子获得的爪牙 / 提线木偶信息，所有真恶魔和真爪牙也会同时得知。");
+        BOTC_PubAnnounceWrap("【私货商人·疯子助手】", "疯子获得的爪牙 / 提线木偶信息，所有的爪牙也会同时得知。");
     }
     // 【灯神（176）· 开局公开相克规则】（用户 2026-12-23）：板子上带灯神时，把归属灯神
     //   （g_jinxOwner == 176）、且按当前剧本 / 在场角色过滤后可见的相克词条逐条播到公聊，
@@ -21968,7 +21976,7 @@ void BOTC_LegacyRowToggle (int i) {
     }
     // 【私货商人·疯子助手（175）】（用户 2026-12-04）：首次开启时弹一次说明，关闭后不再重复提示。
     if (r == 175 && !wasOn) {
-        BOTC_Notice(g_teller, "【私货商人·疯子助手】疯子获得的爪牙 / 提线木偶信息（含假提线木偶）会同步给全场真恶魔和真爪牙，提线木偶本人和疯子本人不重复收。");
+        BOTC_Notice(g_teller, "【私货商人·疯子助手】首夜先让全场爪牙（提线木偶除外）知道疯子本人的座位，再把疯子被告知的假爪牙 / 假提线木偶座位发给这些爪牙；恶魔不再收假爪牙座位，提线木偶本人和疯子本人不重复收。");
     }
     BOTC_LegacyPanelRender();
     // 【暴风捕手（113）】（用户 2026-10-11）：在「添加传奇角色」里点开/关掉他时，立刻同步一次 ----
@@ -25336,6 +25344,7 @@ void BOTC_ResetGameVars () {
     g_stormSaid = false;           // 【暴风捕手】换局清零：播报过 / 发给过邪恶这两个开关
     g_stormEvilSent = false;
     g_lunaticIdentitySent = false;
+    g_lunIdentityToMinions = false;    // 【疯子助手（175）· 第一步】换局清零：一局只发一次
     g_marionetteSent = false;
     g_marionetteAligned = false;       // 【小怪宝 × 提线木偶】换局清零：首夜对齐只做一次的开关
     g_marionettePending = false;       // 【提线木偶 · 暂不落位】换局清零：召唤师局 / 小怪宝局的待落位状态
@@ -68802,7 +68811,8 @@ void BOTC_ManInfoOk () {
             }
             BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             s2 = "【信息】你得知" + BOTC_NameStr(g_evilA) + " 是提线木偶。";
-            BOTC_LunInfoAdd(seat, BOTC_NameStr(g_evilA) + "是提线木偶");
+            // 【收件口径】（用户 2026-12-26）：假提线木偶座位只同步给真爪牙，恶魔不再收。
+            BOTC_LunInfoAddFake(seat, BOTC_NameStr(g_evilA) + "是提线木偶");
             BOTC_PmStore(g_teller, "【疯子·假提线】已告诉 " + BOTC_NameStr(seat) + "：「" + s2 + "」。");
             g_miSeat = 0;
             g_miRole = -1;
@@ -68908,8 +68918,9 @@ void BOTC_ManInfoOk () {
             }
             BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
             s2 = "【信息】你得知" + BOTC_NameStr(g_evilA) + " 是疯子。";
-            // 分散发送（用户 2026-12-14）：假疯子确认后立即单独私聊发给疯子。
-            BOTC_LunInfoAdd(seat, BOTC_NameStr(g_evilA) + "是疯子");
+            // 【收件口径】（用户 2026-12-26）：这条「假疯子」只告诉疯子本人，不再转发给爪牙 / 恶魔 ——
+            //   爪牙在第一步 BOTC_LunIdentityToMinions() 收到的已经是疯子真实座位，转发这个假座位会串位。
+            BOTC_LunInfoSeatSend(seat, s2);
             BOTC_PmStore(g_teller, "【疯子·假疯子】已告诉 " + BOTC_NameStr(seat) + "：「" + s2 + "」。");
             g_lunFake[seat] = g_evilA;
             g_miSeat = 0;
@@ -69108,7 +69119,8 @@ void BOTC_ManInfoOk () {
             // 一条都没填：不发送，也不记提线木偶座位。
             if (StringLength(s2) > 0) {
                 s2 = s2 + " 是爪牙";
-                BOTC_LunInfoAdd(seat, s2);
+                // 【收件口径】（用户 2026-12-26）：假爪牙座位只同步给真爪牙，恶魔不再收。
+                BOTC_LunInfoAddFake(seat, s2);
             }
         }
         else {
@@ -73568,6 +73580,11 @@ void BOTC_LunaticInfo () {
     if (BOTC_LunBiasScan() <= 0) {
         return;
     }
+    // 【疯子助手（175）· 三步口径】（用户 2026-12-26）：第一步 —— 先把「疯子本人是谁」（真实座位）
+    //   告诉全场真爪牙（提线木偶除外）；第二步的假爪牙 / 假提线木偶座位只发给这些爪牙；
+    //   第三步 —— 恶魔不再收任何假爪牙座位，它的「疯子是谁」仍在正常夜序由 BOTC_NotifyDemonsLunatic() 发。
+    //   放在弹窗前发出，保证「疯子是谁」一定早于「疯子的假爪牙」到达，两者不合并成一条。
+    BOTC_LunIdentityToMinions();
     // 【官网夜序第 15 位】【时序调整】（用户 2026-12-14）：先问说书人「疯子是否得知一名假疯子」，
     //   确认 / 取消后再由 BOTC_LunaticMinionAsk 弹假爪牙填写框。
     //   真正的恶魔要到第 17 位恶魔信息完成之后才得知谁是疯子。
@@ -74507,14 +74524,12 @@ void BOTC_LunInfoClean () {
     g_lunInfoTo = 0;
 }
 
-void BOTC_LunInfoAdd (int seat, string line) {
-    string body;
-    if (seat < 2 || seat > 13 || StringLength(line) <= 0) {
+// 【单条投递】（用户 2026-12-26 从 BOTC_LunInfoAdd 抽出）：一条疯子信息只发给这一条链的座位 ——
+//   疯子与「以为自己是恶魔」的隐士各自一整套假身份，不能群发给所有真疯子。
+void BOTC_LunInfoSeatSend (int seat, string body) {
+    if (seat < 2 || seat > 13 || StringLength(body) <= 0) {
         return;
     }
-    // 【按座位逐个发送】（用户 2026-12-23）：这条信息只发给这一条链的座位 ——
-    //   疯子与「以为自己是恶魔」的隐士各自一整套假身份，不能再群发给所有真疯子。
-    body = "【信息】你得知" + line + "。";
     if (BOTC_LunaticRealSeat(seat) || BOTC_LunHermitDemonSeat(seat)) {
         BOTC_InfoSeat(seat, body);
     }
@@ -74522,9 +74537,32 @@ void BOTC_LunInfoAdd (int seat, string line) {
         // 哲学家 / 食人族借来的疯子走的仍是原来的带标签通道（含单人局审计回执）。
         BOTC_InfoSend(seat, body, "疯子信息");
     }
-    // 私货商人·疯子助手（175）：这条疯子信息同步转发给邪恶阵营。
+}
+
+void BOTC_LunInfoAdd (int seat, string line) {
+    string body;
+    if (seat < 2 || seat > 13 || StringLength(line) <= 0) {
+        return;
+    }
+    body = "【信息】你得知" + line + "。";
+    BOTC_LunInfoSeatSend(seat, body);
+    // 私货商人·疯子助手（175）：其它疯子信息按旧口径同步给真爪牙 + 真恶魔。
     if (g_legacyOn[175]) {
         BOTC_LunInfoShareToEvil(body);
+    }
+}
+
+// 【假爪牙 / 假提线木偶】（用户 2026-12-26）：这类「疯子以为的爪牙」只同步给真爪牙（提线木偶除外），
+//   真恶魔不再收假爪牙座位。「疯子本人是谁」由第一步 BOTC_LunIdentityToMinions() 先单独发。
+void BOTC_LunInfoAddFake (int seat, string line) {
+    string body;
+    if (seat < 2 || seat > 13 || StringLength(line) <= 0) {
+        return;
+    }
+    body = "【信息】你得知" + line + "。";
+    BOTC_LunInfoSeatSend(seat, body);
+    if (g_legacyOn[175]) {
+        BOTC_LunInfoShareToMinions(BOTC_LunInfoShareText(body));
     }
 }
 
@@ -74533,36 +74571,132 @@ void BOTC_LunInfoFlush () {
     g_lunInfoHold = false;
 }
 
+// 【疯子助手（175）· 转发文案】（用户 2026-12-14 定稿，2026-12-26 抽出复用）：
+//   把疯子收到的「【信息】你得知X。」改成「【信息】疯子得知「X」。」，复用【信息】绿色系统行渲染，
+//   但把主体换成「疯子得知」，让收件人一眼认出这是疯子助手同步的情报。
+//   【按字节切口】（用户 2026-12-26）：Galaxy 的 StringLength / StringSub 按 UTF-8 字节算，
+//   以前写死 StringSub(core, 1, 10) / (1, 4) 是字符数思路，前缀判断永远不成立，
+//   转发出来是「【信息】疯子得知「【信息】你得知X。」。」双层包装。
+//   这里改成「用同一段字面量取字节长度再比前缀 / 去句末句号」，保证只剥一层。
+string BOTC_LunInfoShareText (string body) {
+    int n;
+    int plen;
+    string core;
+    core = body;
+    n = StringLength(core);
+    if (n <= 0) {
+        return "";
+    }
+    plen = StringLength("【信息】你得知");
+    if (n >= plen && StringSub(core, 1, plen) == "【信息】你得知") {
+        core = StringSub(core, plen + 1, n);
+    }
+    else {
+        plen = StringLength("【信息】");
+        if (n >= plen && StringSub(core, 1, plen) == "【信息】") {
+            core = StringSub(core, plen + 1, n);
+        }
+    }
+    // 去掉结尾句号（3 字节），后面统一补「。」；只按完整单元切，不落在半个字上。
+    n = StringLength(core);
+    plen = StringLength("。");
+    if (n > plen && StringSub(core, n - plen + 1, n) == "。") {
+        core = StringSub(core, 1, n - plen);
+    }
+    return "【信息】疯子得知「" + core + "」。";
+}
+
+// 【疯子助手（175）· 收件人】（用户 2026-12-26）：这名座位要不要收同步 ——
+//   · 只认真爪牙（team=2），真恶魔不在这一步收假爪牙座位；
+//   · 提线木偶（93）本人不算爪牙（他本是善良阵营的镇民 / 外来者），与假身份去重同一口径排除；
+//   · 疯子本人（含哲学家 / 食人族借来的疯子）与「以为自己是恶魔」的隐士已经收过，不重复。
+bool BOTC_LunInfoMinionSeat (int q) {
+    int r;
+    if (q < 2 || q > 13) {
+        return false;
+    }
+    if (!g_seatOn[q]) {
+        return false;
+    }
+    if (BOTC_LunaticRealSeat(q) || BOTC_LunHermitDemonSeat(q)) {
+        return false;
+    }
+    if (BOTC_IsMarionette(q)) {
+        return false;
+    }
+    r = BOTC_SeatTrueRole(q);
+    return BOTC_RoleTeam(r) == 2;
+}
+
+// 【疯子助手（175）· 第二步】（用户 2026-12-26）：疯子的假爪牙 / 假提线木偶座位只发给真爪牙。
+//   真恶魔一律不收假爪牙座位（它的「疯子是谁」来自正常夜序 BOTC_NotifyDemonsLunatic()，不受影响）。
+void BOTC_LunInfoShareToMinions (string share) {
+    int q;
+    if (StringLength(share) <= 0) {
+        return;
+    }
+    for (q = 2; q <= 13; q += 1) {
+        if (!BOTC_LunInfoMinionSeat(q)) {
+            continue;
+        }
+        BOTC_InfoSeat(q, share);
+        BOTC_PmStore(g_teller, "【私货商人·疯子助手】已同步告知 " + BOTC_NameStr(q) + "：" + share);
+    }
+}
+
+// 【疯子助手（175）· 第一步】（用户 2026-12-26）：首夜疯子那一步一开始，先把「本局疯子是谁」告诉
+//   全场真爪牙（提线木偶除外、疯子本人不重复收），再走第二步的假爪牙 / 假提线木偶。
+//   · 座位一律取 BOTC_RealLunaticSeat()（疯子真实座位）—— 绝不能用说书人填的「假疯子」座位；
+//   · 一局只发一次；文案与恶魔在正常夜序里收到的那句逐字一致；
+//   · 恶魔这边不发：它自己的「疯子是谁」仍由 BOTC_NotifyDemonsLunatic() 在正常夜序里给。
+void BOTC_LunIdentityToMinions () {
+    int lu;
+    int q;
+    int n;
+    string line;
+    if (!g_legacyOn[175]) {
+        return;
+    }
+    if (g_lunIdentityToMinions) {
+        return;
+    }
+    lu = BOTC_RealLunaticSeat();
+    if (lu < 2 || lu > 13) {
+        return;
+    }
+    line = "【信息】你得知" + BOTC_NameStr(lu) + "是疯子。";
+    n = 0;
+    for (q = 2; q <= 13; q += 1) {
+        if (!BOTC_LunInfoMinionSeat(q)) {
+            continue;
+        }
+        BOTC_InfoSeat(q, line);
+        n = n + 1;
+    }
+    g_lunIdentityToMinions = true;
+    if (n > 0) {
+        BOTC_PmStore(g_teller, "【私货商人·疯子助手】第一步：已告诉 " + IntToString(n) + " 名爪牙（提线木偶除外），本局疯子是 " + BOTC_NameStr(lu) + "；接下来才发假爪牙 / 假提线木偶座位。");
+    }
+    else {
+        BOTC_PmStore(g_teller, "【私货商人·疯子助手】第一步：场上没有可告知的爪牙（提线木偶不算），未发送「谁是疯子」。");
+    }
+}
+
 // 【私货商人·疯子助手（175）】（用户 2026-12-04）：把一条「疯子收到的信息」转发给
 //   所有真恶魔（team=3，非疯子）和真爪牙（team=2，非提线木偶）。
 //   · 提线木偶（93）本人不算爪牙，他本是善良阵营的镇民 / 外来者，不参与邪恶互认。
 //   · 疯子本人不重复收这条信息（他已经收到过）。
 //   · 食人族 / 哲学家借到的疯子能力不影响本转发逻辑 —— 只看真身阵营。
+//   · 【2026-12-26】只留给「书生在场 / 假国王」这类非爪牙身份的信息；假爪牙与假提线木偶改走
+//     BOTC_LunInfoShareToMinions()，恶魔不再收。
 void BOTC_LunInfoShareToEvil (string body) {
     int q;
     int r;
-    string core;
     string share;
     if (StringLength(body) <= 0) {
         return;
     }
-    // 【疯子助手（175）】（用户 2026-12-14）：转发给真恶魔/真爪牙时，
-    //   把疯子收到的「【信息】你得知X。」改成「【信息】疯子得知「X」。」，
-    //   复用【信息】绿色系统行渲染，但把主体换成「疯子得知」，
-    //   让真恶魔/真爪牙一眼认出这是疯子助手合并转发的情报。
-    //   整条合并信息只转发一次，不按每条填写单独发送。
-    core = body;
-    if (StringSub(core, 1, 10) == "【信息】你得知") {
-        core = StringSub(core, 8, StringLength(core) - 7);
-    }
-    else if (StringSub(core, 1, 4) == "【信息】") {
-        core = StringSub(core, 5, StringLength(core) - 4);
-    }
-    // 去掉结尾句号，后面统一补「。」
-    if (StringSub(core, StringLength(core) - 1, StringLength(core)) == "。") {
-        core = StringSub(core, 1, StringLength(core) - 1);
-    }
-    share = "【信息】疯子得知「" + core + "」。";
+    share = BOTC_LunInfoShareText(body);
     for (q = 2; q <= 13; q += 1) {
         if (!g_seatOn[q]) {
             continue;
@@ -76394,6 +76528,9 @@ bool BOTC_AutoWakeEvilStep () {
             return true;
         }
         if (BOTC_LegionLunatic()) {
+            // 【疯子助手（175）· 第一步】（用户 2026-12-26）：军团这条支线不走 BOTC_LunaticInfo()，
+            //   这里单独补一次「疯子是谁」；一局一次，与正常链重复调用也不会重发。
+            BOTC_LunIdentityToMinions();
             if (BOTC_LegionOn()) {
                 BOTC_PmStore(g_teller, "【疯子】他以为自己是「军团」→ 已在军团阶段由说书人手动填写善良玩家。");
             }
@@ -116641,7 +116778,7 @@ void BOTC_CustomToggle (int i) {
     }
     // 【疯子助手（175）】（用户 2026-12-04）：自定义剧本页面点选时公屏播报 + 自动换行
     if (r == 175) {
-        BOTC_PubAnnounceWrap("【疯子助手】", "疯子获得的爪牙 / 提线木偶信息（含假提线木偶）会同步给全场真恶魔和真爪牙，提线木偶本人和疯子本人不重复收。");
+        BOTC_PubAnnounceWrap("【私货商人·疯子助手】", "疯子获得的爪牙 / 提线木偶信息，所有的爪牙也会同时得知。");
     }
     BOTC_CustomRender();
     // 【暴风捕手（113）】（用户 2026-10-10）：加他的时候直接进「点一个角色」模式 —— 那一个角色就是他保护的对象
