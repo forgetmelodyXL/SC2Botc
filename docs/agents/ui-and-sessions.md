@@ -88,7 +88,11 @@
 - P0 只读镜像：假座位本该收到的玩家情报统一经 `BOTC_InfoSend()` / `BOTC_InfoSeat()` 进入 `BOTC_TestSeatSink()`，以【测试·座位N】前缀写进说书人私聊（N 取 `BOTC_SeatNum()`，即 `g_lab[格] + g_nameNumShift`，与实际座位号一致：格子 2 写座位 1、格子 13 写座位 12；2026-12-24 修正，原来直接写逻辑格导致整体 +1）。写入的是说书人自己的 `g_pmLog`，赛后复盘 / 日志里同样可见；镜像不改任何游戏数据。
 - P1 代理面板：`g_proxySeat` 记录说书人当前代理的假座位；`BOTC_SeatGroup()` 把该格的面板 / 按钮发给说书人，`BOTC_SeatPid()` 把该格的提示转给说书人，`BOTC_SkillPickerForPlayer()` 在点魔典目标时识别代理格，确认后仍按该座位结算。
 - 代理格在收回唤醒、天亮 `BOTC_SkillRetractAll()`、人数补到 6 人（`BOTC_TestModeSync()`）和新一局 `BOTC_ResetGameVars()` 时清空。
-- 限制：间谍（18）/ 寡妇（75）的「看真魔典 / 伪造魔典」展示面板（`BOTC_SpyPeekShow()` 里的 `g_grimDlg`）仍按 `PlayerGroupSingle(g_who[格])` 显示，未纳入代理。代理假座位时，说书人能看到【选真 / 假魔典】与随之而来的【是否抄录】弹窗（后者走 `BOTC_SeatGroup()`），但看不到随后摊开的魔典画面；代理面板目前只覆盖技能面板、目标点击与提示收件人。
+- 【代理座位不再由脚本自动行动】（用户 2026-12-26）：假座位在引擎里仍是电脑玩家（`g_who[i] = i`），`BOTC_SeatIsComputer()` 原来把「电脑座位脚本替他选目标」那一套也放进来了，于是同一格既收到发给说书人的「是否发动能力」询问、又被脚本答完并结算（哲学家选酒鬼后询问框停在魔典上）。新增 `BOTC_SeatAutoPlay()`（电脑座位 && 不是测试模式代理座位）作为唯一闸门；「唤醒后自动选目标」那支确认不可达后连同它的随机角色兜底、以及 `BOTC_WakeApply()` / `BOTC_BarberOpen()` 里的调用块一起删除，剩下四处自动行动（街头风琴手 `BOTC_OrganOpen()`、哈迪寂亚生 / 死 `BOTC_HdStep()`、蛊雕改向 `BOTC_GudiaoOpen()`、科学怪人嵌套 `BOTC_BoffinNestedOpen()`，嵌套网格同时改按 `BOTC_SeatPid()` 投递）仍走这个闸门。「只报真人」的读点（场数播报、萌新提醒、句柄列表）仍用 `BOTC_SeatIsComputer()`，口径不变。
+- 【代理投递覆盖】（用户 2026-12-26）：饕餮（154）圆桌多选、赌徒（27）身份网格、间谍 / 寡妇的魔典展示都改走 `BOTC_SeatPid()` / `BOTC_SeatGroup()`。饕餮的 `cp` 同时是 `g_taotiePick[]` / `g_taotieOrder[]` 的客户端下标，点击入口 `BOTC_SkillPickSeat()` 与收回 `BOTC_WakeActionPanelsClose()` 必须同口径；麻脸巫婆复用同一块面板，靠 `g_taotieActor[cp] == 1` 认领。间谍 / 寡妇的 `BOTC_SpyPeekShow()` / `BOTC_SpyPeekEnd()` / `BOTC_CopyAskAnswer()` / `BOTC_GrimClose()` 与 `BOTC_GrimRender()` 的偷看 token 白名单都按代理格（说书人）记账，说书人点【关闭魔典】也算这一格看完；变脸师（117）的选能力面板本来就只有说书人点（`cp = g_teller`），不需要改。
+- 【测试模式不建私聊】（用户 2026-12-26）：`BOTC_TellerPmTo()` 遇到测试模式下的假座位直接返回，不再 `BOTC_CreateSess()` 建一条只有说书人的空会话；镜像信息仍由 `BOTC_TestSeatSink()` 写进说书人日志。
+- 【询问框带座位号】（用户 2026-12-26）：`BOTC_ProxySeatTag()` 在代理时返回「座位 N · 」前缀，用在 `BOTC_LimitedAskText()`（限次 / 珀）、`BOTC_GudiaoOpen()`、`BOTC_OrganOpen()`、`BOTC_HdStep()` 的标题上；正常局与真人座位不带前缀。
+- 限制：代理面板覆盖技能面板、目标点击、提示收件人、饕餮 / 赌徒 / 间谍寡妇的展示面板与上述询问框；其它按 `g_who[格]` 记账的专用面板（如奥赫 134 的选角网格、熊孩子 151 的选镇民网格）尚未纳入代理。
 - 测试入口不复用 `BOTC_DevPlayer`：与正式玩家权限判断分开。
 
 ### 2.2 博学小助手（只读信息面板）

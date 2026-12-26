@@ -9,6 +9,8 @@
 
 ### 修复
 - 【传奇 / 奇遇角色播报 · 冒号接列表】开局那条播报从「【流程】本局的传奇/奇遇角色有。骗人精。」改为「【流程】本局的传奇/奇遇角色有：灯神、私货商人。」：前缀改用全角冒号，冒号后直接接第一个角色名、多个角色仍用顿号连接、显示名继续走 `BOTC_LegacyDisplayName()`，角色枚举（team 4 / 5）、排序与播报时机（暴风捕手保护规则播报之前）都没动。根因不在字面量：`BOTC_PubAnnounceWrap()` 会把前缀单独过一次 `BOTC_SysPunct()` 收口，以冒号结尾的前缀被补一个「。」，拼到正文前面就成了「有。甲」。新增 `BOTC_SysHeadColonFix(rawHead, head)`，收口后按原前缀把冒号后面多出来的句号去掉，同类「前缀 + 冒号 + 内容」的播报（如【造谣者】… 公开声明：）一并修正。`tools/tests/test_sys_punct.py` 新增 6 条用例（文案与枚举口径、收口后前缀仍停在冒号、单人 / 多人列表行、非冒号前缀不受影响、其它冒号前缀同样修正）。本轮未 build、未实机。
+### 修复
+- 【测试模式 · 假座位不再被脚本自动行动】人数不足 6 人补出来的假座位在引擎里仍是电脑玩家，`BOTC_SeatIsComputer()` 让「电脑座位脚本替他选目标」与说书人代理面板同时命中同一格：哲学家（56）被唤醒时「是否发动能力（选择一个善良角色）」刚发给说书人，`BOTC_TestAutoSkill()` 已经替他随机选了酒鬼、打完醉酒 token、发出身份转变，询问框还停在魔典上等一个没人要的答案。新增 `BOTC_SeatAutoPlay()`（电脑座位 && 不是测试模式代理座位）作为唯一闸门，六处自动行动统一改用它：唤醒后自动选目标（`BOTC_WakeApply()`）、街头风琴手（`BOTC_OrganOpen()`）、哈迪寂亚生 / 死（`BOTC_HdStep()`）、理发师交换（`BOTC_BarberOpen()`）、蛊雕改向（`BOTC_GudiaoOpen()`）、科学怪人嵌套（`BOTC_BoffinNestedOpen()`，嵌套网格同时改按 `BOTC_SeatPid()` 投递）。正常局（≥ 6 人、电脑座位不进魔典）行为不变；「只报真人」的读点（场数播报、萌新提醒、句柄列表）仍用 `BOTC_SeatIsComputer()`。同批收尾：确认 `BOTC_TestAutoSkill()` 已不可达后，把它与只被它使用的 `BOTC_RandomBoardRole()`、`BOTC_WakeApply()` / `BOTC_BarberOpen()` 里的调用块一并删除（自动行动闸门只剩`BOTC_SeatAutoPlay()`）；测试模式 `BOTC_TellerPmTo(假座位)` 不再建 1:1 私聊（镜像信息仍进说书人日志）；仍按 `g_who[格]` 直接投递的代理面板统一改走 `BOTC_SeatPid()` / `BOTC_SeatGroup()`（饕餮 154 圆桌多选、赌徒 27 身份网格、间谍 / 寡妇的魔典展示；变脸师 117 面板本来就只有说书人点）；新增 `BOTC_ProxySeatTag()`，让限次 / 珀 / 蛊雕 / 街头风琴手 / 哈迪寂亚这些「是否发动能力」询问框在代理时带上「座位 N · 」前缀。新增 `tools/tests/test_testmode_proxy_delivery.py`（30 条）。
 
 ## 2026-12-25
 

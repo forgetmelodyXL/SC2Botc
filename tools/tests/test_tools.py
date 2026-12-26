@@ -314,7 +314,7 @@ class RoleSpecTests(unittest.TestCase):
             "g_roleDeathTok[154] = 175",
             "BOTC_GoonTouch(p, chosen[i]);",
             "BOTC_WudTryTrigger(chosen[i], p)",
-            "BOTC_TaotieToggle(g_who[p], q);",
+            "BOTC_TaotieToggle(BOTC_SeatPid(p), q);",
             "g_cpTaotie = (demonPick == 154);",
             "g_cpTaotie = g_rsPick[154];",
             "g_noAllOther[154] = 63;",
@@ -573,10 +573,11 @@ class RoleSpecTests(unittest.TestCase):
             'if (r == 77) { pick = "选择一名存活玩家"; }',
             'if (r == 78) { pick = "选择恶魔或爪牙角色"; }',
             'if (r == 124) { pick = "选择一个镇民角色"; }',
-            'return "是否发动能力（" + pick + "）";',
+            'return tag + "是否发动能力（" + pick + "）";',
+            "tag = BOTC_ProxySeatTag(p);",
             "BOTC_LimitedAskText(p, r)",
             "BOTC_LimitedAskText(p, 46)",
-            "是否发动能力（选择自己是否醉酒）",
+            "BOTC_ProxySeatTag(q) + \"是否发动能力（选择自己是否醉酒）\"",
         ):
             self.assertIn(marker, source)
 
@@ -1756,7 +1757,7 @@ class MergeRegressionTests(unittest.TestCase):
         gudiao_open = source[gudiao_start:gudiao_end]
         self.assertIn("g_limitedAsk[p] = true;", gudiao_open)
         self.assertIn(
-            'libNtve_gf_SetDialogItemText(g_skillTitle[p], StringToText("是否发动技能（改变方向）"), BOTC_SeatGroup(p));',
+            'libNtve_gf_SetDialogItemText(g_skillTitle[p], StringToText(BOTC_ProxySeatTag(p) + "是否发动技能（改变方向）"), BOTC_SeatGroup(p));',
             gudiao_open,
         )
         self.assertIn(

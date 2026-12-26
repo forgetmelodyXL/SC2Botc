@@ -25,7 +25,7 @@
 - 发牌：`BOTC_Deal()`、`BOTC_ConfirmDeal()`、`BOTC_RsOpen()`、`BOTC_RsRender()`、`BOTC_RsToggle()`、`BOTC_RsRandom()`、`BOTC_RsApply()`、`BOTC_StartCompCheck()`、`BOTC_GameStart()`、`BOTC_ResetGameVars()`。
 - 认知偏差自动发放：`BOTC_HermitCogSync()`（隐士 174，剧本含酒鬼 / 疯子时打 179）、`BOTC_WudaoCogHermitOk()`（悟道者 118 的认知候选是否允许隐士）、`BOTC_PutCogCover()`、`BOTC_CogTokOf()`。
 - 魔典和技能：`BOTC_GrimRender()`、`BOTC_GrimRelayout()`、`BOTC_PickOpen()`、`BOTC_PickChoose()`、`BOTC_PickFilter()`、`BOTC_SkillOpen()`、`BOTC_SkillRender()`、`BOTC_SkillConfirm()`、`BOTC_SkillBtnRender()`。
-- 局内测试模式（按人数自动常驻）：`BOTC_TestSoloOn()`、`BOTC_TestModeSync()`、`BOTC_TestSeatSink()`、`BOTC_InfoSeat()`、`BOTC_SeatGroup()`、`BOTC_SeatPid()`（说书人工具里的【代理座位】按钮与对应渲染 / 点击分支已于 2026-12-24 删除，代理格由唤醒 / 开面板自动记录）。
+- 局内测试模式（按人数自动常驻）：`BOTC_TestSoloOn()`、`BOTC_TestModeSync()`、`BOTC_TestSeatSink()`、`BOTC_InfoSeat()`、`BOTC_SeatGroup()`、`BOTC_SeatPid()`、`BOTC_SeatHasHuman()`、`BOTC_SeatAutoPlay()`（说书人工具里的【代理座位】按钮与对应渲染 / 点击分支已于 2026-12-24 删除，代理格由唤醒 / 开面板自动记录；`BOTC_SeatAutoPlay()` 是「脚本替电脑座位自动行动」的唯一闸门，测试模式代理座位恒为假）。
 - 声称和 token：`BOTC_DeclareOpen()`、`BOTC_DeclareRender()`、`BOTC_DeclareClick()`、`BOTC_TokOpen()`、`BOTC_TokRender()`、`BOTC_TokHidden()`、`BOTC_TokToggleAt()`。
 - 自定义角色公开声称：`BOTC_CustomRoleClaimable()`、`BOTC_CustomRoleClaimOn()`、`BOTC_CClaimInScript()`、`BOTC_CClaimScriptCount()`、`BOTC_CustomClaimLabel()`、`BOTC_BuildCClaimRow()`、`BOTC_CClaimRender()`、`BOTC_CustomClaimClick()`、`BOTC_CustomClaimDo()`、`BOTC_CMgrClaimRefresh()`。
 - 自定义角色存盘：`BOTC_CRolesSaveBank()` / `BOTC_CRolesLoadBank()`（`cl{角色ID}` 开关）、`BOTC_CMgrDelete()`、`BOTC_CRoleBankClearLegacy()`。
