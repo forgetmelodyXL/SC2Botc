@@ -723,7 +723,8 @@ class RiotJinxStructureTests(unittest.TestCase):
         wake = self.body("BOTC_CanWakeAt")
         self.assertIn("g_riotJinxWake[q]", wake)
         self.assertIn("g_riotJinxLost[q]", wake)
-        for name in ("BOTC_SyncDeathFromTokCore", "BOTC_MarkDeathRowTokCore"):
+        # 【2026-12-26 V4】农夫那一段（g_levJinxLost）已抽到 BOTC_DeathTokTail()，跟着搬过去一起查
+        for name in ("BOTC_SyncDeathFromTokCore", "BOTC_MarkDeathRowTokCore", "BOTC_DeathTokTail"):
             body = self.body(name)
             if "g_levJinxLost[q]" in body:
                 self.assertIn("!g_riotJinxLost[q]", body, name)

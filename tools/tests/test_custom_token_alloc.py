@@ -183,6 +183,9 @@ class AllocHarness:
         self.scope["g_cTokDefShort"] = str_array(1503, "g_cTokDefShort")
         self.scope["g_cTokDefKind"] = Array(1503, "g_cTokDefKind")
         self.scope["g_cTokDefN"] = Array(1001, "g_cTokDefN")
+        # 【V4】释放分配时按「局中才清死亡状态」分流，这里补上它需要的两个全局。
+        self.scope["g_started"] = False
+        self.scope["g_deadByCTok"] = Array(14, "g_deadByCTok")
         self.notices: list[tuple[int, str]] = []
         self.compiled = {name: Parser(tokenize(code_body(name))).parse_program() for name in FUNCS}
         self.funcs: dict[str, object] = {
@@ -191,6 +194,7 @@ class AllocHarness:
             "StringSub": gal_string_sub,
             "BOTC_IconName": lambda role: f"botc_role{role}.dds",
             "BOTC_Notice": self.notice,
+            "BOTC_ClearDeath": lambda q: None,
         }
         for name in FUNCS:
             self.funcs[name] = self._make(name)

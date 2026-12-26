@@ -145,8 +145,21 @@
   才按剧本顺序把每枚 token 分到 `256..447`（`g_cTokAlloc` / `g_cTokN`，池容量 `c_tokCustomSlots = 192`），
   `g_tokRole` / `g_tokBindRole` 填角色 ID、`g_tokIcon` 取 `BOTC_IconName(角色)`、`g_tokKind` 取定义能力档；
   超出 192 槽按顺序截断并私聊说书人一次。分配结果没变时完全不动（保住宿位标记），变了才由
-  `BOTC_CustomTokRelease()` 清空重建。板 7 之外一律 `g_cTokN == 0`。本版**不放置、不显示、不判定**：
+  `BOTC_CustomTokRelease()` 清空重建。板 7 之外一律 `g_cTokN == 0`。V2 本身**不放置、不显示、不判定**：
   `g_tokKind` 只存不用，`BOTC_SeatDead` / `BOTC_PendingRevive` / `BOTC_TokIsImpairTok` 均未接入。
+- 自定义 token 死亡自动化（2026-12-26 V4，只接 kind 1）：放置后与内置死亡 token 同权 ——
+  夜间放置只登记待公布（`g_deadPending`），天亮进入死亡队列统一公开一次（红叉 + 死讯 + 记录）；
+  白天放置当场公开；当夜不再被【唤醒下一个】列出（`act == 4` 的死亡触发能力仍唤醒）。
+  死因口径固定 `byDemon = 0`：夜间「夜间 · 其他」、白天「白天 · 非恶魔」，
+  不写 `g_deathTok` / `g_deathN` / `g_roleDeathTok`，也不写「死于今日（僵怖 / 教父）」标记，
+  所以小恶魔自刀传位（`g_deathImp`）、教父、唱诗男孩这些依赖恶魔击杀的链路不会误触发。
+  入口统一走 `BOTC_TokCustomToggle()` → `BOTC_CustomTokApply()`（按 `BOTC_TokKindOf` 分派），
+  落账 `BOTC_CustomDeathTokApply()`，清死 `BOTC_CustomDeathTokClear()`；判定收口在
+  `BOTC_SeatHasCustomDeathTok()`（`BOTC_SeatDead()` 末尾 + 天亮队列 ③ 兜底扫描），
+  死亡标记互斥由 `BOTC_DeathTokClearOthers()` 扩到两块存储，`BOTC_IsDeathTok()` 认 `c_tokKindDeath`。
+  来源标记 `g_deadByCTok[14]` 记录「这次死亡是自定义死亡 token 记下的」：`BOTC_ClearDeath()`、
+  内置死亡 token 重新落账（`BOTC_SyncDeathFromTokCore()`）与分配释放（`BOTC_CustomTokRelease()`，
+  仅局中）都会把它清回并连带撤死，避免留下没有标记支撑的死讯。kind 0 / 2 / 3 本版仍然只写标记。
 - 自定义剧本（板 7）的通用毒醉：token 230「中毒（通用）」/ 231「醉酒（通用）」，
   `g_tokRole = -1`、空图标（只显示文字），说书人可放在任意座位；面板 / 魔典 / 圆桌
   统一按 `g_board == 7` 放行（`BOTC_TokVisibleFor` / `BOTC_TokHidden` / `BOTC_IsHiddenTok`），
