@@ -125,6 +125,15 @@
   自动唤醒排序分也改成 ×100，详见 [custom-night-order-plan.md](custom-night-order-plan.md)。
 - 接入能力总表文本、详情页文本、关键词、身份图、夜序图和相克说明。
 - 新 token 同步 `g_tokName`、`g_tokShort`、`g_tokIcon`、`g_tokRole`。
+- 自定义 token 存储与槽位区间（2026-12-26 V1，仅内部改造、零行为变化）：
+  `g_tokOn[50176]` 仍是 token `0..255`，新增 `g_cTokOn[50176]` 承载 `256..511`（同 `196 × 256` 布局，
+  槽位 `t` = token `256 + t`）；元数据表 `g_tokName` / `g_tokShort` / `g_tokIcon` / `g_tokRole` 扩到 512，
+  新增 `g_tokKind`（0 无能力 / 1 死亡 / 2 复活 / 3 醉酒·中毒合并档）与 `g_tokBindRole`（-1 = 未绑定）。
+  区间常量：`0..231` 内置已用、`232..255` 内置预留、`256..447` 自定义角色 token（192 槽）、
+  `448..511` 原创/DLC 预留、`512..767` 未来扩展（无存储）。新代码只走 `BOTC_TokGet` / `BOTC_TokSet`，
+  区间判定用 `BOTC_TokIsBuiltinUsed` / `BOTC_TokIsBuiltinReserve` / `BOTC_TokIsCustomSlot` /
+  `BOTC_TokIsDlcSlot` / `BOTC_TokIsFutureSlot` / `BOTC_TokIdValid`；清理 / 重置 / 换座已挂第二块，
+  本版不新增 UI、不改 `BOTC_TokHidden` 的 `0..255` 口径。
 - 自定义剧本（板 7）的通用毒醉：token 230「中毒（通用）」/ 231「醉酒（通用）」，
   `g_tokRole = -1`、空图标（只显示文字），说书人可放在任意座位；面板 / 魔典 / 圆桌
   统一按 `g_board == 7` 放行（`BOTC_TokVisibleFor` / `BOTC_TokHidden` / `BOTC_IsHiddenTok`），
