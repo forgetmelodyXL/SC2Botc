@@ -202,8 +202,10 @@
   也不能以为自己是「剧本含酒鬼 / 疯子时的隐士 174」（`BOTC_WudaoCogHermitOk()` 为假）；
   隐士的酒鬼认知（`BOTC_PickCogAllowed` 的 k = 4、模式 16 的 kind = 174）与隐士的疯子认知（k = 5 / kind = 175）
   同样不能再套「悟道者 118」。
-  执行点：`BOTC_PickCogAllowed()`（手动 token 与认知偏差面板模式 62 的二次校验）、
-  `BOTC_CogTokenPlaceErr()`（【游戏正式开始】校验，拦旧状态 / 手改状态）、
+  执行点：`BOTC_PickCogAllowed()`（局中手动 token 与认知偏差面板模式 62 的二次校验；
+  2026-12-26 起配板 / 摆位阶段不调用，只留局中即时拦截）、
+  `BOTC_CogTokenPlaceErr()`（【游戏正式开始】统一校验五类认知偏差 token 8 / 49 / 118 / 140 / 179，
+  拦旧状态 / 手改状态）、
   `BOTC_PickModeRoleAllowed()` 模式 9 / 16 / 26、`BOTC_WudOutsiderPick()`、
   `BOTC_HagBelieve()` 的 118 分支、`BOTC_MarionetteFakeRole()` 的兜底池（另排除失忆者 73），
   随机发牌里酒鬼认知皮抽到 118 时改为在剧本镇民里重抽一张（不留空）。

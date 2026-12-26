@@ -488,8 +488,10 @@
   且发起人默认投赞成票（`BOTC_KickSeedYes()`，他自己那份【是】/【否】直接收起）。
   禁言下拉与观察者确认框的点击由 `BOTC_PlayerAdminClick()` 在阶段锁之前统一分发，
   提名阶段也能点；两个弹窗按物理玩家记状态（`g_obsKickSeat` / `g_muteSeat`），换局与新局清零。
-- 游戏正式开始前，说书人【token 面板】只放行认知偏差（8 / 49 / 118 / 140）、天使「庇护」（220）
+- 游戏正式开始前，说书人【token 面板】只放行认知偏差（8 / 49 / 118 / 140 /「是隐士」179）、天使「庇护」（220）
   和阵营（善良 14 / 邪恶 15）；其余常驻标记留到 `BOTC_OpeningMarkSync()` 结算。
+  2026-12-26 起配板 / 摆位阶段只负责摆牌，**不再校验这五类认知偏差 token 的阵营 / 互斥**，
+  合法性统一由【游戏正式开始】的 `BOTC_CogTokenPlaceErr()` 校验并提示（局中手动增删仍即时拦截）。
   开局前打 / 撤阵营 token 只写 `g_alignFlipPend[物理玩家]` 记账，不给任何人发玩家私聊，
   提醒统一在首夜由 `BOTC_AlignTokenFirstNightNotice()` 发出（见 game-flow.md 第 3 节）。
   身份面板的善良 / 邪恶勾选（`BOTC_PickApplyAlign()`）写的是同一对 token，同样只记账。

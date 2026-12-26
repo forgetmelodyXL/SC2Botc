@@ -22793,9 +22793,10 @@ bool BOTC_OutsiderSetupMatch (int base, int real, int maxOut, bool gf, bool bal,
     return false;
 }
 
-// 【认知偏差 token 放置检测】（用户 2026-12-16）：是酒鬼(8) / 是疯子(49) / 是提线木偶(118) /
-//   是悟道者(140) 这四类标记的放置合理性统一在这里计算：不允许复数，且认知身份必须是对应阵营
-//   （酒鬼=镇民 / 疯子=恶魔 / 悟道者=外来者 / 提线木偶=镇民或外来者）。
+// 【认知偏差 token 放置检测】（用户 2026-12-16；2026-12-26 扩到五类）：是酒鬼(8) / 是疯子(49) /
+//   是提线木偶(118) / 是悟道者(140) / 是隐士(179) 这五类标记的放置合理性统一在这里计算：
+//   不允许复数，且认知身份必须是对应阵营（酒鬼=镇民 / 疯子=恶魔 / 悟道者=外来者 /
+//   提线木偶=镇民或外来者 / 隐士=镇民·酒鬼认知或恶魔·疯子认知，普通隐士可只写 174）。
 //   只在【游戏正式开始】的 BOTC_StartCompCheck() 里调用一次；随机配板 / 手动配板 / 确认发放
 //   阶段一律不调用，避免同一个问题在配板和开局各弹一次。返回空串表示没有问题。
 string BOTC_CogTokenPlaceErr () {
@@ -22806,6 +22807,7 @@ string BOTC_CogTokenPlaceErr () {
     int t49;
     int t118;
     int t140;
+    int t179;
     string err;
     string names;
     err = "";
@@ -22814,18 +22816,21 @@ string BOTC_CogTokenPlaceErr () {
     t49 = 0;
     t118 = 0;
     t140 = 0;
+    t179 = 0;
     for (i = 0; i < g_seatN; i += 1) {
         q = g_seatList[i];
         if (g_tokOn[(((g_teller * 14) + q) * 256) + 8]) { t8 = t8 + 1; }
         if (g_tokOn[(((g_teller * 14) + q) * 256) + 49]) { t49 = t49 + 1; }
         if (g_tokOn[(((g_teller * 14) + q) * 256) + 118]) { t118 = t118 + 1; }
         if (g_tokOn[(((g_teller * 14) + q) * 256) + 140]) { t140 = t140 + 1; }
+        if (g_tokOn[(((g_teller * 14) + q) * 256) + 179]) { t179 = t179 + 1; }
     }
     // ⑥ 认知偏差标记不允许复数
     if (t8 > 1) { err = err + "「是酒鬼」标记有 " + IntToString(t8) + " 个（只允许 1 个）；"; }
     if (t118 > 1) { err = err + "「是提线木偶」标记有 " + IntToString(t118) + " 个（只允许 1 个）；"; }
     if (t49 > 1) { err = err + "「是疯子」标记有 " + IntToString(t49) + " 个（只允许 1 个）；"; }
     if (t140 > 1) { err = err + "「是悟道者」标记有 " + IntToString(t140) + " 个（只允许 1 个）；"; }
+    if (t179 > 1) { err = err + "「是隐士」标记有 " + IntToString(t179) + " 个（只允许 1 个）；"; }
     // ⑤ 认知偏差的类型必须匹配
     names = "";
     for (i = 0; i < g_seatN; i += 1) {
@@ -22905,6 +22910,54 @@ string BOTC_CogTokenPlaceErr () {
         }
     }
     if (names != "") { err = err + "剧本含酒鬼 / 疯子时，「是悟道者」不能以为自己是隐士（" + names + "）；"; }
+    // ⑦-补1 是隐士（179）· 认知身份与互斥（用户 2026-12-26）：179 表示真身是隐士，
+    //   配板阶段不再拦截，统一在这里校验：
+    //   · 普通隐士可以直接写 174，不需要认知偏差；
+    //   · 酒鬼认知 = 以为自己是镇民（118 悟道者本身是认知覆盖角色，不能再嵌套）；
+    //   · 疯子认知 = 以为自己是恶魔；
+    //   · 同一座位不能再叠「是提线木偶」118 /「是悟道者」140，否则 BOTC_SeatTrueRole 会把真身读成 174。
+    names = "";
+    for (i = 0; i < g_seatN; i += 1) {
+        q = g_seatList[i];
+        if (!g_tokOn[(((g_teller * 14) + q) * 256) + 179]) { continue; }
+        if (!g_tokOn[(((g_teller * 14) + q) * 256) + 118] && !g_tokOn[(((g_teller * 14) + q) * 256) + 140]) { continue; }
+        if (names != "") { names = names + ","; }
+        names = names + BOTC_NameStr(q);
+    }
+    if (names != "") { err = err + "「是隐士」不能与「是提线木偶」/「是悟道者」同座位（" + names + "）；"; }
+    names = "";
+    for (i = 0; i < g_seatN; i += 1) {
+        q = g_seatList[i];
+        if (!g_tokOn[(((g_teller * 14) + q) * 256) + 179]) { continue; }
+        r = g_mark[(g_teller * 14) + q] - 1;
+        if (r == 174) { continue; }                                  // 普通隐士：没有认知偏差
+        if (BOTC_RoleTeam(r) == 0 && r != 118) { continue; }         // 酒鬼认知：以为自己是镇民
+        if (BOTC_RoleTeam(r) == 3) { continue; }                     // 疯子认知：以为自己是恶魔
+        if (names != "") { names = names + ","; }
+        names = names + BOTC_NameStr(q);
+    }
+    if (names != "") { err = err + "「是隐士」的认知身份必须是镇民（酒鬼认知）或恶魔（疯子认知）（" + names + "）；"; }
+    // ⑦-补2 是疯子（49）不能以为自己是小怪宝 112（用户 2026-12-26）：小怪宝不是可发到座位的恶魔。
+    names = "";
+    for (i = 0; i < g_seatN; i += 1) {
+        q = g_seatList[i];
+        if (!g_tokOn[(((g_teller * 14) + q) * 256) + 49]) { continue; }
+        if (g_mark[(g_teller * 14) + q] - 1 != 112) { continue; }
+        if (names != "") { names = names + ","; }
+        names = names + BOTC_NameStr(q);
+    }
+    if (names != "") { err = err + "「是疯子」的认知身份不能是小怪宝（" + names + "）；"; }
+    // ⑦-补3 是提线木偶（118）不能以为自己是酒鬼 14 / 疯子 38（用户 2026-12-26）：避免认知覆盖再套一层。
+    names = "";
+    for (i = 0; i < g_seatN; i += 1) {
+        q = g_seatList[i];
+        if (!g_tokOn[(((g_teller * 14) + q) * 256) + 118]) { continue; }
+        r = g_mark[(g_teller * 14) + q] - 1;
+        if (r != 14 && r != 38) { continue; }
+        if (names != "") { names = names + ","; }
+        names = names + BOTC_NameStr(q);
+    }
+    if (names != "") { err = err + "「是提线木偶」的认知身份不能是酒鬼 / 疯子（" + names + "）；"; }
     return err;
 }
 
@@ -22913,6 +22966,8 @@ string BOTC_CogTokenPlaceErr () {
 //   任何一条不满足都只私聊 + 弹窗提醒说书人，不进入倒计时。
 //   【2026-12-16 修订】：四类认知偏差标记的放置检测改由 BOTC_CogTokenPlaceErr() 统一计算，
 //   随机配板阶段不再校验；本函数是唯一调用点，保证同一个问题只弹一次。
+//   【2026-12-26 修订】：配板 / 摆位阶段对这五类（含「是隐士」179）完全不做合法性拦截，
+//   统一由 BOTC_CogTokenPlaceErr() 在本函数里校验并提示。
 bool BOTC_StartCompCheck () {
     int i;
     int q;
@@ -23014,7 +23069,7 @@ bool BOTC_StartCompCheck () {
         }
     }
     lmOn = BOTC_LmSetupOk();
-    // ⑤ / ⑥ 认知偏差标记（是酒鬼 / 是疯子 / 是提线木偶 / 是悟道者）的放置检测：
+    // ⑤ / ⑥ 认知偏差标记（是酒鬼 / 是疯子 / 是提线木偶 / 是悟道者 / 是隐士）的放置检测：
     //   统一由 BOTC_CogTokenPlaceErr() 计算，这里只并入错误文本；随机配板阶段不再校验。
     err = err + BOTC_CogTokenPlaceErr();
     // ④ 非无神论局不允许重复角色（疯子的认知恶魔与真恶魔允许相同；军团 / 村夫本身允许多名）
@@ -42343,7 +42398,9 @@ void BOTC_PickCogToggle (int k) {
         BOTC_PickCogRender(g_teller);
         return;
     }
-    if (!BOTC_PickCogAllowed(k, r, g_pickWho[g_teller])) {
+    // 【配板阶段不拦截】（用户 2026-12-26）：正式开局前只摆牌，合法性留给
+    //   【游戏正式开始】的 BOTC_CogTokenPlaceErr() 统一校验；局中照旧即时拦截。
+    if (g_started && !BOTC_PickCogAllowed(k, r, g_pickWho[g_teller])) {
         BOTC_PickCogDeny(k);
         return;
     }
@@ -42384,7 +42441,9 @@ void BOTC_PickCogApplyPending (int seat, int role) {
     if (t < 0) {
         return;
     }
-    if (!BOTC_PickCogAllowed(k, role, seat)) {
+    // 【配板阶段不拦截】（用户 2026-12-26）：正式开局前只摆牌，合法性留给
+    //   【游戏正式开始】的 BOTC_CogTokenPlaceErr() 统一校验；局中照旧即时拦截。
+    if (g_started && !BOTC_PickCogAllowed(k, role, seat)) {
         BOTC_PickCogDeny(k);
         return;
     }
@@ -120038,9 +120097,12 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
         BOTC_Notice(ob, "【圣洁之魂】邪恶玩家已达上限，不能再把玩家转为邪恶。");
         return;
     }
-    // 【认知偏差 token 校验】（用户 2026-11-09）：说书人手动打 token 也遵守
+    // 【认知偏差 token 校验】（用户 2026-11-09；2026-12-26 修订）：说书人手动打 token 也遵守
     //   酒鬼=镇民 / 疯子=恶魔 / 悟道者=外来者 / 提线木偶=善良角色，只拦“打上”不拦“撤掉”。
-    if (ob == g_teller && seat >= 2 && seat <= 13
+    //   【配板阶段不再拦截】（用户 2026-12-26）：正式开局前的配板 / 摆位阶段允许自由摆放
+    //   是酒鬼(8) / 是疯子(49) / 是提线木偶(118) / 是悟道者(140) / 是隐士(179)；
+    //   合法性统一由【游戏正式开始】的 BOTC_CogTokenPlaceErr() 校验并提示，配板阶段只负责摆牌。
+    if (g_started && ob == g_teller && seat >= 2 && seat <= 13
             && !g_tokOn[(((ob * 14) + seat) * 256) + t]) {
         cogK = BOTC_PickCogKindOfTok(t);
         if (cogK >= 0) {
