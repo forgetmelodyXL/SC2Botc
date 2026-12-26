@@ -231,8 +231,9 @@ class FiddlerAutomationTests(unittest.TestCase):
         self.assertIn("BOTC_PubAnnounce(", body)
 
     def test_discussion_blocks_claim_buttons(self) -> None:
+        # 用户 2026-12-26：讨论期间不再隐藏入口，按钮保持可见，点击时才提示不可用原因。
         render = self.body("void BOTC_DeclareRender () {")
-        self.assertIn("if (g_fidStage == 3) {", render)
+        self.assertNotIn("if (g_fidStage == 3) {", render)
         open_body = self.body("void BOTC_DeclareOpen (int p) {")
         self.assertIn("if (g_fidStage == 3) {", open_body)
         click = self.body("void BOTC_DeclareClick (int p) {")

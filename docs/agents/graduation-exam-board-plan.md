@@ -1,4 +1,4 @@
-# 《毕业考试》民间剧本接入方案
+﻿# 《毕业考试》民间剧本接入方案
 
 返回 [role-index.md](role-index.md)、[game-flow.md](game-flow.md)；角色接入规范见 [roles.md](roles.md)，回归清单见 [regression.md](regression.md)。
 
@@ -35,7 +35,7 @@
     猜书生 / 猜醉酒 / 猜落难 / 戏法师 / 炼金术士 / 杂耍艺人 / 维齐尔的自动统计、哥布林自动判胜、异教领袖 20 秒全员投票都不出现），
     并给说书人一条私聊「…（本剧本需手动处理）」。`BOTC_PickChoose()` 的 mode 3 不再按板号提前收口，
     `BOTC_DeclareClick()` 不再对已公开死亡的玩家提前 return。
-    旧的「只发公聊声明」函数 `BOTC_ClaimManualDeclare()` 已整块删除，不再保留第二套路径。
+    旧的「只发公聊声明」函数 `BOTC_ClaimManualDeclare` 已整块删除，不再保留第二套路径。
   - 自动胜负结算被锁定：`BOTC_ShowWin()` 在 `g_manualWin` 为假时静默拦下（2026-12-25 起不再逐次提醒），
     必须由说书人在【宣布胜负】面板手动宣布（不借 `g_winLocked`，否则会把手动宣布一起挡掉）；
     提醒改为进入第 1 夜时整局一次，见下文 2026-12-25 条目。

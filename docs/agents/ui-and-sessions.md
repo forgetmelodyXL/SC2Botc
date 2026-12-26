@@ -1,4 +1,4 @@
-# 座位、UI、私聊与会话
+﻿# 座位、UI、私聊与会话
 
 返回 [AGENTS.md](../../AGENTS.md)。身份能力与昼夜规则见 [game-flow.md](game-flow.md)，角色接入见 [roles.md](roles.md)，回归清单见 [regression.md](regression.md)。
 
@@ -247,9 +247,19 @@
 - 点击放行：死后条目统一先走 `BOTC_DeathClaimEntryOK()` —— 公开死亡放行；已死但红叉未盖、
   或仍存活时各给一条明确提示，不进入声称流程。不再出现「按钮出现了却必然失败」。
 - 真实死亡 ≠ 公开死亡：已死但未公开宣布的玩家打开面板时，标题会说明「死后专属条目要等公开宣布后才能使用」。
+- 显示规则（2026-12-26）：① 面板默认只列本剧本实际存在的角色（`BOTC_BoardHasRole()`）；
+  失忆者（73）在场或自定义剧本（板 7）时 `amne` 为真，把全部声称 / 猜测入口都列出来。
+  ② 白天阶段、状态、冷却、每日 / 每局次数不再隐藏入口：猜落难、精神病患者、炼金术士、维齐尔、
+  猜书生、猜醉酒、猜角色、死后声称的月之子 / 呆瓜 / 精神病 / 猜落难都用过照留，
+  点击时由 `BOTC_PickChoose()` 的 mode 3 分支与各自的入口函数说明原因。
+  ③ 魔典上的【声称 / 猜测】**夜间整段隐藏**（同位置是【手动唤醒】），「对局未开始」「选座模式
+  （`BOTC_PmPickApply()`）」同样收起；白天（含提名 / 投票阶段、小提琴手讨论期）保持可见，
+  点击给出对应提示。没有独立的【死后声称】按钮：被公开宣布死亡后点同一个按钮，面板改列死后条目。
 - 板 18（毕业考试）沿用同一套控件（2026-12-26）：入口照常打开、选身份与座位照常、公聊声称照常，
   只有各入口末尾的自动判定由 `BOTC_ClaimManualSkip()` 静默跳过并私聊说书人「本剧本需手动处理」。
-- 回归守卫：`tools/tests/test_graduation_claim_entry.py`、`tools/tests/test_graduation_claim_manual.py`。
+- 回归守卫：`tools/tests/test_graduation_claim_entry.py`（单入口 / 互斥与板 18）、
+  `tools/tests/test_graduation_claim_manual.py`（板 18 只停自动判定）、
+  `tools/tests/test_claim_buttons_visible.py`（显示规则与点击原因）。
 
 ### 2.8 毕业考试（板 18）· 局内说书人工具入口关闭（2026-12-25）
 

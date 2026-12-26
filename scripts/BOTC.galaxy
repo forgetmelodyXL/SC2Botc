@@ -45180,13 +45180,13 @@ void BOTC_PickChoose (int ob, int idx) {
             BOTC_JugglerOpen(ob);        // 杂耍艺人：弹出公开猜测输入框（用户 2026-09-21）
         }
         if (idx == 84) {
-            // 【精神病患者的声称只能在提名阶段之前】（用户 2026-09-26）：提名环节开了就用不了
-            // 【公开死亡 · 亡骨魔保留能力】（用户 2026-12-26）：死后入口只对带保留能力标记的人显示；
-            //   这里再做一次点击兜底，不放行没有标记的死者。
-            if (BOTC_PublicDead(BOTC_PosOf(ob)) && !BOTC_CanDeathClaimRole(84, BOTC_PosOf(ob))) {
-                BOTC_NoticeSub(ob, "【精神病患者】你已被公开宣布死亡，且没有「保留能力」标记：死后不能再声称。");
+            // 【死后只有被亡骨魔保住能力的精神病患者能声称】（用户 2026-12-26）：入口现在对所有死亡玩家
+            //   都显示（面板不再按标记藏入口），所以改为点击时说明为什么用不了。
+            if (BOTC_SeatDead(BOTC_PosOf(ob)) && !BOTC_CanDeathClaimRole(84, BOTC_PosOf(ob))) {
+                BOTC_NoticeSub(ob, "你已经死了：只有能力被亡骨魔保住（带「保留能力」标记）的精神病患者，死后才能这样声称。");
                 return;
             }
+            // 【精神病患者的声称只能在提名阶段之前】（用户 2026-09-26）：提名环节开了就用不了
             if (g_phase != 0) {
                 BOTC_NoticeSub(ob, "【精神病患者】的声称只能在提名阶段之前用：现在提名环节已经开始了。");
                 return;
@@ -60380,15 +60380,18 @@ void BOTC_DeclareRender () {
     DialogControlSetVisible(g_declareBtn, PlayerGroupAll(), false);
     BOTC_WinAdminRender();
 
-    if (!g_started || g_isNight) {
+    if (!g_started) {
         return;
     }
-    // 【小提琴手（183）】比赛讨论 2 分钟内禁止所有角色使用声称 / 猜测（用户 2026-12-24）。
-    if (g_fidStage == 3) {
+    // 【夜间整段隐藏】（用户 2026-12-26）：魔典上【声称/猜测】与【手动唤醒】是同一个矩形，
+    //   夜间说书人这一格要摆【手动唤醒】，所以整个夜间阶段都不显示声称入口（白天照常常驻）。
+    if (g_isNight) {
         return;
     }
     // 【单入口】（用户 2026-12-26）：魔典上只保留一个【声称/猜测】按钮，存活与已公开死亡都用它。
     //   生死状态不再决定显示哪个按钮，只在点击条目时做放行判定（BOTC_DeclareOpen / BOTC_PickChoose）。
+    //   【白天按钮常驻】（用户 2026-12-26）：阶段 / 状态 / 冷却 / 每日次数都不隐藏按钮，
+    //   点了由各自处理函数给提示；小提琴手讨论期同样保留按钮，点击时提示比赛期间不能用。
     //   【p 是格子】（用户 2026-10-07）：这一圈按**格子**走（g_seatOn），所以"发给谁"用 g_who[p]、
     //   "谁在选目标"用 BOTC_DeclareBusyMode(g_who[p])（那两个都是客户端口径）。
     for (p = 1; p <= 13; p += 1) {
@@ -60760,7 +60763,6 @@ void BOTC_DeclareOpen (int p) {
     string s;
     string dwLabel;
     bool amne;
-    bool nom;
     bool dwOn;
     if (p < 1 || p > 13) {
         return;
@@ -60770,12 +60772,12 @@ void BOTC_DeclareOpen (int p) {
         BOTC_Notice(p, "【小提琴手】比赛讨论期间不能使用声称。");
         return;
     }
-    // 【失忆者（73）】在板子上时，显示全部角色的公开声称入口（失忆者可能拥有其中任何一个的能力）。
-    amne = BOTC_BoardHasRole(73);
-    // 【提名阶段只留特定入口】（用户 2026-11-14）：猎手 / 猜落难 / 哥布林 / 维齐尔保留；
-    //   造谣者、杂耍艺人、戏法师照常开放，但提交内容改为预输入，环节结束后才公布；
-    //   猜测入口（猜书生 / 猜醉酒 / 猜角色）保留；其余声称入口（精神病患者 / 炼金术士 / 异教领袖）收掉。
-    nom = (g_phase != 0);
+    // 【显示规则】（用户 2026-12-26）：默认只列本剧本里实际存在的角色；
+    //   失忆者（73）在板子上、或本来就是自定义剧本（板 7）时，全部声称 / 猜测入口都列出来
+    //   （失忆者可能拥有其中任何一个能力；自定义剧本由说书人自己裁定）。
+    //   阶段 / 状态 / 冷却 / 每日次数这类「暂时用不了」的条件**不再隐藏入口**，
+    //   入口一律留在面板上，点击时由各自的处理函数说明原因。
+    amne = (BOTC_BoardHasRole(73) || g_board == 7);
     g_pickMode[p] = 3;
     g_pickWho[p] = 0;
     BOTC_PickFilter(p, false);
@@ -60800,10 +60802,10 @@ void BOTC_DeclareOpen (int p) {
         k = 0;
         s = "";
         dq = BOTC_PosOf(p);
-        // 【恶魔想要死亡】死亡但未退出的真军团也能用；其他死后声称仍按原规则。
-        if (dq >= 2 && dq <= 13 && BOTC_RoleOnBoard(169)
-            && BOTC_DWAllowed(BOTC_SeatRealRole(dq))
-            && (BOTC_SeatRealRole(dq) == 94 || !BOTC_SeatDead(dq))) {
+        // 【恶魔想要死亡】死亡但未退出的真军团也能使用；其他死后声称仍按原规则。
+        //   【入口不再按角色藏】（用户 2026-12-26）：只要本剧本有戏子（改）就列出，
+        //   真实资格由 BOTC_DWOpenSelf 在点击时提示。
+        if (dq >= 2 && dq <= 13 && BOTC_RoleOnBoard(169)) {
             if (g_dwWant[dq]) {
                 dwLabel = "已求死";
             }
@@ -60816,28 +60818,30 @@ void BOTC_DeclareOpen (int p) {
             k = k + 1;
         }
         // 【月之子 / 呆瓜 · 所有死亡玩家均可声称】（用户 2026-11-23）：
-        //   不再限制只能在死亡公开的当天使用；每种声称每人每天一次，入口仍按剧本角色 / 失忆者列出。
-        if ((amne || BOTC_BoardHasRole(36)) && BOTC_CanDeathClaimRole(36, dq)) {
+        //   不再限制只能在死亡公开的当天使用；每种声称每人每天一次（点击时提示），入口按剧本角色 / 失忆者列出。
+        if (amne || BOTC_BoardHasRole(36)) {
             BOTC_DeclareSlot(p, 57, 36, k, g_roleName[36]);
             if (StringLength(s) > 0) { s = s + " / "; }
             s = s + g_roleName[36];
             k = k + 1;
         }
-        if ((amne || BOTC_BoardHasRole(63)) && BOTC_CanDeathClaimRole(63, dq)) {
+        if (amne || BOTC_BoardHasRole(63)) {
             BOTC_DeclareSlot(p, 58, 63, k, g_roleName[63]);
             if (StringLength(s) > 0) { s = s + " / "; }
             s = s + g_roleName[63];
             k = k + 1;
         }
-        if ((amne || BOTC_BoardHasRole(84)) && BOTC_CanDeathClaimRole(84, dq)) {
+        // 【精神病患者（84）】死后只有在能力被亡骨魔保住（token 79）时才能这样声称；
+        //   入口照常显示，点击时由 BOTC_PickChoose 说明原因（用户 2026-12-26）。
+        if (amne || BOTC_BoardHasRole(84)) {
             BOTC_DeclareSlot(p, 61, 84, k, g_roleName[84]);
             if (StringLength(s) > 0) { s = s + " / "; }
             s = s + g_roleName[84];
             k = k + 1;
         }
         // 【死亡爪牙也能猜落难】（用户 2026-11-02）：每人每天各一次（g_damselDone），
-        //   真正是否爪牙由 BOTC_DamselGuess 判定。
-        if ((amne || BOTC_BoardHasRole(82)) && !g_damselDone[p]) {
+        //   用掉后再点会提示（用户 2026-12-26），真正是否爪牙由 BOTC_DamselGuess 判定。
+        if (amne || BOTC_BoardHasRole(82)) {
             BOTC_DeclareSlot(p, 60, 82, k, "猜落难");
             if (StringLength(s) > 0) { s = s + " / "; }
             s = s + "猜落难";
@@ -60880,8 +60884,8 @@ void BOTC_DeclareOpen (int p) {
         s = s + g_roleName[58];
         k = k + 1;
     }
-    // 【猜落难】（82）：每人每天各一次，用过的入口直接藏掉（别人不受影响）。
-    if ((amne || BOTC_BoardHasRole(82)) && !g_damselDone[p]) {
+    // 【猜落难】（82）：入口始终留在面板上；每人每天一次，用过以后再点会提示原因（用户 2026-12-26）。
+    if (amne || BOTC_BoardHasRole(82)) {
         BOTC_DeclareSlot(p, 60, 82, k, "猜落难");
         if (StringLength(s) > 0) { s = s + " / "; }
         s = s + "猜落难";
@@ -60889,7 +60893,8 @@ void BOTC_DeclareOpen (int p) {
     }
     // 【说书人通过瘟疫医生拿到精神病患者（84）】（用户 2026-11-12）：这条能力是白天的公开声称，
     //   不能靠夜间【说书人：X】按钮结算 → 不显示夜间按钮，改由【声称/猜测】面板里的精神病患者入口发动。
-    if ((amne || BOTC_BoardHasRole(84) || (p == g_teller && g_pdRole == 85)) && !nom) {
+    //   【提名阶段不再藏入口】（用户 2026-12-26）：入口照常显示，点了提示「只能在提名阶段之前用」。
+    if (amne || BOTC_BoardHasRole(84) || (p == g_teller && g_pdRole == 85)) {
         BOTC_DeclareSlot(p, 61, 84, k, g_roleName[84]);
         if (StringLength(s) > 0) { s = s + " / "; }
         s = s + g_roleName[84];
@@ -60897,7 +60902,8 @@ void BOTC_DeclareOpen (int p) {
     }
     // 【炼金术士(95) × 间谍/寡妇/蛊雕/亡魂】：板子同时提供炼金术士与这几只时保留公开声称入口。
     //   【相克扩展】（用户 2026-12-25）：亡魂 180 / 蛊雕 162 同样开放「每次处决后公开猜测」。
-    if ((amne || BOTC_BoardHasRole(95)) && (amne || BOTC_BoardHasRole(18) || BOTC_BoardHasRole(75) || BOTC_BoardHasRole(162) || BOTC_BoardHasRole(180)) && !nom) {
+    //   【提名阶段不再藏入口】（用户 2026-12-26）：入口照常显示，点了提示提名阶段的限制。
+    if ((amne || BOTC_BoardHasRole(95)) && (amne || BOTC_BoardHasRole(18) || BOTC_BoardHasRole(75) || BOTC_BoardHasRole(162) || BOTC_BoardHasRole(180))) {
         BOTC_DeclareSlot(p, 62, 95, k, g_roleName[95]);
         if (StringLength(s) > 0) { s = s + " / "; }
         s = s + g_roleName[95];
@@ -60919,8 +60925,9 @@ void BOTC_DeclareOpen (int p) {
         s = s + g_roleName[106];
         k = k + 1;
     }
-    // 维齐尔：本轮有人被提名后开放，整个提名阶段都可声称；每个玩家本轮只能点一次。
-    if (BOTC_BoardHasRole(141) && g_phase >= 1 && g_phase <= 6 && g_vizierSeat >= 2 && !g_vizierClaimed[p]) {
+    // 维齐尔：入口只要本剧本有维齐尔就显示；「本轮有人被提名后 / 每个玩家本轮只能点一次」
+    //   改由点击时提示（用户 2026-12-26），不再按阶段直接藏掉入口。
+    if (amne || BOTC_BoardHasRole(141)) {
         BOTC_DeclareSlot(p, 55, 141, k, g_roleName[141]);
         if (StringLength(s) > 0) { s = s + " / "; }
         s = s + g_roleName[141];
@@ -60933,35 +60940,30 @@ void BOTC_DeclareOpen (int p) {
         k = k + 1;
     }
     // 【声称/猜测】（用户 2026-11-04）：第二行两个公开猜测入口。
-    //   正常剧本里板子上没有书生(152) / 解谜大师(109) 就不显示；板子上有失忆者(73) 时两个都显示。
+    //   正常剧本里板子上没有书生(152) / 解谜大师(109) 就不显示；板子上有失忆者(73) / 自定义剧本(板 7) 时都显示。
     //   其中只有猜书生、猜醉酒、全员追忆的猜角色算「猜测」，不占 15 秒声称冷却。
-    //   每人每局各一次，用过的入口直接藏掉。
+    //   每人每局各一次：用过的入口仍然保留，点了会提示已经用过（用户 2026-12-26）。
     q = 0;
     if (amne || BOTC_BoardHasRole(152)) {
-        if (!g_pedantGuessUsed[p]) {
-            BOTC_DeclareGuessSlot(p, 52, 152, q, "猜书生");
-            if (StringLength(s) > 0) { s = s + " / "; }
-            s = s + "猜书生";
-            q = q + 1;
-        }
+        BOTC_DeclareGuessSlot(p, 52, 152, q, "猜书生");
+        if (StringLength(s) > 0) { s = s + " / "; }
+        s = s + "猜书生";
+        q = q + 1;
     }
     if (amne || BOTC_BoardHasRole(109)) {
-        if (!g_puzzleGuessUsed[p]) {
-            BOTC_DeclareGuessSlot(p, 53, 109, q, "猜醉酒");
-            if (StringLength(s) > 0) { s = s + " / "; }
-            s = s + "猜醉酒";
-            q = q + 1;
-        }
+        BOTC_DeclareGuessSlot(p, 53, 109, q, "猜醉酒");
+        if (StringLength(s) > 0) { s = s + " / "; }
+        s = s + "猜醉酒";
+        q = q + 1;
     }
-    // 【全员追忆 · 猜角色】（用户 2026-11-06）：板子 13 独有入口，每天限一次，猜对后本局永久隐藏。
+    // 【全员追忆 · 猜角色】（用户 2026-11-06）：板子 13 独有入口，每天限一次，猜对后本局不再可用。
     //   槽位 51（固定入口，role 传 0 只是占位，真正的模式切换在 BOTC_PickChoose 里处理）。
+    //   【入口不再藏】（用户 2026-12-26）：每天用掉 / 已经猜对时照常显示，点了提示原因。
     if (g_board == 13 && p != g_teller && g_started) {
-        if (!g_guessRoleDone[p] && g_guessRoleDay[p] != g_dayNum) {
-            BOTC_DeclareGuessSlot(p, 51, 0, q, "猜角色");
-            if (StringLength(s) > 0) { s = s + " / "; }
-            s = s + "猜角色";
-            q = q + 1;
-        }
+        BOTC_DeclareGuessSlot(p, 51, 0, q, "猜角色");
+        if (StringLength(s) > 0) { s = s + " / "; }
+        s = s + "猜角色";
+        q = q + 1;
     }
     // 【暴乱×镇长】（2026-12-18）：提名链任意时刻，活着的镇长可以在声称面板里停止提名链。
     //   槽位 50 与戏子（改）共用；169 与 181 互斥，所以实际游戏里不会同时出现。
