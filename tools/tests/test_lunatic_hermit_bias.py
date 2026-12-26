@@ -745,7 +745,7 @@ class LunaticHelperRecipientTests(unittest.TestCase):
         seq = h.seat_messages(6)
         self.assertEqual(len(seq), 2)
         self.assertEqual(seq[0], "【信息】你得知座位4是疯子。")
-        self.assertIn("座位9,座位10", seq[1])
+        self.assertEqual(seq[1], "【信息】疯子得知「座位9,座位10 是爪牙」。")
 
     def test_demon_gets_no_fake_minion_seats(self) -> None:
         h = self.build()
@@ -764,7 +764,9 @@ class LunaticHelperRecipientTests(unittest.TestCase):
         h = self.build()
         h.funcs["BOTC_LunInfoAddFake"](4, "座位5是提线木偶")
         self.assertIn("【信息】你得知座位5是提线木偶。", h.seat_messages(4))
-        self.assertTrue(any("座位5是提线木偶" in m for m in h.seat_messages(6)))
+        self.assertEqual(
+            h.seat_messages(6), ["【信息】疯子得知「座位5是提线木偶」。"]
+        )
 
     def test_identity_is_sent_only_once(self) -> None:
         h = self.build()
@@ -788,6 +790,58 @@ class LunaticHelperRecipientTests(unittest.TestCase):
         h.scope["g_legacyOn"].set(175, True)
         h.call("BOTC_LunaticInfo")
         self.assertEqual(h.seat_messages(6), [])
+
+
+class LunaticHelperShareTextTests(unittest.TestCase):
+    """转发文案只剥一层前缀（2026-12-26）。
+
+    Galaxy 的 StringLength / StringSub 按 UTF-8 字节算；以前写死 `StringSub(core, 1, 10)`
+    是字符数思路，前缀判断永远不成立，实机会输出「疯子得知「【信息】你得知…」」双层包装。
+    """
+
+    def share(self, body: str) -> str:
+        return BiasHarness().funcs["BOTC_LunInfoShareText"](body)
+
+    def test_strips_the_info_prefix(self) -> None:
+        self.assertEqual(
+            self.share("【信息】你得知座位5 是爪牙。"),
+            "【信息】疯子得知「座位5 是爪牙」。",
+        )
+
+    def test_strips_the_bare_info_prefix(self) -> None:
+        self.assertEqual(
+            self.share("【信息】座位8 是疯子。"),
+            "【信息】疯子得知「座位8 是疯子」。",
+        )
+
+    def test_keeps_bodies_without_prefix(self) -> None:
+        self.assertEqual(
+            self.share("座位9是爪牙。"),
+            "【信息】疯子得知「座位9是爪牙」。",
+        )
+
+    def test_accepts_bodies_without_trailing_period(self) -> None:
+        self.assertEqual(
+            self.share("【信息】你得知座位5 是爪牙"),
+            "【信息】疯子得知「座位5 是爪牙」。",
+        )
+
+    def test_output_has_exactly_one_wrapper(self) -> None:
+        out = self.share("【信息】你得知座位5 是爪牙。")
+        self.assertEqual(out.count("【信息】"), 1, out)
+        self.assertEqual(out.count("疯子得知"), 1, out)
+        self.assertNotIn("你得知", out)
+        self.assertNotIn("?", out)
+
+    def test_empty_body(self) -> None:
+        self.assertEqual(self.share(""), "")
+
+    def test_wiring_uses_byte_length_prefix_compare(self) -> None:
+        body = function_body("BOTC_LunInfoShareText")
+        self.assertNotIn("StringSub(core, 1, 10)", body)
+        self.assertNotIn("StringSub(core, 1, 4)", body)
+        self.assertIn('StringLength("【信息】你得知")', body)
+        self.assertIn('StringSub(core, 1, plen) == "【信息】你得知"', body)
 
 
 class LunaticHelperWiringTests(unittest.TestCase):
@@ -825,6 +879,21 @@ class LunaticHelperWiringTests(unittest.TestCase):
 
     def test_identity_flag_is_reset_per_game(self) -> None:
         self.assertIn("g_lunIdentityToMinions = false;", function_body("BOTC_ResetGameVars"))
+
+    def test_public_announcement_is_one_short_sentence(self) -> None:
+        # 公屏不展开三步细节，只报一句结论；自定义剧本页点选时同一句。
+        sentence = '"疯子获得的爪牙 / 提线木偶信息，所有的爪牙也会同时得知。"'
+        for name in ("BOTC_LegacyAnnounce", "BOTC_CustomToggle"):
+            body = function_body(name)
+            self.assertIn(sentence, body, name)
+            self.assertNotIn("首夜所有爪牙", body, name)
+            self.assertNotIn("所有真恶魔和真爪牙", body, name)
+
+    def test_teller_notice_keeps_details_without_the_old_claim(self) -> None:
+        # 说书人私聊说明保留细节，但不得再复述「所有真恶魔和真爪牙也会同时得知」。
+        body = function_body("BOTC_LegacyRowToggle")
+        self.assertNotIn("所有真恶魔和真爪牙", body)
+        self.assertIn("恶魔不再收假爪牙座位", body)
 
 
 if __name__ == "__main__":

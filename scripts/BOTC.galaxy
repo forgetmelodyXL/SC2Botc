@@ -21591,10 +21591,11 @@ void BOTC_LegacyAnnounce () {
             }
         }
     }
-    // 【私货商人·疯子助手（175）】（用户 2026-12-04，2026-12-14 修订）：
-    //   含任意数量自定义角色时，只要添加就正常发送开局公告，不再做阻挡检测。
+    // 【私货商人·疯子助手（175）】（用户 2026-12-04，2026-12-14 / 2026-12-26 修订）：
+    //   含任意数量自定义角色时，只要添加就正常发送开局公告，不再做阻挡检测；
+    //   公屏只报一句结论，不展开三步细节（细节见说书人私聊说明）。
     if (g_legacyOn[175]) {
-        BOTC_PubAnnounceWrap("【私货商人·疯子助手】", "首夜所有爪牙（提线木偶除外）先得知疯子本人的座位，再得知疯子被告知的假爪牙 / 假提线木偶座位；恶魔不再收到疯子的假爪牙座位。");
+        BOTC_PubAnnounceWrap("【私货商人·疯子助手】", "疯子获得的爪牙 / 提线木偶信息，所有的爪牙也会同时得知。");
     }
     // 【灯神（176）· 开局公开相克规则】（用户 2026-12-23）：板子上带灯神时，把归属灯神
     //   （g_jinxOwner == 176）、且按当前剧本 / 在场角色过滤后可见的相克词条逐条播到公聊，
@@ -74686,21 +74687,34 @@ void BOTC_LunInfoFlush () {
 // 【疯子助手（175）· 转发文案】（用户 2026-12-14 定稿，2026-12-26 抽出复用）：
 //   把疯子收到的「【信息】你得知X。」改成「【信息】疯子得知「X」。」，复用【信息】绿色系统行渲染，
 //   但把主体换成「疯子得知」，让收件人一眼认出这是疯子助手同步的情报。
+//   【按字节切口】（用户 2026-12-26）：Galaxy 的 StringLength / StringSub 按 UTF-8 字节算，
+//   以前写死 StringSub(core, 1, 10) / (1, 4) 是字符数思路，前缀判断永远不成立，
+//   转发出来是「【信息】疯子得知「【信息】你得知X。」。」双层包装。
+//   这里改成「用同一段字面量取字节长度再比前缀 / 去句末句号」，保证只剥一层。
 string BOTC_LunInfoShareText (string body) {
+    int n;
+    int plen;
     string core;
     core = body;
-    if (StringLength(core) <= 0) {
+    n = StringLength(core);
+    if (n <= 0) {
         return "";
     }
-    if (StringSub(core, 1, 10) == "【信息】你得知") {
-        core = StringSub(core, 8, StringLength(core) - 7);
+    plen = StringLength("【信息】你得知");
+    if (n >= plen && StringSub(core, 1, plen) == "【信息】你得知") {
+        core = StringSub(core, plen + 1, n);
     }
-    else if (StringSub(core, 1, 4) == "【信息】") {
-        core = StringSub(core, 5, StringLength(core) - 4);
+    else {
+        plen = StringLength("【信息】");
+        if (n >= plen && StringSub(core, 1, plen) == "【信息】") {
+            core = StringSub(core, plen + 1, n);
+        }
     }
-    // 去掉结尾句号，后面统一补「。」
-    if (StringLength(core) > 0 && StringSub(core, StringLength(core) - 1, StringLength(core)) == "。") {
-        core = StringSub(core, 1, StringLength(core) - 1);
+    // 去掉结尾句号（3 字节），后面统一补「。」；只按完整单元切，不落在半个字上。
+    n = StringLength(core);
+    plen = StringLength("。");
+    if (n > plen && StringSub(core, n - plen + 1, n) == "。") {
+        core = StringSub(core, 1, n - plen);
     }
     return "【信息】疯子得知「" + core + "」。";
 }
@@ -116854,7 +116868,7 @@ void BOTC_CustomToggle (int i) {
     }
     // 【疯子助手（175）】（用户 2026-12-04）：自定义剧本页面点选时公屏播报 + 自动换行
     if (r == 175) {
-        BOTC_PubAnnounceWrap("【疯子助手】", "首夜先让全场爪牙（提线木偶除外）知道疯子本人的座位，再把疯子被告知的假爪牙 / 假提线木偶座位发给这些爪牙；恶魔不再收假爪牙座位，提线木偶本人和疯子本人不重复收。");
+        BOTC_PubAnnounceWrap("【私货商人·疯子助手】", "疯子获得的爪牙 / 提线木偶信息，所有的爪牙也会同时得知。");
     }
     BOTC_CustomRender();
     // 【暴风捕手（113）】（用户 2026-10-10）：加他的时候直接进「点一个角色」模式 —— 那一个角色就是他保护的对象

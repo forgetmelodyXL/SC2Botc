@@ -155,7 +155,8 @@
 - 恶魔在正常夜序里由 `BOTC_NotifyDemonsLunatic()` 得知「谁是疯子」，属于原有环节，开后门 / 三步口径都不得改写或删除它。
 - 收件人统一走 `BOTC_LunInfoMinionSeat()`：team=2、非提线木偶（93）、非疯子本人 / 认知偏差隐士；说书人填的假疯子（kind 23）只经 `BOTC_LunInfoSeatSend()` 发给疯子本人，不得转发给爪牙与恶魔。
 - 一局一次由 `g_lunIdentityToMinions` 收口（`BOTC_ResetGameVars()` 清零）；军团支线也补调 `BOTC_LunIdentityToMinions()`，多余调用不会重发。
-- 覆盖见 `tools/tests/test_lunatic_hermit_bias.py` 的 `LunaticHelperRecipientTests` / `LunaticHelperWiringTests`。
+- 转发文案只剥一层（2026-12-26）：`BOTC_LunInfoShareText()` 必须用 `StringLength("【信息】你得知")` 这类字节长度比前缀，不能写死字符数切口；输出只能是「【信息】疯子得知「…」。」，出现「疯子得知「【信息】你得知…」」双层包装即回归。
+- 覆盖见 `tools/tests/test_lunatic_hermit_bias.py` 的 `LunaticHelperRecipientTests` / `LunaticHelperShareTextTests` / `LunaticHelperWiringTests`。
 
 ### 不在场身份 · 发放给所有隐士（2026-12-23）
 
