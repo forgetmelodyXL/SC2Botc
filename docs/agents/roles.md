@@ -123,6 +123,11 @@
   自动唤醒排序分也改成 ×100，详见 [custom-night-order-plan.md](custom-night-order-plan.md)。
 - 接入能力总表文本、详情页文本、关键词、身份图、夜序图和相克说明。
 - 新 token 同步 `g_tokName`、`g_tokShort`、`g_tokIcon`、`g_tokRole`。
+- 自定义剧本（板 7）的通用毒醉：token 230「中毒（通用）」/ 231「醉酒（通用）」，
+  `g_tokRole = -1`、空图标（只显示文字），说书人可放在任意座位；面板 / 魔典 / 圆桌
+  统一按 `g_board == 7` 放行（`BOTC_TokVisibleFor` / `BOTC_TokHidden` / `BOTC_IsHiddenTok`），
+  生效判定接入 `BOTC_TokIsImpairTok` / `BOTC_SeatIsPoisonedOther` / `BOTC_SeatIsDrunkRaw`，
+  换板子 / 换局由 `BOTC_GrimClearAllRows()` 清空。
 - 认知偏差整包现在有 5 类：酒鬼 14（token 8）、疯子 38（49）、提线木偶 93（118）、悟道者 118（140）、
   隐士 174（179）。`BOTC_CogTokOf()` / `BOTC_PutCogCover()` 负责换身份时整包跟走，
   新增一类必须同时接入这两个函数，并补 `BOTC_TokHidden` / `BOTC_IsHiddenTok` 的显示口径。

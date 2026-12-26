@@ -464,6 +464,39 @@ class TokenScriptScopeTests(unittest.TestCase):
         self.assertFalse(h.hidden(22))     # 通用夜间死亡
         self.assertFalse(h.hidden(224))    # 通用失去能力
 
+    def test_generic_impair_tokens_only_visible_in_custom_script(self) -> None:
+        """【通用中毒 230 / 通用醉酒 231】只在自定义剧本（板 7）出现，其它剧本不列也不画。"""
+        custom = TokenHarness(board=7, roles=[5, 21])
+        official = TokenHarness(board=1, roles=list(range(22)))
+        for t in (230, 231):
+            with self.subTest(token=t, board=7):
+                self.assertFalse(custom.hidden(t))
+                self.assertTrue(custom.visible(t))
+            with self.subTest(token=t, board=1):
+                self.assertTrue(official.hidden(t))
+                self.assertFalse(official.visible(t))
+
+    def test_generic_impair_tokens_are_text_only_universal(self) -> None:
+        """两枚通用毒醉 token 不用图标、不绑角色，且登记进中毒 / 醉酒判定清单。"""
+        text = load_script()
+        names, roles = token_table()
+        self.assertEqual(names[230], "中毒（通用）")
+        self.assertEqual(names[231], "醉酒（通用）")
+        self.assertEqual(roles[230], -1)
+        self.assertEqual(roles[231], -1)
+        for t in (230, 231):
+            with self.subTest(token=t):
+                self.assertRegex(text, rf'g_tokIcon\[{t}\]\s*=\s*""')
+        impair = function_body("BOTC_TokIsImpairTok")
+        self.assertIn("t == 230", impair)
+        self.assertIn("t == 231", impair)
+
+    def test_generic_impair_tokens_are_cleared_with_all_rows(self) -> None:
+        """换板子 / 换局走 BOTC_GrimClearAllRows：256 个槽全清，新槽不会残留到下一局。"""
+        body = function_body("BOTC_GrimClearAllRows")
+        self.assertIn("k < 256", body)
+        self.assertIn("g_tokOn[(((ob * 14) + t) * 256) + k] = false", body)
+
     def test_internal_and_empty_slots_stay_hidden(self) -> None:
         h = TokenHarness(board=1, roles=list(range(22)))
         for t in (18, 212, 222, 200, 219):

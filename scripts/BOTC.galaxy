@@ -36702,6 +36702,14 @@ g_tokName[119] = "即将被处决（军团）"; g_tokShort[119] = "即将被处�
     //   不使用图标（与通用 224 一样只显示文字），也不由系统自动放置。
     g_tokName[229] = "失去能力（骗人精）"; g_tokShort[229] = "失去能力"; g_tokIcon[229] = ""; g_tokRole[229] = 182;
 
+    // 【通用中毒 230 / 通用醉酒 231】（用户 2026-12-26）：自定义剧本（板 7）里说书人可把这两枚
+    //   放在任意玩家座位上，用来标记自制角色造成的中毒 / 醉酒；不使用图标（只显示文字）。
+    //   g_tokRole = -1（通用），但面板 / 魔典 / 圆桌都只在 g_board == 7 时放行（见 BOTC_TokVisibleFor /
+    //   BOTC_TokHidden / BOTC_IsHiddenTok）；换板子或换局由 BOTC_GrimClearAllRows() 统一清空。
+    //   生效判定照现有中毒 / 醉酒口径接入 BOTC_TokIsImpairTok / BOTC_SeatIsPoisonedOther / BOTC_SeatIsDrunkRaw。
+    g_tokName[230] = "中毒（通用）"; g_tokShort[230] = "中毒"; g_tokIcon[230] = ""; g_tokRole[230] = -1;
+    g_tokName[231] = "醉酒（通用）"; g_tokShort[231] = "醉酒"; g_tokIcon[231] = ""; g_tokRole[231] = -1;
+
     // 【token 面板排序】名字全部登记完之后生成一次：按用户指定的置顶顺序，其余名称升序
     BOTC_TokOrderBuild();
 
@@ -48939,6 +48947,11 @@ bool BOTC_TokHidden (int t, int ob) {
     if (t == 212 || t == 222) {
         return true;
     }
+    // 【通用中毒 230 / 通用醉酒 231】（用户 2026-12-26）：只在自定义剧本（板 7）里显示；
+    //   其它剧本一律不画（换板子 / 换局本来就会经 BOTC_GrimClearAllRows 清空，这里再兜一层）。
+    if (t == 230 || t == 231) {
+        return g_board != 7;
+    }
     // 222「革命者同伴」只供 BOTC_RevTokSync / 换位与配对逻辑内部使用，不在魔典或圆桌显示。
     // 119 由军团结算自动维护；这里允许已放置的标记在圆桌上显示。
     // 面板候选由 BOTC_TokVisibleFor 隐藏，手动切换由 BOTC_TokToggleAt 拦截。
@@ -49033,6 +49046,11 @@ bool BOTC_IsHiddenTok (int t) {
     // 【死人票 · 投票标记 212】与革命者同伴 222 均为内部记账，所有人（含说书人）都不可见。
     if (t == 212 || t == 222) {
         return true;
+    }
+    // 【通用中毒 230 / 通用醉酒 231】（用户 2026-12-26）：圆桌小格 / 魔典座位列表同样只在
+    //   自定义剧本（板 7）里画；其它剧本不显示。
+    if (t == 230 || t == 231) {
+        return g_board != 7;
     }
     // 【盘璇（蛊雕）200】只用来记蛊雕的飞行坐标，圆桌小格和魔典座位列表都不画（用户 2026-12-07）。
     if (t == 200) {
@@ -52723,13 +52741,15 @@ bool BOTC_AtheistImpairImmune (int q) {
 //     125 传教士 / 177 梼杌 / 224 失去能力属于「失去能力」，不是中毒 / 醉酒，也不在这里。
 bool BOTC_TokIsImpairTok (int t) {
     if (t == 7 || t == 63 || t == 80 || t == 81 || t == 85 || t == 96
-            || t == 120 || t == 138 || t == 169 || t == 178 || t == 198) {
-        return true;                      // 中毒
+            || t == 120 || t == 138 || t == 169 || t == 178 || t == 198
+            || t == 230) {
+        return true;                      // 中毒（230 = 自定义剧本的通用中毒）
     }
     if (t == 24 || t == 53 || t == 54 || t == 55 || t == 59 || t == 60 || t == 61
             || t == 62 || t == 82 || t == 90 || t == 126 || t == 129 || t == 136
-            || t == 142 || t == 144 || t == 164 || t == 196 || t == 217) {
-        return true;                      // 醉酒
+            || t == 142 || t == 144 || t == 164 || t == 196 || t == 217
+            || t == 231) {
+        return true;                      // 醉酒（231 = 自定义剧本的通用醉酒）
     }
     return false;
 }
@@ -52876,6 +52896,10 @@ bool BOTC_SeatIsDrunkRaw (int q) {
         return true;                      // 【变脸师】临时显示的「酒鬼」不算真身（用户 2026-11-13）
     }
     if (g_tokOn[(((g_teller * 14) + q) * 256) + 24]) {
+        return true;
+    }
+    // 【通用醉酒 231】（用户 2026-12-26）：自定义剧本里说书人手动放的「醉酒（通用）」。
+    if (g_tokOn[(((g_teller * 14) + q) * 256) + 231]) {
         return true;
     }
     // 【戏子（改）（169）】善良醉酒 token
@@ -53359,13 +53383,13 @@ bool BOTC_SeatIsPoisonedOther (int q) {
             // 这份中毒是某个恶魔座位造成的 → 被保护挡掉，下面不再把它算进中毒
         }
         else {
-            if (g_tokOn[(((g_teller * 14) + q) * 256) + 7] || g_tokOn[(((g_teller * 14) + q) * 256) + 85] || g_tokOn[(((g_teller * 14) + q) * 256) + 96] || g_tokOn[(((g_teller * 14) + q) * 256) + 169] || g_tokOn[(((g_teller * 14) + q) * 256) + 178] || g_tokOn[(((g_teller * 14) + q) * 256) + 198]) {
+            if (g_tokOn[(((g_teller * 14) + q) * 256) + 7] || g_tokOn[(((g_teller * 14) + q) * 256) + 85] || g_tokOn[(((g_teller * 14) + q) * 256) + 96] || g_tokOn[(((g_teller * 14) + q) * 256) + 169] || g_tokOn[(((g_teller * 14) + q) * 256) + 178] || g_tokOn[(((g_teller * 14) + q) * 256) + 198] || g_tokOn[(((g_teller * 14) + q) * 256) + 230]) {
                 return true;
             }
         }
         return false;
     }
-    return (g_tokOn[(((g_teller * 14) + q) * 256) + 7] || g_tokOn[(((g_teller * 14) + q) * 256) + 85] || g_tokOn[(((g_teller * 14) + q) * 256) + 96] || g_tokOn[(((g_teller * 14) + q) * 256) + 169] || g_tokOn[(((g_teller * 14) + q) * 256) + 178] || g_tokOn[(((g_teller * 14) + q) * 256) + 198]);
+    return (g_tokOn[(((g_teller * 14) + q) * 256) + 7] || g_tokOn[(((g_teller * 14) + q) * 256) + 85] || g_tokOn[(((g_teller * 14) + q) * 256) + 96] || g_tokOn[(((g_teller * 14) + q) * 256) + 169] || g_tokOn[(((g_teller * 14) + q) * 256) + 178] || g_tokOn[(((g_teller * 14) + q) * 256) + 198] || g_tokOn[(((g_teller * 14) + q) * 256) + 230]);
 }
 
 // 【「中毒（痢蛭）120」现在算不算数】（用户 2026-10-11）：官网口径 ——
@@ -119884,6 +119908,11 @@ bool BOTC_TokVisibleFor (int ob, int t) {
     // 【即将被处决（军团）119】：只由军团结算自动维护，说书人面板始终隐藏，包括伪造魔典。
     if (t == 119 && ob == g_teller) {
         return false;
+    }
+    // 【通用中毒 230 / 通用醉酒 231】（用户 2026-12-26）：只在自定义剧本（板 7）的 token 面板里列出；
+    //   伪造魔典面板也不给其它剧本放行，避免出现用不上的通用毒醉项。
+    if (t == 230 || t == 231) {
+        return g_board == 7;
     }
     // 【伪造魔典 token 面板】（用户 2026-11-07）：伪造面板列全部具名 token，不按板子过滤。
     if (g_tokFake) {
