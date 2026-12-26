@@ -1,6 +1,7 @@
-"""全体指认（功能二）回归检查（2026-12-22）。
+"""全体指认（功能二）回归检查（2026-12-22；2026-12-26 增加 5 秒公聊预告）。
 
 覆盖：
+  0. 点按钮先在公聊预告「5 秒后开始」，5 秒（10 拍）后才进 10 秒倒计时（2026-12-26）；
   1. 说书人工具面板入口 → 10 秒倒计时 → 存活玩家点「别的玩家」（不能点自己）；
   2. 结束后公聊按得票数从高到低公布，0 票不显示，公聊不公布谁投给谁，明细只进日志；
   3. 纯记录：不触发任何角色能力、不改胜负与状态；
@@ -148,6 +149,7 @@ class _Env:
             "g_cultOn": False,
             "g_boomVoteOn": False,
             "g_pointOn": False,
+            "g_pointWaitSec": 0,
             "g_fidStage": 0,
             "g_pointVote": Array(14, "g_pointVote"),
             "g_pointCount": Array(14, "g_pointCount"),
@@ -197,6 +199,8 @@ class _Env:
             "TimerStart": lambda t, sec, rep, kind: self.timers.append(sec),
             "PlayerGroupAll": lambda: 0,
             "PlayerGroupSingle": lambda p: p,
+            # 5 秒预告数完后由 tick 调进真正的 10 秒倒计时
+            "BOTC_PointBegin": lambda: self.run("BOTC_PointBegin", [], []),
         }
 
     def _stop_timer(self, t) -> None:
@@ -208,7 +212,18 @@ class _Env:
         )
 
     def start(self):
+        """点【全体指认】按钮：只发 5 秒公聊预告。"""
         self.run("BOTC_PointStart", [], [])
+
+    def tick(self):
+        """0.5 秒一拍：推进 5 秒预告。"""
+        self.run("BOTC_PointWaitTick", [], [])
+
+    def begin(self, seconds: int = 5):
+        """点到预告走完、正式进入 10 秒倒计时。"""
+        self.start()
+        for _ in range(seconds * 2):
+            self.tick()
 
     def pick(self, p: int, q: int):
         self.run("BOTC_PointPick", ["p", "q"], [p, q])
@@ -218,19 +233,76 @@ class _Env:
 
 
 class MassPointingStartTests(unittest.TestCase):
-    """发起与边界。"""
+    """发起、5 秒预告与边界。"""
 
-    def test_start_opens_ten_second_countdown(self) -> None:
+    def test_click_announces_five_second_notice(self) -> None:
         env = _Env()
         env.start()
+        self.assertEqual(len(env.public), 1, "先用公聊提醒全场")
+        self.assertIn("5 秒后开始全体指认", env.public[0])
+        self.assertIn("魔典上选择你指认的玩家座位", env.public[0])
+        self.assertEqual(env.scope["g_pointWaitSec"], 10, "10 拍 = 5 秒")
+        self.assertFalse(env.scope["g_pointOn"], "预告期间还没进入指认")
+        self.assertEqual(env.timers, [], "预告期间不能起 10 秒倒计时")
+        self.assertEqual(env.grim_shown, {}, "预告期间不能先打开魔典")
+
+    def test_countdown_starts_only_after_five_seconds(self) -> None:
+        env = _Env()
+        env.begin()
         self.assertTrue(env.scope["g_pointOn"])
-        self.assertEqual(env.timers, [10], "固定 10 秒倒计时")
+        self.assertEqual(env.timers, [10], "5 秒预告结束后才是原来的 10 秒倒计时")
+        self.assertEqual(env.scope["g_pointWaitSec"], 0)
         self.assertEqual(env.scope["g_pointVote"].get(2), 0)
         self.assertIn(2, env.grim_shown, "要给在座存活玩家打开魔典才能点座位")
 
-    def test_repeat_click_does_not_stack(self) -> None:
+    def test_wait_tick_decrements_one_half_second(self) -> None:
         env = _Env()
         env.start()
+        env.tick()
+        self.assertEqual(env.scope["g_pointWaitSec"], 9)
+        self.assertFalse(env.scope["g_pointOn"], "只过 0.5 秒，还不到指认")
+        for _ in range(9):
+            env.tick()
+        self.assertTrue(env.scope["g_pointOn"])
+
+    def test_pick_ignored_during_wait(self) -> None:
+        env = _Env()
+        env.start()
+        env.pick(2, 5)
+        self.assertEqual(env.scope["g_pointVote"].get(2), 0, "预告期间点座位不记账")
+
+    def test_repeat_click_during_wait_does_not_restack(self) -> None:
+        env = _Env()
+        env.start()
+        env.tick()
+        env.start()
+        self.assertEqual(env.scope["g_pointWaitSec"], 9, "重复点击不能重置 5 秒预告")
+        self.assertEqual(len(env.public), 1, "不能重复播公聊预告")
+        self.assertIn("5 秒预告还在进行", env.notices[-1])
+
+    def test_cancelled_when_conditions_change_during_wait(self) -> None:
+        env = _Env()
+        env.start()
+        env.scope["g_isNight"] = True
+        for _ in range(10):
+            env.tick()
+        self.assertFalse(env.scope["g_pointOn"], "预告期间入夜就作废")
+        self.assertEqual(env.timers, [], "不能起 10 秒倒计时")
+        self.assertEqual(env.grim_shown, {}, "不能打开魔典")
+        self.assertIn("条件已变化", env.notices[-1])
+
+    def test_cancelled_when_nomination_starts_during_wait(self) -> None:
+        env = _Env()
+        env.start()
+        env.scope["g_phase"] = 4
+        for _ in range(10):
+            env.tick()
+        self.assertFalse(env.scope["g_pointOn"])
+        self.assertEqual(env.timers, [])
+
+    def test_repeat_click_does_not_stack(self) -> None:
+        env = _Env()
+        env.begin()
         env.pick(2, 5)
         env.start()
         self.assertEqual(len(env.timers), 1, "重复点击不能重新起倒计时")
@@ -242,6 +314,8 @@ class MassPointingStartTests(unittest.TestCase):
         env.scope["g_started"] = False
         env.start()
         self.assertFalse(env.scope["g_pointOn"])
+        self.assertEqual(env.scope["g_pointWaitSec"], 0, "条件不满足时不发预告")
+        self.assertEqual(env.public, [])
         self.assertEqual(env.timers, [])
 
     def test_rejected_at_night(self) -> None:
@@ -249,6 +323,7 @@ class MassPointingStartTests(unittest.TestCase):
         env.scope["g_isNight"] = True
         env.start()
         self.assertFalse(env.scope["g_pointOn"])
+        self.assertEqual(env.scope["g_pointWaitSec"], 0)
         self.assertIn("只在白天", env.notices[-1])
 
     def test_rejected_in_private_chat_stage(self) -> None:
@@ -263,17 +338,19 @@ class MassPointingStartTests(unittest.TestCase):
         env.scope["g_phase"] = 4
         env.start()
         self.assertFalse(env.scope["g_pointOn"])
+        self.assertEqual(env.scope["g_pointWaitSec"], 0)
 
     def test_rejected_while_bomb_vote_running(self) -> None:
         env = _Env()
         env.scope["g_boomVoteOn"] = True
         env.start()
         self.assertFalse(env.scope["g_pointOn"])
+        self.assertEqual(env.scope["g_pointWaitSec"], 0)
 
     def test_allowed_in_free_nomination_stage(self) -> None:
         env = _Env()
         env.scope["g_phase"] = 1
-        env.start()
+        env.begin()
         self.assertTrue(env.scope["g_pointOn"])
 
 
@@ -282,35 +359,35 @@ class MassPointingPickTests(unittest.TestCase):
 
     def test_pick_records_by_logical_seat(self) -> None:
         env = _Env()
-        env.start()
+        env.begin()
         env.pick(3, 6)
         self.assertEqual(env.scope["g_pointVote"].get(3), 6)
         self.assertIn("座位6", env.notices[-1])
 
     def test_cannot_point_at_self(self) -> None:
         env = _Env()
-        env.start()
+        env.begin()
         env.pick(4, 4)
         self.assertEqual(env.scope["g_pointVote"].get(4), 0)
         self.assertIn("不能指认自己", env.notices[-1])
 
     def test_repick_overwrites(self) -> None:
         env = _Env()
-        env.start()
+        env.begin()
         env.pick(2, 5)
         env.pick(2, 7)
         self.assertEqual(env.scope["g_pointVote"].get(2), 7, "只记最后一票")
 
     def test_dead_player_cannot_point(self) -> None:
         env = _Env(dead=(3,))
-        env.start()
+        env.begin()
         env.pick(3, 5)
         self.assertEqual(env.scope["g_pointVote"].get(3), 0)
         self.assertIn("存活玩家", env.notices[-1])
 
     def test_cannot_point_at_empty_seat(self) -> None:
         env = _Env(seats=(2, 3, 4, 5))
-        env.start()
+        env.begin()
         env.pick(2, 9)
         self.assertEqual(env.scope["g_pointVote"].get(2), 0)
         self.assertIn("在座", env.notices[-1])
@@ -326,7 +403,7 @@ class MassPointingEndTests(unittest.TestCase):
 
     def _run_votes(self) -> _Env:
         env = _Env()
-        env.start()
+        env.begin()
         env.pick(2, 5)
         env.pick(3, 5)
         env.pick(4, 6)
@@ -361,7 +438,7 @@ class MassPointingEndTests(unittest.TestCase):
 
     def test_all_zero_votes_gives_one_hint(self) -> None:
         env = _Env()
-        env.start()
+        env.begin()
         env.end()
         self.assertEqual(env.vote_lines, [], "0 票不公布票数")
         self.assertTrue(env.public, "要给一句提示")
@@ -369,7 +446,7 @@ class MassPointingEndTests(unittest.TestCase):
 
     def test_vote_to_left_player_is_dropped(self) -> None:
         env = _Env()
-        env.start()
+        env.begin()
         env.pick(2, 6)
         env.seat_on.set(6, False)      # 中途退出：按座位实时计算
         env.end()
@@ -394,7 +471,7 @@ class MassPointingGrimRestoreTests(unittest.TestCase):
         env = _Env()
         env.grim_on.set(2, True)       # 座位 2 本来就在看魔典
         env.grim_on.set(3, False)      # 座位 3 原本关着
-        env.start()
+        env.begin()
         self.assertTrue(env.grim_on.get(2) and env.grim_on.get(3), "指认期间两个人都要能点座位")
         env.end()
         self.assertTrue(env.grim_on.get(2), "原本开着魔典的人结束后仍然开着")
@@ -403,14 +480,14 @@ class MassPointingGrimRestoreTests(unittest.TestCase):
     def test_keeps_grim_open_during_nomination(self) -> None:
         env = _Env()
         env.scope["g_phase"] = 1       # 提名阶段魔典本来就是强制打开的
-        env.start()
+        env.begin()
         env.end()
         self.assertTrue(env.grim_on.get(3), "提名阶段不能替玩家把魔典关掉")
 
     def test_teller_seat_not_closed(self) -> None:
         env = _Env(seats=(1, 2, 3))
         env.who.set(1, TELLER)
-        env.start()
+        env.begin()
         env.end()
         self.assertNotIn(TELLER, env.grim_shown, "说书人自己那一格不由指认开关")
 
@@ -422,6 +499,7 @@ class MassPointingScriptTests(unittest.TestCase):
         source = load_script()
         for line in (
             "bool        g_pointOn;",
+            "int         g_pointWaitSec;",
             "int[14]     g_pointVote;",
             "int[14]     g_pointCount;",
             "bool[14]    g_pointGrim;",
@@ -461,6 +539,7 @@ class MassPointingScriptTests(unittest.TestCase):
     def test_nom_reset_clears_state(self) -> None:
         body = function_body_code("BOTC_NomReset")
         self.assertIn("g_pointOn = false;", body)
+        self.assertIn("g_pointWaitSec = 0;", body)
         self.assertIn("g_pointVote[i] = 0;", body)
         self.assertIn("g_pointCount[i] = 0;", body)
         self.assertIn("g_pointGrim[i] = false;", body)
@@ -474,11 +553,27 @@ class MassPointingScriptTests(unittest.TestCase):
             body = function_body_code(name)
             self.assertIn("BOTC_PointEnd();", body, f"{name} 开始新提名前要先收掉正在进行的指认")
 
-    def test_point_start_clears_previous_round(self) -> None:
-        body = function_body_code("BOTC_PointStart")
+    def test_point_begin_clears_previous_round(self) -> None:
+        body = function_body_code("BOTC_PointBegin")
         self.assertIn("g_pointVote[i] = 0;", body)
         self.assertIn("g_pointCount[i] = 0;", body)
         self.assertIn("g_pointGrim[i] = false;", body)
+
+    def test_wait_tick_wired_into_half_second_tick(self) -> None:
+        tick = function_body_code("BOTC_Tick_Func")
+        self.assertIn("BOTC_PointWaitTick();", tick, "5 秒预告必须挂在 0.5 秒 tick 上")
+
+    def test_wait_tick_counts_ten_beats_then_begins(self) -> None:
+        body = function_body_code("BOTC_PointWaitTick")
+        self.assertIn("g_pointWaitSec = g_pointWaitSec - 1;", body)
+        self.assertIn("BOTC_PointBegin();", body)
+
+    def test_start_announces_in_public_chat(self) -> None:
+        body = function_body("BOTC_PointStart")
+        self.assertIn("g_pointWaitSec = 10;", body, "10 拍 = 5 秒")
+        self.assertIn("BOTC_PubAnnounce(", body, "预告必须走公聊")
+        self.assertIn("5 秒后开始全体指认", body)
+        self.assertNotIn("TimerStart(", body, "5 秒预告期间不能起 10 秒倒计时")
 
 
 if __name__ == "__main__":
