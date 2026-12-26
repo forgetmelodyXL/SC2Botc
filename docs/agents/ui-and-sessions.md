@@ -12,7 +12,8 @@
 - `g_seatOn` 记录物理槽位有没有真人，也不得交换。
 - 身份与 token 按观察者分别保存：
   - `g_mark[(观察者 * 14) + 格] = 角色索引 + 1`
-  - `g_tokOn[((观察者 * 14) + 格) * 256 + token]`
+  - `g_tokOn[((观察者 * 14) + 格) * 256 + token]`（token 0..255）
+  - `g_cTokOn[((观察者 * 14) + 格) * 256 + (token - 256)]`（token 256..511，2026-12-26 双块存储）
 - 游戏判定只读当前说书人的真值行：`(g_teller * 14)`。
 - 换座位 / 换说书人后统一调用 `BOTC_AfterSeatChange()`。
 - 选剧本页的【换说书人】在点过【开始说书】后整体锁定：隐藏按钮只是表现，`BOTC_SwapApply`、
@@ -367,6 +368,27 @@
 - 回归守卫：`tools/tests/test_custom_token_persist.py`（创建 / 修改 / 删除 / 3 枚上限 / 存读档往返 / 脏值钳制）与
   `tools/tests/test_custom_token_alloc.py`（幂等分配、板 7 之外不分配、192 槽截断提示）。
 
+### 2.12 自定义角色 · token 面板「自定义」页与放置（2026-12-26 V3）
+
+- 页签：token 面板底部新增第 8 格【自定义】（筛选值 `8`），**只有板 7 且本局 `g_cTokN > 0` 时出现**
+  （`BOTC_TokCustomTabShown()`；伪造魔典面板不提供这一页）。页签消失时 `BOTC_TokRender()` 把
+  `g_tokFilter` 退回「全部」，不会停在无入口的页上。
+- 格位映射：不新增控件，复用现有 256 组格子，用 `g_tokCellTok[观察者 * 35 + 格位]` 记
+  「格位 → token ID」（`int[490]`）。进入自定义页先整表置 -1（`BOTC_TokCellReset()`）再写当前页，
+  离开该页 / 换局（`BOTC_GrimClearAllRows()`）同样整表置 -1；`BOTC_TokClick()` 在筛选值 8 时先查这张表
+  再 `BOTC_TokToggle()`，所以翻页、按上下页、来回切分类都不会把别的 token 打到错座位。
+- 页内顺序：`BOTC_TokCustomOrderBuild()` 按绑定角色阵营（镇民 → 外来者 → 爪牙 → 恶魔 → 其它）→
+  角色名 → 该角色 token 序号排序；一页 35 格，顶部搜索框同样生效（token 名 / 短名 / 角色名）。
+- 放置 / 撤销：`BOTC_TokCustomToggle()` 只翻转 `g_cTokOn` 的标记，**仅说书人可放置 / 撤销**，
+  玩家侧点下去只提示「仅说书人可放置 / 撤销自定义 token。」，不写标记、不发私聊。
+  图标取 `g_tokIcon[t]`（分配时写入的绑定角色图标），短名取 `g_tokShort[t]`（自定义短名，空则角色名前 4 字）。
+- kind 0 完全隔离：只做展示与占位，不进 `BOTC_SeatDead` / `BOTC_PendingRevive` / `BOTC_TokIsImpairTok`
+  等任何判定；kind 1..3 在 V3 同样只写标记（自动化留到 V4–V6）。
+- 显示：魔典 4 小格（`BOTC_GrimRender()` 的两轮循环扩到 `c_tokIdCap`，自定义块只画在真实魔典上，
+  伪造魔典 / 抄录快照不支持）与「查看座位」文本（`BOTC_SeatDump()`）都会列出已放置的自定义 token。
+- 回归守卫：`tools/tests/test_custom_token_panel_v3.py`（页签出现条件、翻页不串格、放置 / 撤销、
+  玩家侧拒绝、kind 0 无行为影响、与既有 token 共存）。
+
 ## 3. 私聊请求、审批与房间
 
 - 私聊提示使用 `BOTC_PmInfo()`；系统提示使用 `BOTC_Notice()`。
@@ -535,7 +557,7 @@
 | 入口 | 取数 / 判定 | 默认范围 | 符合预期 | 本轮改动 |
 | --- | --- | --- | --- | --- |
 | 身份标记 / 改身份（`BOTC_PickOpen()`，mode 0） | `BOTC_GridBuildCat()` → `g_boardRole`；`BOTC_PickModeRoleAllowed()` | 当前剧本角色 | 是 | mode 0 加 `BOTC_RoleInScript()` 兜底 |
-| token 面板 / 魔典 token（`BOTC_TokOpen()`，256 槽 `g_tokName` / `g_tokRole`） | `BOTC_TokOrderBuild()` → `BOTC_TokMatch()` / `BOTC_TokVisibleFor()` → `BOTC_TokHidden()` | 当前剧本角色 + 魔典上已存在的角色（通用 token 不限） | 是 | 两条板子过滤统一为 `BOTC_RoleInScriptOrGrim()`；补「手工补 181 token 槽也会被挡」用例 |
+| token 面板 / 魔典 token（`BOTC_TokOpen()`，双块 512 槽 `g_tokName` / `g_tokRole`） | `BOTC_TokOrderBuild()` → `BOTC_TokMatch()` / `BOTC_TokVisibleFor()` → `BOTC_TokHidden()`（自定义块走 `BOTC_TokCustomLive()`） | 当前剧本角色 + 魔典上已存在的角色（通用 token 不限）；自定义 token 只走面板第 8 页 | 是 | 两条板子过滤统一为 `BOTC_RoleInScriptOrGrim()`；补「手工补 181 token 槽也会被挡」用例；2026-12-26 V3 加自定义页 |
 | 【赋予能力】（mode 34） | 同一选角网格 | 当前剧本角色（原先额外注入 181） | 是 | 删除 `BOTC_GridAddRiotManual` 及两处调用 |
 | 【赋予能力 · 全部角色】（mode 65，2026-12-26） | `BOTC_GridBuildGrantAll()` → `BOTC_GrantRolePickable()` + `BOTC_PickUseCategory()` 分类布局 | 全部内置角色 0..300 中带自动化能力的角色（排除 143..146 占位、传奇 team 4、奇遇 team 5、未分配编号；自定义 301..500 与 DLC 501..1000 不进） | 是 | 面板底部【全部角色】在 34 ↔ 65 之间切换；`BOTC_GrantApply()` 的入口守卫改读 `BOTC_GrantRolePickable()`，自定义角色单独提示 |
 | 科学怪人（mode 32） | 同一网格 + `BOTC_BoffinRoleAllowed()` | 当前剧本角色 | 是 | 纳入 `BOTC_PickModeGrantsAbility()` 守卫 |
@@ -573,13 +595,13 @@
   身份面板的善良 / 邪恶勾选（`BOTC_PickApplyAlign()`）写的是同一对 token，同样只记账。
 - 非说书人不得修改自己座位的角色标记（拦截位于 `BOTC_PickOpen()`）；
   但可以给自己座位标记 token，`BOTC_TokToggleAt()` 不再拦截“给自己”。
-- token 面板（`BOTC_BuildTok()`）底部是一排 9 个等宽按钮，从左到右依次为
-  全部、镇民、外来者、爪牙、恶魔、其他、已标记、清除全部、关闭；原来的「常用」筛选按钮已删除，
+- token 面板（`BOTC_BuildTok()`）底部是一排 10 个等宽按钮，从左到右依次为
+  全部、镇民、外来者、爪牙、恶魔、其他、已标记、自定义、清除全部、关闭；原来的「常用」筛选按钮已删除，
   筛选默认停在「全部」（`g_tokFilter = 7`，筛选值 0 仅作旧状态兜底）。
-  第 0 格是「全部」、1..6 依次是镇民到已标记，唯一的格号到筛选值映射由
-  `BOTC_TokTabFilter()` 提供，建面板、`BOTC_TokClick()` 点击分发和 `BOTC_TokRender()`
-  选中态刷新共用，不得再按按钮序号直接当筛选值。
-  宽度和起点按弹窗宽 1320、左右各 14 的边距、按钮间 8 像素间隔统一算出（每格 136，起点 16），
+  第 0 格是「全部」、1..6 依次是镇民到已标记、第 8 格是「自定义」（筛选值 8，2026-12-26 V3），
+  唯一的格号到筛选值映射由 `BOTC_TokTabFilter()` 提供，建面板、`BOTC_TokClick()` 点击分发和
+  `BOTC_TokRender()` 选中态刷新共用，不得再按按钮序号直接当筛选值。
+  宽度和起点按弹窗宽 1320、左右各 14 的边距、按钮间 8 像素间隔统一算出（10 等分每格 122，起点 14），
   行高 36、底部 y = 562，不与翻页行（512..546）或底边重叠；不得改回逐个硬编码坐标。
   顶部不再有关闭按钮（原右上角 100×34 那一枚已删），关闭只在底部最末位。
 - 玩家正在技能面板选目标期间（`g_skillPicking[格]` 为真）同样禁止修改角色标记和 token；
