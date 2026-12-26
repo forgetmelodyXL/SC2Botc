@@ -3562,7 +3562,7 @@ int         g_cogManualKind;     // 0=酒鬼 / 1=疯子 / 2=悟道者 / 3=提线
 int         g_cogManualOldRole;  // 取消时回退到的旧身份（-1 = 原本为空）
 // 【认知偏差】（用户 2026-11-09）：阵营勾选下面的 酒鬼 / 疯子 / 悟道者 / 提线木偶，互斥，只打 token
 int         g_pickCogLbl;
-int[4]      g_pickCogBtn;
+int[5]      g_pickCogBtn;      // 【隐士（174）· 认知偏差面板】（2026-12-26）：第 5 枚 = 隐士
 
 int         g_tokDlg;
 int         g_tokTitle;
@@ -3941,6 +3941,12 @@ int    BOTC_PickCogKindOfTok (int t);
 bool   BOTC_PickCogAllowed (int k, int r, int seat);
 void   BOTC_PickCogDeny (int k);
 string BOTC_PickCogName (int k);
+// 【隐士（174）· 认知偏差面板】（用户 2026-12-26）：剧本同时有隐士和酒鬼 / 疯子时多一枚「隐士」
+void   BOTC_PickCogHermitToggle ();
+bool   BOTC_PickCogHermitPanelOn ();
+bool   BOTC_PickCogHermitRoleOk (int role);
+void   BOTC_PickCogHermitApply (int seat, int role);
+string BOTC_PickCogHermitDenyMsg ();
 // 【获得别人能力】（用户 2026-11-03）
 void   BOTC_AttachGrant (int q, int role, bool useNow);
 void   BOTC_SetSeatFirstNightNow (int q);
@@ -15710,6 +15716,13 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             }
             return true;
         }
+        // 【隐士（174）· 认知偏差面板】（用户 2026-12-26）：第 5 枚只在剧本同时有隐士和酒鬼 / 疯子时出现
+        if (c == g_pickCogBtn[4]) {
+            if (p == g_teller) {
+                BOTC_PickCogToggle(4);
+            }
+            return true;
+        }
         if (c == g_pickClose) {
             // 【阴阳师】有「多重能力」父面板时返回，否则直接取消本次选择。
             if (g_pickMode[p] == 56) {
@@ -16979,6 +16992,13 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     if (c == g_pickCogBtn[3]) {
         if (p == g_teller) {
             BOTC_PickCogToggle(3);
+        }
+        return true;
+    }
+    // 【隐士（174）· 认知偏差面板】（用户 2026-12-26）：第 5 枚只在剧本同时有隐士和酒鬼 / 疯子时出现
+    if (c == g_pickCogBtn[4]) {
+        if (p == g_teller) {
+            BOTC_PickCogToggle(4);
         }
         return true;
     }
@@ -41611,7 +41631,9 @@ void BOTC_BuildPick () {
     g_pickCogLbl = BOTC_NewLabel(g_pickDlg, 220, 28, 930, 222, StringToText("认知偏差"));
     libNtve_gf_SetDialogItemStyle(g_pickCogLbl, "ModLeftSize20", PlayerGroupAll());
     libNtve_gf_SetDialogItemAcceptMouse(g_pickCogLbl, false, PlayerGroupAll());
-    for (j = 0; j < 4; j += 1) {
+    // 【隐士（174）· 认知偏差面板】（用户 2026-12-26）：剧本同时有隐士和酒鬼 / 疯子时，
+    //   这一排多一个「隐士」，由 BOTC_PickCogHermitPanelOn 决定显隐。
+    for (j = 0; j < 5; j += 1) {
         g_pickCogBtn[j] = BOTC_NewButton(g_pickDlg, 220, 52, 930, 256 + (j * 60), "");
         DialogControlSetVisible(g_pickCogBtn[j], PlayerGroupAll(), false);
     }
@@ -42289,7 +42311,7 @@ void BOTC_PickCogRender (int p) {
     show = (p == g_teller && g_pickMode[p] == 0 && g_pickWho[p] >= 2 && g_pickWho[p] <= 13);
     DialogControlSetVisible(g_pickCogLbl, PlayerGroupSingle(p), show);
     if (!show) {
-        for (k = 0; k < 4; k += 1) {
+        for (k = 0; k < 5; k += 1) {
             DialogControlSetVisible(g_pickCogBtn[k], PlayerGroupSingle(p), false);
         }
         return;
@@ -42314,6 +42336,24 @@ void BOTC_PickCogRender (int p) {
             }
         }
     }
+    // 【隐士（174）· 认知偏差面板】（用户 2026-12-26）：剧本同时有隐士和酒鬼 / 疯子时，
+    //   多出一枚「隐士」；它看的是「是隐士」179，不是酒鬼 8 / 疯子 49。
+    if (!BOTC_PickCogHermitPanelOn()) {
+        DialogControlSetVisible(g_pickCogBtn[4], PlayerGroupSingle(p), false);
+        return;
+    }
+    DialogControlSetVisible(g_pickCogBtn[4], PlayerGroupSingle(p), true);
+    if (g_tokOn[base + 179]) {
+        libNtve_gf_SetDialogItemText(g_pickCogBtn[4], TextWithColor(StringToText("√ 隐士"), Color(120, 255, 120)), PlayerGroupSingle(p));
+    }
+    else {
+        if (g_pickCogPending == 4 && g_pickCogSeat == g_pickWho[p]) {
+            libNtve_gf_SetDialogItemText(g_pickCogBtn[4], TextWithColor(StringToText("√ 隐士"), Color(255, 215, 0)), PlayerGroupSingle(p));
+        }
+        else {
+            libNtve_gf_SetDialogItemText(g_pickCogBtn[4], StringToText("隐士"), PlayerGroupSingle(p));
+        }
+    }
 }
 
 void BOTC_PickCogToggle (int k) {
@@ -42321,6 +42361,12 @@ void BOTC_PickCogToggle (int k) {
     int t;
     int r;
     int base;
+    // 【隐士（174）· 认知偏差面板】（用户 2026-12-26）：第 5 枚「隐士」走自己的分支，
+    //   它打的是「是隐士」179，不是酒鬼 8 / 疯子 49，不能落进下面那套互斥写法。
+    if (k == 4) {
+        BOTC_PickCogHermitToggle();
+        return;
+    }
     if (g_pickMode[g_teller] != 0 || g_pickWho[g_teller] < 2 || g_pickWho[g_teller] > 13) {
         return;
     }
@@ -42367,6 +42413,123 @@ void BOTC_PickCogToggle (int k) {
     BOTC_PickCogRender(g_teller);
 }
 
+// 【隐士（174）· 认知偏差面板入口】（用户 2026-12-26）：剧本里同时有隐士（174）与酒鬼（14）
+//   或疯子（38）时，身份标记面板的「认知偏差」才多出第 5 枚「隐士」。
+//   刻意不调用 BOTC_HermitCogKind()：它在翻云覆雨（21 号板）会掷 RandomInt，渲染阶段不能消耗随机数。
+bool BOTC_PickCogHermitPanelOn () {
+    if (!BOTC_BoardHasRole(174)) {
+        return false;
+    }
+    return (BOTC_BoardHasRole(14) || BOTC_BoardHasRole(38));
+}
+
+// 「他以为的角色」只能落在认知类型对应的阵营上：剧本含酒鬼 → 镇民；含疯子 → 恶魔；
+//   两者都在（翻云覆雨 21 号板）时两种都允许。悟道者（118）是认知覆盖角色，不能再套一层。
+bool BOTC_PickCogHermitRoleOk (int role) {
+    int tm;
+    if (!BOTC_RoleIdValid(role)) {
+        return false;
+    }
+    if (role == 174 || role == 118) {
+        return false;
+    }
+    tm = BOTC_RoleTeam(role);
+    if (BOTC_BoardHasRole(14) && tm == 0) {
+        return true;
+    }
+    if (BOTC_BoardHasRole(38) && tm == 3) {
+        return true;
+    }
+    return false;
+}
+
+string BOTC_PickCogHermitDenyMsg () {
+    if (BOTC_BoardHasRole(14) && BOTC_BoardHasRole(38)) {
+        return "「隐士」的认知偏差只能以为自己是镇民或恶魔。";
+    }
+    if (BOTC_BoardHasRole(38)) {
+        return "「隐士」的疯子认知只能以为自己是恶魔。";
+    }
+    return "「隐士」的酒鬼认知只能以为自己是镇民。";
+}
+
+// 把 seat 登记成带认知偏差的隐士：魔典保留说书人选好的「他以为的角色」，
+//   另打「是隐士」179，并同步 g_hermitSeat / g_hermitBelieveRole。
+//   和随机发牌 / 魔典手改 / 麻脸巫婆同一口径：只打 179，不叠「是酒鬼」8 /「是疯子」49。
+void BOTC_PickCogHermitApply (int seat, int role) {
+    int i;
+    int base;
+    string s;
+    if (seat < 2 || seat > 13 || !BOTC_PickCogHermitRoleOk(role)) {
+        return;
+    }
+    base = (((g_teller * 14) + seat) * 256);
+    for (i = 0; i < 4; i += 1) {
+        if (BOTC_PickCogTok(i) >= 0) {
+            g_tokOn[base + BOTC_PickCogTok(i)] = false;
+        }
+    }
+    g_tokOn[base + 179] = true;
+    g_hermitSeat = seat;
+    g_hermitBelieveRole[seat] = role;
+    BOTC_GrimRender(g_teller);
+    BOTC_PickCogRender(g_teller);
+    s = "【隐士】" + BOTC_NameStr(seat) + " 真身是隐士，以为自己是「" + g_roleName[role] + "」。";
+    if (BOTC_PmOff()) {
+        UIDisplayMessage(PlayerGroupSingle(g_teller), c_messageAreaSubtitle, BOTC_SysSubText(s));
+    }
+    else {
+        BOTC_PmStore(g_teller, s);
+    }
+}
+
+// 面板上第 5 枚「隐士」的点击：再点一次撤掉 179 与两条隐士记录，回退成普通角色；
+//   还没有角色标记时走「先点后选」，等身份网格选完再由 BOTC_PickCogApplyPending 结算。
+void BOTC_PickCogHermitToggle () {
+    int seat;
+    int r;
+    int base;
+    if (g_pickMode[g_teller] != 0 || g_pickWho[g_teller] < 2 || g_pickWho[g_teller] > 13) {
+        return;
+    }
+    seat = g_pickWho[g_teller];
+    base = (((g_teller * 14) + seat) * 256);
+    if (g_tokOn[base + 179]) {
+        g_tokOn[base + 179] = false;
+        if (g_hermitSeat == seat) {
+            g_hermitSeat = 0;
+        }
+        g_hermitBelieveRole[seat] = -1;
+        BOTC_GrimRender(g_teller);
+        BOTC_PickCogRender(g_teller);
+        return;
+    }
+    r = g_mark[(g_teller * 14) + seat] - 1;
+    if (r < 0) {
+        if (g_pickCogPending == 4 && g_pickCogSeat == seat) {
+            g_pickCogPending = -1;
+            g_pickCogSeat = 0;
+        }
+        else {
+            g_pickCogPending = 4;
+            g_pickCogSeat = seat;
+        }
+        BOTC_PickCogRender(g_teller);
+        return;
+    }
+    if (r == 174) {
+        BOTC_Notice(g_teller, "这名玩家已经是隐士：请在身份网格里先选好他以为自己是哪个角色，再点「隐士」。");
+        return;
+    }
+    if (!BOTC_PickCogHermitRoleOk(r)) {
+        BOTC_Notice(g_teller, BOTC_PickCogHermitDenyMsg());
+        return;
+    }
+    g_pickCogPending = -1;
+    g_pickCogSeat = 0;
+    BOTC_PickCogHermitApply(seat, r);
+}
+
 // 【认知偏差先点后选】（用户 2026-11-17）：无角色时先点了按钮，选到角色后在这里结算；
 //   角色不符合校验则丢弃这次点击并提示，不写任何 token。
 void BOTC_PickCogApplyPending (int seat, int role) {
@@ -42378,6 +42541,15 @@ void BOTC_PickCogApplyPending (int seat, int role) {
     g_pickCogPending = -1;
     g_pickCogSeat = 0;
     if (k < 0 || seat < 2 || seat > 13 || role < 0) {
+        return;
+    }
+    // 【隐士（174）· 先点后选】（用户 2026-12-26）：第 5 枚记的是「隐士」，选到角色后按 179 结算。
+    if (k == 4) {
+        if (!BOTC_PickCogHermitRoleOk(role)) {
+            BOTC_Notice(g_teller, BOTC_PickCogHermitDenyMsg());
+            return;
+        }
+        BOTC_PickCogHermitApply(seat, role);
         return;
     }
     t = BOTC_PickCogTok(k);
@@ -97499,6 +97671,11 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
     b = g_minstrelDrunk[x];     g_minstrelDrunk[x] = g_minstrelDrunk[y]; g_minstrelDrunk[y] = b;
     b = g_riotTanukiActing[x];  g_riotTanukiActing[x] = g_riotTanukiActing[y]; g_riotTanukiActing[y] = b;
     t = g_hermitBelieveRole[x]; g_hermitBelieveRole[x] = g_hermitBelieveRole[y]; g_hermitBelieveRole[y] = t;
+    // 【隐士（174）· 换座同步】（用户 2026-12-26）：g_hermitSeat 是「隐士现在坐哪一格」的单值引用，
+    //   「是隐士」179 与「以为的角色」都已经跟着格子换了，这里必须把引用一起按 x↔y 重映射；
+    //   否则换座后旧格子仍被 BOTC_SeatTrueRole() 读成 174，那名玩家会变成没有认知偏差的普通隐士。
+    if (g_hermitSeat == x) { g_hermitSeat = y; }
+    else { if (g_hermitSeat == y) { g_hermitSeat = x; } }
     t = g_philoRoleBy[x];       g_philoRoleBy[x] = g_philoRoleBy[y];   g_philoRoleBy[y] = t;
     t = g_selfRoleAuto[x];      g_selfRoleAuto[x] = g_selfRoleAuto[y]; g_selfRoleAuto[y] = t;
     t = g_cultChDone[x];        g_cultChDone[x] = g_cultChDone[y];     g_cultChDone[y] = t;
