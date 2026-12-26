@@ -27,6 +27,8 @@
 
 ### 行为变更
 - 【疯子助手（175）· 首夜告知改成三步固定顺序】① 全场真爪牙（提线木偶除外）先得知「疯子是谁」，取疯子本人真实座位，`g_lunIdentityToMinions` 保证一局一次（`BOTC_ResetGameVars()` 清零，军团支线也补调一次）；② 这些爪牙再得知疯子被告知的假爪牙座位，含原本就发给疯子的假提线木偶座位（`BOTC_LunInfoAddFake()` → `BOTC_LunInfoShareToMinions()`）；③ 恶魔不再收疯子的假爪牙 / 假提线木偶座位。两类信息各发一条私聊，不合并。恶魔自己在正常夜序里由 `BOTC_NotifyDemonsLunatic()` 得知「谁是疯子」，属于原有环节，本次一行未改。收件人统一走 `BOTC_LunInfoMinionSeat()`：真爪牙（team 2）且不是提线木偶、不是疯子本人 / 认知偏差隐士，与「假身份去重排除本人」同一口径；书生在场 / 假国王这类其它疯子信息仍按旧口径同步给真爪牙 + 真恶魔（`BOTC_LunInfoShareToEvil()`，文案抽出为 `BOTC_LunInfoShareText()`）。疯子本身的能力结算、假身份去重（`BOTC_LunFakeSeatClean()`）与恶魔夜序均不变。三处播报同步收口：开局公屏与自定义剧本页点选该角色时的公屏统一成一句「【私货商人·疯子助手】疯子获得的爪牙 / 提线木偶信息，所有的爪牙也会同时得知。」（公屏不展开细节），说书人私聊说明保留三步细节、不再复述「所有真恶魔和真爪牙也会同时得知」；新增 `tools/tests/test_lunatic_hermit_bias.py` 的 `LunaticHelperRecipientTests` / `LunaticHelperShareTextTests` / `LunaticHelperWiringTests` 共 20 条（爪牙收到真实座位、假疯子座位不转发、三段顺序、提线木偶不收、恶魔不收假爪牙座位、假提线木偶仍发给疯子与爪牙、一局一次、175 关闭不发、只有隐士时不发空信息、接线守卫），同步 `roles/role_175_lunatic_helper.json`、`docs/agents/game-flow.md` 与 `docs/agents/regression.md`。本轮未 build、未实机。
+### 新功能
+- 【图书管理员（1）· 「没有外来者」取消键】唤醒图书管理员后弹出的首夜信息面板（`g_miRole == 61`）新增【取消】键：`BOTC_MiFnOpen()` 为该角色单独打开 `g_miCancel`，说书人点【取消】（右上角 X 同义）后由 `BOTC_MiUserCancelApply()` 转给新增的 `BOTC_MiFnNoOutsider()`，按角色页的官方「0」分支私聊告知「【信息】你得知没有外来者。」，不必再填两个座位号。该分支没有候选座位，因此不打外来者（2）/ 错误（3）token，并先 `BOTC_FirstInfoTokensClearSource(seat, 1)` 撤掉这名能力者上一轮自动放置的标记后重绘魔典，避免重复唤醒 / 换座 / 换说书人留下残迹。洗衣妇 / 调查员 / 祖母 / 镜像双子配对 / 麻脸巫婆 / 洗脑师的面板仍不给取消键；收回唤醒、阶段切换等自动清理仍走 `BOTC_MiCancelApply()`，不会把未确认的信息变成「没有外来者」。新增 `tools/tests/test_librarian_no_outsider.py`（10 条），同步 `roles/role_001_librarian.json`、`docs/agents/regression.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
 
 ## 2026-12-25
 

@@ -4309,6 +4309,7 @@ void   BOTC_MiFnOpen (int seat, int role);
 void   BOTC_MiFnPickRole ();
 void   BOTC_MiFnRefresh ();
 void   BOTC_MiFnSend ();
+void   BOTC_MiFnNoOutsider ();                 // 图书管理员：点【取消】= 告知「你得知没有外来者」（官方 0 分支）
 int    BOTC_TrueNumAns (int role, int seat);
 int    BOTC_TrueYesNoAns (int role, int seat);
 string BOTC_MiAnswerNum (int seat, int role);   // 夜序数字框：返回脚本算好的答案，仅供系统信息提示
@@ -65392,6 +65393,12 @@ void BOTC_MiFnOpen (int seat, int role) {
     DialogControlSetVisible(g_miOk, PlayerGroupSingle(g_teller), true);
     // 【取消键】（用户 2026-09-21）：除非特殊说明，技能面板不给取消
     DialogControlSetVisible(g_miCancel, PlayerGroupSingle(g_teller), false);
+    // 【图书管理员 · 没有外来者】（用户 2026-12-26）：官方给出的「0」分支 ----
+    //   本局没有外来者时不必填两个座位，说书人直接点【取消】就告知他「你得知没有外来者」。
+    if (role == 1) {
+        DialogControlSetVisible(g_miCancel, PlayerGroupSingle(g_teller), true);
+        BOTC_PmStore(g_teller, "【图书管理员】本局没有外来者时：点【取消】直接告诉他「你得知没有外来者」（不打外来者 / 错误 token）。");
+    }
     BOTC_MiFnRefresh();
     BOTC_BrewerOffer(seat, g_miDlg);
 }
@@ -65670,6 +65677,22 @@ void BOTC_MiFnSend () {
     }
     g_miSeat = 0;
     g_miRole = -1;
+}
+// 【图书管理员（1）· 没有外来者】（用户 2026-12-26）：首夜信息面板点【取消】时按官方「0」分支处理 ----
+//   直接告知他「你得知没有外来者」，不再进入「填两个座位号 + 选身份」的流程。
+//   这一分支没有候选座位，所以不打「外来者（图管）2 / 错误（图管）3」token；
+//   先撤掉这名能力者此前自动放置的那两枚标记，避免重复唤醒 / 换座 / 换说书人后留着上一轮的残留。
+void BOTC_MiFnNoOutsider () {
+    int seat;
+    seat = g_miSeat;
+    g_miSeat = 0;
+    g_miRole = -1;
+    if (seat < 1 || seat > 13) {
+        return;
+    }
+    BOTC_FirstInfoTokensClearSource(seat, 1);
+    BOTC_InfoSend(seat, "【信息】你得知没有外来者。", "图书管理员");
+    BOTC_GrimRender(g_teller);
 }
 // 筑梦师（48）的新面板（用户 2026-09-21）：两个按钮【选善良角色】【选邪恶角色】+ 发送
 void BOTC_MiDreamerRefresh () {
@@ -127279,6 +127302,12 @@ bool BOTC_LegionPendBlock () {
 void BOTC_MiUserCancelApply () {
     // 只有说书人主动点【取消】/ X 才走这里；收回唤醒、阶段切换等自动清理仍直接调用
     // BOTC_MiCancelApply，不能把它们误判成取消首夜庇护并额外公聊移除。
+    // 【图书管理员 · 没有外来者】（用户 2026-12-26）：首夜信息面板点【取消】/ X =
+    //   按官方「0」分支告知「你得知没有外来者」，不能当成「放弃、不发信息」。
+    if (g_miRole == 61) {
+        BOTC_MiFnNoOutsider();
+        return;
+    }
     if (g_miRole == 816 && g_mdRole == 177 && g_angelPickMode == 1 && g_isNight && g_nightNum == 1) {
         BOTC_AngelRemove(3);
         // 【移除后不弹面板】（用户 2026-12-13）：本局已移除，不再把「添加传奇角色」面板弹给说书人。

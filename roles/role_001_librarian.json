@@ -91,7 +91,7 @@
     {
       "kind": "custom",
       "id": "no_outsider_branch",
-      "notes": "场上没有外来者时，直接告知「没有外来者在场」，不进入选玩家流程。"
+      "notes": "场上没有外来者时点首夜信息面板的【取消】（BOTC_MiFnNoOutsider）直接告知「你得知没有外来者」，不进入选玩家流程，也不打外来者 / 错误 token。"
     },
     {
       "kind": "custom",
@@ -107,7 +107,8 @@
     "required_functions": [
       "BOTC_MiFnOpen",
       "BOTC_MiFnPickRole",
-      "BOTC_MiFnSend"
+      "BOTC_MiFnSend",
+      "BOTC_MiFnNoOutsider"
     ],
     "required_symbols": [
       "g_roleName[1]",
