@@ -959,6 +959,23 @@ int          g_cForcePickPageLbl;
 int          g_cForcePickCancelBtn;
 int          g_cForceCat;           // 当前分类（0..3）
 int          g_cForcePickPage;      // 当前页
+// 【自定义 token 编辑器】（2026-12-26 V2）：自定义角色编辑器右侧的二级弹窗。
+//   选中一个自定义角色后可创建 / 编辑 / 删除该角色绑定的自定义 token（每角色最多 3 枚）；
+//   图标固定取该角色图标，能力只有 4 档（无 / 死亡 / 复活 / 醉酒·中毒）。
+//   本版只写定义与 Bank（tk / tkn / tks / tkk），不放置、不显示、不接任何自动化。
+int          g_cMgrTokBtn;        // 编辑器右侧【自定义 token】入口按钮
+bool         g_cTokDlgOpen;       // 二级弹窗是否开着
+int          g_cTokDlg;
+int          g_cTokTitle;
+int          g_cTokIconImg;       // 59×59 角色图标预览（只读）
+int[3]       g_cTokRowLbl;        // 每行「第 N 枚」标签
+int[3]       g_cTokNameEdit;      // 每行名称输入框
+int[3]       g_cTokKindBtn;       // 每行能力循环按钮（无 → 死亡 → 复活 → 醉酒中毒 → 无）
+int[3]       g_cTokDelBtn;        // 每行删除按钮
+int          g_cTokSaveBtn;       // 保存并关闭（写 Bank 后重算本局分配）
+int          g_cTokCancelBtn;     // 关闭（不保存）
+string[3]    g_cTokRowName;       // 弹窗内每行名称（UI 状态，保存时才写回定义）
+int[3]       g_cTokRowKind;       // 弹窗内每行能力档（UI 状态，保存时才写回定义）
 int         g_cMgrOpenBtn;       // 【自定义剧本】页顶部第 7 个按钮：打开自定义角色编辑器
 // 【自定义剧本 · 夜序预览二级面板】（用户 2026-12-20）：只有说书人能打开和操作。
 //   左右两栏 = 首个夜晚 / 其他夜晚；内置行灰显固定，自定义行可选中后用上下移动 / 移出调整。
@@ -3716,12 +3733,24 @@ const int    c_tokDlcMax         = 511;
 const int    c_tokFutureMin      = 512;   // 512..767 未来扩展（无存储）
 const int    c_tokFutureMax      = 767;
 const int    c_tokCustomSlots    = 192;   // 256..447 的槽位数
+const int    c_tokPerRole        = 3;     // 每名自定义角色最多 3 枚自定义 token（2026-12-26 V2）
 const int    c_tokKindNone       = 0;     // g_tokKind：无能力
 const int    c_tokKindDeath      = 1;     // g_tokKind：死亡
 const int    c_tokKindRevive     = 2;     // g_tokKind：复活
 const int    c_tokKindImpair     = 3;     // g_tokKind：醉酒 / 中毒（合并档）
 int[192]     g_cTokAlloc;        // 自定义 token 槽（256 + i）→ 绑定的自定义角色 id（-1 = 空槽）
-int          g_cTokN;            // 已分配的自定义 token 数（V1 没有分配逻辑，恒为 0）
+int          g_cTokN;            // 已分配的自定义 token 数（板 7 且剧本含自定义角色时由 BOTC_CustomTokSync 重算）
+//--------------------------------------------------------------------------------------------------
+// 【自定义 token · 角色级定义】（2026-12-26 V2）：绑定在自定义角色（301..500）上的 token 定义。
+//   下标 = 角色 ID × 3 + 序号（0..2），g_cTokDefN[角色] = 已定义数量（0..3）。
+//   本版只做「定义 + 持久化 + 分配」：图标固定取该角色图标，能力档只存不用（不接任何自动化）。
+//   上限 3 枚是用户 2026-12-26 拍板口径（D2），与「本局池 192 槽」是两个不同概念。
+//--------------------------------------------------------------------------------------------------
+string[1503] g_cTokDefName;      // 500 × 3 + 2 = 1502，多留一格防越界
+string[1503] g_cTokDefShort;     // 短名（魔典小格 / 座位信息用），默认取名称前 4 字
+int[1503]    g_cTokDefKind;      // 能力档：0 无 / 1 死亡 / 2 复活 / 3 醉酒·中毒
+int[1001]    g_cTokDefN;         // 该角色已定义的自定义 token 数量（0..3）
+bool         g_cTokTruncNotified; // 本局池超出 192 槽的截断提示是否已发过（避免重复刷屏）
 int[1001]    g_roleDeathTok;    // 【角色 → 专属死亡 token】-1 = 这个角色没有专属死因，用大类 token（用户 2026-09-20；长度必须 ≥ 角色上限 +1）
 bool[1001]    g_scrUsed;          // 随机发牌用过的身份（下标 = 身份索引；301..500 = 自定义角色）
 int[16]     g_scrSeat;
@@ -5784,6 +5813,22 @@ void   BOTC_CustomToggle (int i);
 void   BOTC_CustomUnpick (int k);
 bool   BOTC_CustomRoleVisible (int r);
 void   BOTC_CustomSyncBoardRoles ();
+// 【自定义 token · 定义 / 分配】（2026-12-26 V2）：角色级 token 定义访问器、Bank 键读写、
+//   幂等分配（板 7 且剧本含该自定义角色才分配到 256..447）与释放。
+int    BOTC_CustomTokCountOf (int r);
+string BOTC_CustomTokDefName (int r, int i);
+string BOTC_CustomTokDefShort (int r, int i);
+int    BOTC_CustomTokDefKind (int r, int i);
+void   BOTC_CustomTokDefSet (int r, int i, string nm, string sh, int kind);
+void   BOTC_CustomTokDefClear (int r);
+void   BOTC_CustomTokDefCompress (int r);
+string BOTC_CustomTokShortOf (string nm);
+void   BOTC_CustomTokKeySave (bank bk, string sec, int r);
+void   BOTC_CustomTokKeyLoad (bank bk, string sec, int r);
+void   BOTC_CustomTokKeyClear (bank bk, string sec, int r);
+void   BOTC_CustomTokRelease ();
+bool   BOTC_CustomTokAlloc (bool probe);
+void   BOTC_CustomTokSync ();
 void   BOTC_CustomSaveBank ();
 void   BOTC_CustomLoadBank (bool talk);
 string BOTC_CustomSection (int slot);
@@ -39545,6 +39590,8 @@ void BOTC_CustomSyncBoardRoles () {
     if (n > 0) {
         g_boardRoleN[7] = n;
     }
+    // 【自定义 token · 重算分配】（2026-12-26 V2）：剧本角色池变化后按同一顺序重排自定义 token 槽位。
+    BOTC_CustomTokSync();
 }
 
 void BOTC_GrantRoleOpen () {
@@ -49188,6 +49235,372 @@ int BOTC_TokBindRoleOf (int t) {
         return -1;
     }
     return g_tokBindRole[t];
+}
+
+//==================================================================================================
+// 【自定义 token · 角色级定义与分配】（2026-12-26 V2：只做定义 / 持久化 / 分配，不接任何自动化）
+//   定义：每名自定义角色（301..500）最多 3 枚，下标 = 角色 ID × 3 + 序号；
+//   分配：只有板 7 且剧本（g_boardRole[7]）里有该自定义角色时才分到 256..447（池 192 槽），
+//         超出即按剧本顺序截断并给说书人一条提示，绝不静默丢。
+//   本版不放置、不显示、不判定：g_tokKind 只存不用，g_cTokOn 只有清理路径会写。
+//==================================================================================================
+int BOTC_CustomTokCountOf (int r) {
+    if (!BOTC_RoleIsCustom(r)) {
+        return 0;
+    }
+    if (g_cTokDefN[r] < 0) {
+        return 0;
+    }
+    if (g_cTokDefN[r] > c_tokPerRole) {
+        return c_tokPerRole;
+    }
+    return g_cTokDefN[r];
+}
+
+string BOTC_CustomTokDefName (int r, int i) {
+    if (!BOTC_RoleIsCustom(r)) {
+        return "";
+    }
+    if (i < 0 || i >= c_tokPerRole) {
+        return "";
+    }
+    return g_cTokDefName[(r * c_tokPerRole) + i];
+}
+
+// 短名：没填就取名称前 4 字兜底（魔典小格 / 座位信息按短名显示）
+string BOTC_CustomTokDefShort (int r, int i) {
+    string sh;
+    if (!BOTC_RoleIsCustom(r)) {
+        return "";
+    }
+    if (i < 0 || i >= c_tokPerRole) {
+        return "";
+    }
+    sh = g_cTokDefShort[(r * c_tokPerRole) + i];
+    if (sh == "") {
+        sh = BOTC_CustomTokShortOf(g_cTokDefName[(r * c_tokPerRole) + i]);
+    }
+    return sh;
+}
+
+// 能力档：脏值（手改 Bank / 旧存档）一律按「无」回答
+int BOTC_CustomTokDefKind (int r, int i) {
+    int k;
+    if (!BOTC_RoleIsCustom(r)) {
+        return c_tokKindNone;
+    }
+    if (i < 0 || i >= c_tokPerRole) {
+        return c_tokKindNone;
+    }
+    k = g_cTokDefKind[(r * c_tokPerRole) + i];
+    if (k < c_tokKindNone || k > c_tokKindImpair) {
+        return c_tokKindNone;
+    }
+    return k;
+}
+
+void BOTC_CustomTokDefSet (int r, int i, string nm, string sh, int kind) {
+    int idx;
+    if (!BOTC_RoleIsCustom(r)) {
+        return;
+    }
+    if (i < 0 || i >= c_tokPerRole) {
+        return;                            // 每角色最多 3 枚：越界直接丢弃
+    }
+    if (kind < c_tokKindNone || kind > c_tokKindImpair) {
+        kind = c_tokKindNone;
+    }
+    idx = (r * c_tokPerRole) + i;
+    g_cTokDefName[idx] = nm;
+    g_cTokDefShort[idx] = sh;
+    g_cTokDefKind[idx] = kind;
+}
+
+void BOTC_CustomTokDefClear (int r) {
+    int i;
+    int idx;
+    if (!BOTC_RoleIsCustom(r)) {
+        return;
+    }
+    for (i = 0; i < c_tokPerRole; i += 1) {
+        idx = (r * c_tokPerRole) + i;
+        g_cTokDefName[idx] = "";
+        g_cTokDefShort[idx] = "";
+        g_cTokDefKind[idx] = c_tokKindNone;
+    }
+    g_cTokDefN[r] = 0;
+}
+
+// 紧凑化：空名行视为未启用 → 删掉中间一枚后剩余序号重排，不留空洞 / 幽灵 token
+void BOTC_CustomTokDefCompress (int r) {
+    int i;
+    int n;
+    int idx;
+    int to;
+    int k;
+    string nm;
+    string sh;
+    if (!BOTC_RoleIsCustom(r)) {
+        return;
+    }
+    n = 0;
+    for (i = 0; i < c_tokPerRole; i += 1) {
+        idx = (r * c_tokPerRole) + i;
+        nm = g_cTokDefName[idx];
+        if (nm == "") {
+            g_cTokDefShort[idx] = "";
+            g_cTokDefKind[idx] = c_tokKindNone;
+            continue;
+        }
+        k = g_cTokDefKind[idx];
+        if (k < c_tokKindNone || k > c_tokKindImpair) {
+            k = c_tokKindNone;
+        }
+        sh = g_cTokDefShort[idx];
+        if (sh == "") {
+            sh = BOTC_CustomTokShortOf(nm);
+        }
+        to = (r * c_tokPerRole) + n;
+        g_cTokDefName[to] = nm;
+        g_cTokDefShort[to] = sh;
+        g_cTokDefKind[to] = k;
+        if (to != idx) {
+            g_cTokDefName[idx] = "";
+            g_cTokDefShort[idx] = "";
+            g_cTokDefKind[idx] = c_tokKindNone;
+        }
+        n = n + 1;
+    }
+    g_cTokDefN[r] = n;
+}
+
+// 短名默认值：取名称前 4 个字符（按 UTF-8 完整字符截断，避免把汉字切坏）
+string BOTC_CustomTokShortOf (string nm) {
+    int i;
+    int n;
+    int c;
+    n = StringLength(nm);
+    if (n <= 4) {
+        return nm;
+    }
+    i = 1;
+    c = 0;
+    while (i <= n && c < 4) {
+        if (StringLength(StringSub(nm, i, i)) == 1) {
+            i = i + 1;
+        }
+        else {
+            i = i + 3;
+        }
+        c = c + 1;
+    }
+    if (i > n + 1) {
+        i = n + 1;
+    }
+    return StringSub(nm, 1, i - 1);
+}
+
+// 【自定义 token · Bank 键】（2026-12-26 V2）：写在角色库章节（croles），键按角色 ID 拼：
+//   tk{ID} = 数量（0..3，无键 = 无 token）；tkn{ID}_{i} / tks{ID}_{i} / tkk{ID}_{i}
+//   = 第 i 枚的名称 / 短名 / 能力（0 无 / 1 死亡 / 2 复活 / 3 醉酒·中毒）。
+void BOTC_CustomTokKeySave (bank bk, string sec, int r) {
+    int i;
+    int n;
+    string base;
+    base = IntToString(r);
+    n = BOTC_CustomTokCountOf(r);
+    if (n > 0) {
+        BankValueSetFromInt(bk, sec, "tk" + base, n);
+    }
+    else {
+        BankKeyRemove(bk, sec, "tk" + base);
+    }
+    for (i = 0; i < c_tokPerRole; i += 1) {
+        if (i < n) {
+            BankValueSetFromString(bk, sec, "tkn" + base + "_" + IntToString(i), BOTC_CustomTokDefName(r, i));
+            BankValueSetFromString(bk, sec, "tks" + base + "_" + IntToString(i), BOTC_CustomTokDefShort(r, i));
+            BankValueSetFromInt(bk, sec, "tkk" + base + "_" + IntToString(i), BOTC_CustomTokDefKind(r, i));
+        }
+        else {
+            BankKeyRemove(bk, sec, "tkn" + base + "_" + IntToString(i));
+            BankKeyRemove(bk, sec, "tks" + base + "_" + IntToString(i));
+            BankKeyRemove(bk, sec, "tkk" + base + "_" + IntToString(i));
+        }
+    }
+}
+
+// 空角色（角色名被清空）/ 删除角色时连 tk* 键一起删，避免「删角色后 token 复活」
+void BOTC_CustomTokKeyClear (bank bk, string sec, int r) {
+    int i;
+    string base;
+    base = IntToString(r);
+    BankKeyRemove(bk, sec, "tk" + base);
+    for (i = 0; i < c_tokPerRole; i += 1) {
+        BankKeyRemove(bk, sec, "tkn" + base + "_" + IntToString(i));
+        BankKeyRemove(bk, sec, "tks" + base + "_" + IntToString(i));
+        BankKeyRemove(bk, sec, "tkk" + base + "_" + IntToString(i));
+    }
+}
+
+// 读一个角色的定义：旧存档没有 tk* 键 = 该角色没有自定义 token（不做迁移）；
+//   数量钳到 0..3、能力钳到 0..3，空名行按未启用丢弃。
+void BOTC_CustomTokKeyLoad (bank bk, string sec, int r) {
+    int i;
+    int n;
+    int k;
+    string base;
+    string nm;
+    string sh;
+    BOTC_CustomTokDefClear(r);
+    base = IntToString(r);
+    if (!BankKeyExists(bk, sec, "tk" + base)) {
+        return;
+    }
+    n = BankValueGetAsInt(bk, sec, "tk" + base);
+    if (n < 0) {
+        n = 0;
+    }
+    if (n > c_tokPerRole) {
+        n = c_tokPerRole;
+    }
+    for (i = 0; i < n; i += 1) {
+        nm = "";
+        if (BankKeyExists(bk, sec, "tkn" + base + "_" + IntToString(i))) {
+            nm = BankValueGetAsString(bk, sec, "tkn" + base + "_" + IntToString(i));
+        }
+        sh = "";
+        if (BankKeyExists(bk, sec, "tks" + base + "_" + IntToString(i))) {
+            sh = BankValueGetAsString(bk, sec, "tks" + base + "_" + IntToString(i));
+        }
+        k = c_tokKindNone;
+        if (BankKeyExists(bk, sec, "tkk" + base + "_" + IntToString(i))) {
+            k = BankValueGetAsInt(bk, sec, "tkk" + base + "_" + IntToString(i));
+        }
+        if (k < c_tokKindNone || k > c_tokKindImpair) {
+            k = c_tokKindNone;
+        }
+        BOTC_CustomTokDefSet(r, i, nm, sh, k);
+    }
+    BOTC_CustomTokDefCompress(r);
+}
+
+// 【释放本局分配】：清台账 + 256..511 元数据 + 已分配槽位的标记（代价随分配量走，不是整块 5 万格）
+void BOTC_CustomTokRelease () {
+    int i;
+    int ob;
+    int q;
+    for (i = 0; i < c_tokCustomSlots; i += 1) {
+        g_cTokAlloc[i] = -1;
+    }
+    for (i = 0; i < g_cTokN; i += 1) {
+        for (ob = 0; ob < 14; ob += 1) {
+            for (q = 0; q < 14; q += 1) {
+                g_cTokOn[(((ob * 14) + q) * 256) + i] = false;
+            }
+        }
+    }
+    g_cTokN = 0;
+    g_cTokTruncNotified = false;
+    for (i = c_tokCustomMin; i < c_tokIdCap; i += 1) {
+        g_tokName[i] = "";
+        g_tokShort[i] = "";
+        g_tokIcon[i] = "";
+        g_tokKind[i] = c_tokKindNone;
+        g_tokBindRole[i] = -1;
+        g_tokRole[i] = -1;
+    }
+}
+
+// 分配 / 比对：probe = true 时只比对不写盘，返回「现有台账是否与按剧本重算的结果一致」。
+//   顺序口径 = g_boardRole[7]（与剧本显示一致），每角色按定义序号 0..2 连续占槽。
+bool BOTC_CustomTokAlloc (bool probe) {
+    int b;
+    int i;
+    int j;
+    int r;
+    int n;
+    int cnt;
+    int t;
+    int k;
+    string nm;
+    string sh;
+    string ic;
+    bool full;
+    bool same;
+    same = true;
+    full = false;
+    n = 0;
+    b = 7;
+    for (i = 0; i < g_boardRoleN[b]; i += 1) {
+        if (full) {
+            break;
+        }
+        r = g_boardRole[(b * 256) + i];
+        if (!BOTC_RoleIsCustom(r)) {
+            continue;
+        }
+        cnt = BOTC_CustomTokCountOf(r);
+        for (j = 0; j < cnt; j += 1) {
+            if (n >= c_tokCustomSlots) {
+                full = true;                 // 本局池 192 槽已满：按剧本顺序截断
+                break;
+            }
+            t = c_tokCustomMin + n;
+            nm = BOTC_CustomTokDefName(r, j);
+            sh = BOTC_CustomTokDefShort(r, j);
+            k = BOTC_CustomTokDefKind(r, j);
+            ic = BOTC_IconName(r);           // token 图标固定取该角色图标
+            if (probe) {
+                if (g_cTokAlloc[n] != r || g_tokBindRole[t] != r || g_tokRole[t] != r) {
+                    same = false;
+                }
+                if (g_tokKind[t] != k || g_tokName[t] != nm || g_tokShort[t] != sh) {
+                    same = false;
+                }
+                if (g_tokIcon[t] != ic) {
+                    same = false;
+                }
+            }
+            else {
+                g_cTokAlloc[n] = r;
+                g_tokBindRole[t] = r;
+                g_tokRole[t] = r;
+                g_tokIcon[t] = ic;
+                g_tokName[t] = nm;
+                g_tokShort[t] = sh;
+                g_tokKind[t] = k;
+            }
+            n = n + 1;
+        }
+    }
+    if (probe) {
+        if (g_cTokN != n) {
+            same = false;
+        }
+        return same;
+    }
+    g_cTokN = n;
+    if (full && !g_cTokTruncNotified) {
+        g_cTokTruncNotified = true;
+        BOTC_Notice(g_teller, "自定义 token 超过本局上限 " + IntToString(c_tokCustomSlots) + " 枚，超出的部分本局不分配。");
+    }
+    if (!full) {
+        g_cTokTruncNotified = false;
+    }
+    return false;
+}
+
+// 【幂等同步】：多次调用结果一致；只有分配结果真的变了才清空重建，避免打断已放置的标记。
+void BOTC_CustomTokSync () {
+    if (g_board != 7) {
+        BOTC_CustomTokRelease();             // 板 7 之外没有任何自定义 token
+        return;
+    }
+    if (BOTC_CustomTokAlloc(true)) {
+        return;
+    }
+    BOTC_CustomTokRelease();
+    BOTC_CustomTokAlloc(false);
 }
 
 bool BOTC_TokHidden (int t, int ob) {
@@ -94321,6 +94734,9 @@ void BOTC_GrimClearAllRows () {
         }
     }
     g_replayOn = false;
+    // 【自定义 token · 换板 / 换局重置】（2026-12-26 V2）：分配台账与 256..511 元数据一起作废，
+    //   下一次进入板 7 时由 BOTC_CustomTokSync 重新分配。
+    BOTC_CustomTokRelease();
     for (ob = 1; ob <= 13; ob += 1) {
         g_grimSnapOn[ob] = false;
         BOTC_GrimRender(ob);
@@ -115138,6 +115554,8 @@ void BOTC_CMgrRender () {
         libNtve_gf_SetDialogItemText(g_cMgrListName[i], TextWithColor(StringToText(s), BOTC_RoleTeamColor(r)), PlayerGroupAll());
     }
     libNtve_gf_SetDialogItemText(g_cMgrPageLbl, StringToText("第 " + IntToString(g_cMgrPage + 1) + " / " + IntToString(pages) + " 页（共 " + IntToString(n) + " / 200 个）"), PlayerGroupAll());
+    // 【自定义 token 入口显隐】（2026-12-26 V2）：只有选中自定义角色时才出现。
+    DialogControlSetVisible(g_cMgrTokBtn, PlayerGroupAll(), hasSel);
     BOTC_CMgrClaimRefresh();
 }
 
@@ -115145,6 +115563,10 @@ void BOTC_CMgrRender () {
 //   BOTC_CMgrBuild 在 102090 行调用它们，但函数本体在后面定义，需要先声明。
 void BOTC_CAdjBuild ();
 void BOTC_CForcePickBuild ();
+// 【自定义 token 编辑弹窗】（2026-12-26 V2）：随编辑器一起建好，默认隐藏。
+void BOTC_CTokBuild ();
+void BOTC_CTokOpen ();
+void BOTC_CTokClose ();
 
 void BOTC_CMgrBuild () {
     int i;
@@ -115233,6 +115655,10 @@ void BOTC_CMgrBuild () {
     //   原位置 y=1000 改为放到能力文本1 输入框（x=1000..1620）右边 x=1640, y=320。
     //   仅镇民（team=0）/ 外来者（1）/ 爪牙（2）/ 恶魔（3）显示；传奇/奇遇不显示。
     g_cMgrAdjBtn = BOTC_NewButton(g_cMgrDlg, 280, 40, 1640, 320, "配板修正设置");
+    // 【自定义 token 入口】（2026-12-26 V2）：放在角色定义块下方、底部按钮上方（y=1000..1040 空档），
+    //   与「配板修正设置」同一套按钮风格；只有选中自定义角色时才显示（显隐在 BOTC_CMgrRender 里刷新）。
+    g_cMgrTokBtn = BOTC_NewButton(g_cMgrDlg, 240, 40, 1000, 1000, "自定义 token");
+    DialogControlSetVisible(g_cMgrTokBtn, PlayerGroupAll(), false);
     // 【2026-12-11 用户重构底部按钮】：
     //   ① 「新建」→「新建角色」
     //   ② 「删除当前」→「删除角色」
@@ -115246,6 +115672,8 @@ void BOTC_CMgrBuild () {
     // 【配板修正弹窗 + 强制入场角色选择弹窗】（用户 2026-12-13）：随编辑器一起建好，默认隐藏。
     BOTC_CAdjBuild();
     BOTC_CForcePickBuild();
+    // 【自定义 token 弹窗】（2026-12-26 V2）：同样随编辑器建好，默认隐藏。
+    BOTC_CTokBuild();
 }
 
 // 【角色能力定义 · 块显隐】（用户 2026-12-12）：仅镇民（team=0）/ 爪牙（team=2）显示整个块；
@@ -115615,6 +116043,8 @@ void BOTC_CustomOrdBuild () {
             }
         }
     }
+    // 【自定义 token · 勾选变化后重算分配】（2026-12-26 V2）：幂等，分配结果没变就不动已放置的标记。
+    BOTC_CustomTokSync();
 }
 
 // 自定义角色在某侧的有效位次（0 = 这一侧不唤醒）
@@ -115642,6 +116072,9 @@ void BOTC_CMgrOpen () {
     BOTC_SwapQueueClear();
     g_cMgrOpen = true;
     g_cIconPickOpen = false;
+    // 【自定义 token 弹窗】（2026-12-26 V2）：重新进编辑器时先收起，避免残留上一轮的 3 行内容
+    g_cTokDlgOpen = false;
+    DialogSetVisible(g_cTokDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_cMgrDlg, PlayerGroupAll(), true);
     BOTC_CMgrEditRefresh();
     BOTC_CMgrRender();
@@ -115652,6 +116085,9 @@ void BOTC_CMgrClose () {
     BOTC_CMgrCaptureEdits();
     BOTC_CRolesSaveBank();
     g_cMgrOpen = false;
+    // 【自定义 token 弹窗】（2026-12-26 V2）：关编辑器时一并收起
+    g_cTokDlgOpen = false;
+    DialogSetVisible(g_cTokDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_cMgrDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_cDlg, PlayerGroupAll(), true);
     BOTC_CustomRender();
@@ -115820,6 +116256,8 @@ void BOTC_CRolesSaveBank () {
             BankKeyRemove(bk, sec, "cl" + IntToString(r));
             BankKeyRemove(bk, sec, "ac" + IntToString(r));
             BankKeyRemove(bk, sec, "fc" + IntToString(r));
+            // 【自定义 token 定义一起删】（2026-12-26 V2）：空槽不留任何 tk* 键，防止删角色后 token 复活。
+            BOTC_CustomTokKeyClear(bk, sec, r);
             BOTC_CRoleBankClearLegacy(bk, sec, r);
             continue;
         }
@@ -115876,6 +116314,9 @@ void BOTC_CRolesSaveBank () {
             k = "ff" + idxStr + "_" + iStr;
             BankValueSetFromInt(bk, sec, k, g_cForce[(r * 8) + ai]);
         }
+        // 【自定义 token 定义持久化】（2026-12-26 V2）：tk{ID}=数量；tkn / tks / tkk{ID}_{i}=名称 / 短名 / 能力。
+        //   只有 tk > 0 才写键，多余的旧序号键顺手删掉（删掉中间一枚后不会留幽灵键）。
+        BOTC_CustomTokKeySave(bk, sec, r);
         n = n + 1;
     }
     BankValueSetFromInt(bk, sec, "n", n);
@@ -115923,11 +116364,15 @@ void BOTC_CRolesLoadBank () {
         // 【配板修正默认值】（用户 2026-12-13）：条数=0，数组内容不读先清也无所谓（靠条数判边界）。
         g_cAdjCount[r] = 0;
         g_cForceCount[r] = 0;
+        // 【自定义 token 定义默认值】（2026-12-26 V2）：先全清 301..500，旧存档没有 tk* 键就是没有 token。
+        BOTC_CustomTokDefClear(r);
     }
     if (!BankKeyExists(bk, sec, "n")) {
         // 【关键词候选同步清空】（用户 2026-12-24）：角色库为空时也要重建，避免上一个说书人
         //   或上一次读档留下的自定义名字继续上色。
         BOTC_KwCustomRebuild();
+        // 【自定义 token · 空角色库重算】（2026-12-26 V2）：没有任何自定义角色 → 本局不分配。
+        BOTC_CustomTokSync();
         return;
     }
     for (idx = 0; idx < 200; idx += 1) {
@@ -116090,6 +116535,9 @@ void BOTC_CRolesLoadBank () {
                 g_cForce[(r * 8) + ai2] = BOTC_RoleIdFromLegacy(BankValueGetAsInt(bk, sec, k));
             }
         }
+        // 【自定义 token 定义回读】（2026-12-26 V2）：无 tk* 键 = 该角色没有自定义 token；
+        //   数量 / 能力越界由 BOTC_CustomTokKeyLoad 钳到合法范围，空名行按未启用丢弃。
+        BOTC_CustomTokKeyLoad(bk, sec, r);
         // 【迁移收口】旧槽位键读完即删，末尾统一重存成新键，避免新旧键并存后再次复活。
         if (isOld) {
             BOTC_CRoleBankClearLegacy(bk, sec, r);
@@ -116100,6 +116548,8 @@ void BOTC_CRolesLoadBank () {
     // 【关键词候选重建】（用户 2026-12-24）：自定义角色名 / 阵营以角色库为准，读档后重建一次，
     //   聊天、日志、提示按阵营色上色；重复读档只覆盖候选，不会重复追加。
     BOTC_KwCustomRebuild();
+    // 【自定义 token · 读档后重算分配】（2026-12-26 V2）：定义变了，本局槽位按剧本顺序重排。
+    BOTC_CustomTokSync();
     if (migrated) {
         BOTC_CRolesSaveBank();
     }
@@ -116466,6 +116916,182 @@ void BOTC_CAdjOpen () {
 void BOTC_CAdjClose () {
     g_cAdjOpen = false;
     DialogSetVisible(g_cAdjDlg, PlayerGroupAll(), false);
+    DialogSetVisible(g_cMgrDlg, PlayerGroupAll(), true);
+    BOTC_CMgrRender();
+}
+
+//==================================================================================================
+// 【自定义 token · 编辑器弹窗】（2026-12-26 V2）
+//   入口：自定义角色编辑器右侧【自定义 token】按钮（仅选中自定义角色时可见）。
+//   弹窗：3 行「第 N 枚 + 名称输入框 + 能力循环按钮 + 删除」，右侧 59×59 角色图标预览；
+//         名称留空 = 该行不启用，【保存并关闭】时按非空行紧凑重排（删中间一枚不留空洞）。
+//   本版只写定义与 Bank（tk / tkn / tks / tkk），不放置、不显示、不接任何自动化。
+//==================================================================================================
+string BOTC_CTokKindName (int k) {
+    if (k == c_tokKindDeath) {
+        return "死亡";
+    }
+    if (k == c_tokKindRevive) {
+        return "复活";
+    }
+    if (k == c_tokKindImpair) {
+        return "醉酒中毒";
+    }
+    return "无";
+}
+
+void BOTC_CTokBuild () {
+    int i;
+    int cy;
+    DialogCreate(1600, 880, c_anchorTopLeft, 160, 100, false);
+    g_cTokDlg = DialogLastCreated();
+    DialogSetImage(g_cTokDlg, "botc_black.dds");
+    DialogSetImageVisible(g_cTokDlg, true);
+    DialogSetVisible(g_cTokDlg, PlayerGroupAll(), false);
+    g_cTokTitle = BOTC_NewLabelC(g_cTokDlg, 1200, 30, 120, 30, StringToText("自定义 token"));
+    libNtve_gf_SetDialogItemStyle(g_cTokTitle, "ModLeftSize20", PlayerGroupAll());
+    // 3 行：第 N 枚标签 / 名称输入框 / 能力循环按钮 / 删除
+    for (i = 0; i < c_tokPerRole; i += 1) {
+        cy = 130 + (i * 90);
+        g_cTokRowLbl[i] = BOTC_NewLabel(g_cTokDlg, 120, 26, 120, cy + 8, StringToText("第 1 枚"));
+        g_cTokNameEdit[i] = BOTC_NewEdit(g_cTokDlg, 620, 40, 220, cy);
+        g_cTokKindBtn[i] = BOTC_NewButton(g_cTokDlg, 200, 44, 860, cy, "无");
+        g_cTokDelBtn[i] = BOTC_NewButton(g_cTokDlg, 120, 44, 1080, cy, "删除");
+    }
+    // 图标预览：固定取该角色图标（不单独选图、不新增素材）
+    libNtve_gf_CreateDialogItemImage(g_cTokDlg, 59, 59, c_anchorCenter, 0, 0, StringToText(""), null, c_triggerImageTypeNormal, true, Color(255, 255, 255), c_triggerBlendModeNormal);
+    g_cTokIconImg = DialogControlLastCreated();
+    DialogControlSetSize(g_cTokIconImg, PlayerGroupAll(), 59, 59);
+    DialogControlSetPosition(g_cTokIconImg, PlayerGroupAll(), c_anchorTopLeft, 1300, 130);
+    libNtve_gf_SetDialogItemAcceptMouse(g_cTokIconImg, false, PlayerGroupAll());
+    libNtve_gf_SetDialogItemImage(g_cTokIconImg, "botc_blank.dds", PlayerGroupAll());
+    BOTC_NewLabel(g_cTokDlg, 280, 26, 1300, 200, StringToText("图标固定取角色图标"));
+    BOTC_NewLabel(g_cTokDlg, 1200, 26, 120, 700, StringToText("每名自定义角色最多 3 枚；名称留空 = 该行不启用。本版只保存定义，不接自动化。"));
+    g_cTokSaveBtn = BOTC_NewButton(g_cTokDlg, 240, 48, 560, 760, "保存并关闭");
+    g_cTokCancelBtn = BOTC_NewButton(g_cTokDlg, 200, 48, 840, 760, "关闭");
+}
+
+// 回填：标题带角色名，3 行名称 / 能力 / 删除按钮显隐，图标预览取角色图标
+void BOTC_CTokRender () {
+    int i;
+    string nm;
+    if (!BOTC_RoleIsCustom(g_cMgrSel)) {
+        return;
+    }
+    libNtve_gf_SetDialogItemText(g_cTokTitle, StringToText("自定义 token · " + g_roleName[g_cMgrSel]), PlayerGroupAll());
+    libNtve_gf_SetDialogItemImage(g_cTokIconImg, BOTC_IconName(g_cMgrSel), PlayerGroupAll());
+    for (i = 0; i < c_tokPerRole; i += 1) {
+        nm = g_cTokRowName[i];
+        libNtve_gf_SetDialogItemText(g_cTokRowLbl[i], StringToText("第 " + IntToString(i + 1) + " 枚"), PlayerGroupAll());
+        libNtve_gf_SetDialogItemEditorValue(g_cTokNameEdit[i], nm, PlayerGroupAll());
+        libNtve_gf_SetDialogItemText(g_cTokKindBtn[i], StringToText(BOTC_CTokKindName(g_cTokRowKind[i])), PlayerGroupAll());
+        DialogControlSetVisible(g_cTokDelBtn[i], PlayerGroupAll(), nm != "");
+    }
+}
+
+void BOTC_CTokOpen () {
+    int i;
+    int n;
+    if (!BOTC_RoleIsCustom(g_cMgrSel)) {
+        BOTC_Notice(g_teller, "先选一个要编辑的自定义角色。");
+        return;
+    }
+    // 先把编辑区内容收进内存，避免打开弹窗时丢掉刚输入的角色名 / 能力文本
+    BOTC_CMgrCaptureEdits();
+    n = BOTC_CustomTokCountOf(g_cMgrSel);
+    for (i = 0; i < c_tokPerRole; i += 1) {
+        if (i < n) {
+            g_cTokRowName[i] = BOTC_CustomTokDefName(g_cMgrSel, i);
+            g_cTokRowKind[i] = BOTC_CustomTokDefKind(g_cMgrSel, i);
+        }
+        else {
+            g_cTokRowName[i] = "";
+            g_cTokRowKind[i] = c_tokKindNone;
+        }
+    }
+    g_cTokDlgOpen = true;
+    // 与图标弹窗同口径：先收起编辑器，避免背景透过黑底弹窗边缘露出
+    DialogSetVisible(g_cMgrDlg, PlayerGroupAll(), false);
+    DialogSetVisible(g_cTokDlg, PlayerGroupAll(), true);
+    BOTC_CTokRender();
+}
+
+// 把 3 个输入框里的内容收回 UI 状态（删除 / 保存前统一先收回）
+void BOTC_CTokCaptureRows () {
+    int i;
+    string s;
+    for (i = 0; i < c_tokPerRole; i += 1) {
+        if (g_cTokNameEdit[i] > 0) {
+            s = libNtve_gf_DialogItemEditValue(g_cTokNameEdit[i], g_teller);
+            g_cTokRowName[i] = s;
+        }
+    }
+}
+
+// 能力循环：无 → 死亡 → 复活 → 醉酒中毒 → 无（只改弹窗状态，保存时才落盘）
+void BOTC_CTokPickKind (int i) {
+    int k;
+    if (i < 0 || i >= c_tokPerRole) {
+        return;
+    }
+    k = g_cTokRowKind[i] + 1;
+    if (k > c_tokKindImpair) {
+        k = c_tokKindNone;
+    }
+    g_cTokRowKind[i] = k;
+    BOTC_CTokRender();
+}
+
+// 删除第 i 行：后面的行整体前移，末尾补空行（保存时再统一紧凑化）
+void BOTC_CTokDelRow (int i) {
+    int j;
+    if (i < 0 || i >= c_tokPerRole) {
+        return;
+    }
+    BOTC_CTokCaptureRows();
+    for (j = i; j < c_tokPerRole - 1; j += 1) {
+        g_cTokRowName[j] = g_cTokRowName[j + 1];
+        g_cTokRowKind[j] = g_cTokRowKind[j + 1];
+    }
+    g_cTokRowName[c_tokPerRole - 1] = "";
+    g_cTokRowKind[c_tokPerRole - 1] = c_tokKindNone;
+    BOTC_CTokRender();
+}
+
+// 保存：名称非空的行按顺序写回定义（紧凑无空洞）→ 落盘 → 重算本局分配 → 关闭
+void BOTC_CTokSave () {
+    int i;
+    int n;
+    if (!BOTC_RoleIsCustom(g_cMgrSel)) {
+        BOTC_CTokClose();
+        return;
+    }
+    BOTC_CTokCaptureRows();
+    BOTC_CustomTokDefClear(g_cMgrSel);
+    n = 0;
+    for (i = 0; i < c_tokPerRole; i += 1) {
+        if (g_cTokRowName[i] == "") {
+            continue;
+        }
+        BOTC_CustomTokDefSet(g_cMgrSel, n, g_cTokRowName[i], "", g_cTokRowKind[i]);
+        n = n + 1;
+    }
+    BOTC_CustomTokDefCompress(g_cMgrSel);
+    // 与角色保存同一路径：先收角色编辑区，再统一写盘（含 tk* 键），最后按新定义重算分配
+    BOTC_CMgrCaptureEdits();
+    BOTC_CRolesSaveBank();
+    BOTC_CustomTokSync();
+    BOTC_CTokClose();
+}
+
+void BOTC_CTokClose () {
+    int i;
+    g_cTokDlgOpen = false;
+    for (i = 0; i < c_tokPerRole; i += 1) {
+        g_cTokRowName[i] = "";
+        g_cTokRowKind[i] = c_tokKindNone;
+    }
+    DialogSetVisible(g_cTokDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_cMgrDlg, PlayerGroupAll(), true);
     BOTC_CMgrRender();
 }
@@ -117138,6 +117764,33 @@ bool BOTC_CMgrClick (int p, int c) {
     }
     if (!g_cMgrOpen) {
         return false;
+    }
+    // 【自定义 token 弹窗】点击路由（2026-12-26 V2）：能力循环 / 删除 / 保存并关闭 / 关闭。
+    //   弹窗开着时其余点击一律吃掉，不穿透到下面的编辑器。
+    if (g_cTokDlgOpen) {
+        for (i = 0; i < c_tokPerRole; i += 1) {
+            if (c == g_cTokKindBtn[i]) {
+                BOTC_CTokPickKind(i);
+                return true;
+            }
+            if (c == g_cTokDelBtn[i]) {
+                BOTC_CTokDelRow(i);
+                return true;
+            }
+        }
+        if (c == g_cTokSaveBtn) {
+            BOTC_CTokSave();
+            return true;
+        }
+        if (c == g_cTokCancelBtn) {
+            BOTC_CTokClose();
+            return true;
+        }
+        return true;
+    }
+    if (c == g_cMgrTokBtn) {
+        BOTC_CTokOpen();
+        return true;
     }
     // 左侧列表点击
     for (i = 0; i < 54; i += 1) {

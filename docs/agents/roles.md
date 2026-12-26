@@ -134,6 +134,19 @@
   区间判定用 `BOTC_TokIsBuiltinUsed` / `BOTC_TokIsBuiltinReserve` / `BOTC_TokIsCustomSlot` /
   `BOTC_TokIsDlcSlot` / `BOTC_TokIsFutureSlot` / `BOTC_TokIdValid`；清理 / 重置 / 换座已挂第二块，
   本版不新增 UI、不改 `BOTC_TokHidden` 的 `0..255` 口径。
+- 自定义 token 定义与持久化（2026-12-26 V2，只存不用、零行为变化）：
+  每名自定义角色（`301..500`）最多 `c_tokPerRole = 3` 枚，定义存 `g_cTokDefName` / `g_cTokDefShort` /
+  `g_cTokDefKind`（下标 = 角色 ID × 3 + 序号）与 `g_cTokDefN`（0..3）；空名行视为未启用。
+  Bank 键走角色库章节 `croles`：`tk{ID}` 数量、`tkn{ID}_{i}` 名称、`tks{ID}_{i}` 短名、
+  `tkk{ID}_{i}` 能力（0 无 / 1 死亡 / 2 复活 / 3 醉酒·中毒）；无键 = 没有 token，数量与能力越界钳到合法范围，
+  空角色（角色名 `""`）保存时连 `tk*` 键一起删。读写统一走 `BOTC_CustomTokKeySave()` /
+  `BOTC_CustomTokKeyLoad()` / `BOTC_CustomTokKeyClear()`，由 `BOTC_CRolesSaveBank()` / `BOTC_CRolesLoadBank()` 调用。
+- 分配（2026-12-26 V2）：`BOTC_CustomTokSync()` 幂等——只有板 7 且 `g_boardRole[7]` 里有该自定义角色时，
+  才按剧本顺序把每枚 token 分到 `256..447`（`g_cTokAlloc` / `g_cTokN`，池容量 `c_tokCustomSlots = 192`），
+  `g_tokRole` / `g_tokBindRole` 填角色 ID、`g_tokIcon` 取 `BOTC_IconName(角色)`、`g_tokKind` 取定义能力档；
+  超出 192 槽按顺序截断并私聊说书人一次。分配结果没变时完全不动（保住宿位标记），变了才由
+  `BOTC_CustomTokRelease()` 清空重建。板 7 之外一律 `g_cTokN == 0`。本版**不放置、不显示、不判定**：
+  `g_tokKind` 只存不用，`BOTC_SeatDead` / `BOTC_PendingRevive` / `BOTC_TokIsImpairTok` 均未接入。
 - 自定义剧本（板 7）的通用毒醉：token 230「中毒（通用）」/ 231「醉酒（通用）」，
   `g_tokRole = -1`、空图标（只显示文字），说书人可放在任意座位；面板 / 魔典 / 圆桌
   统一按 `g_board == 7` 放行（`BOTC_TokVisibleFor` / `BOTC_TokHidden` / `BOTC_IsHiddenTok`），
