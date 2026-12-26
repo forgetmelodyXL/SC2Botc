@@ -413,18 +413,19 @@ class DayClaimRuleTests(unittest.TestCase):
         self.assertEqual(opened, [5], "板 18 的声称入口不能被关掉")
         self.assertEqual(notices, [])
 
-    def test_death_claim_entry_still_opens_panel_on_board_18(self) -> None:
+    def test_death_claim_entry_still_opens_the_same_panel_on_board_18(self) -> None:
         opened: list = []
         notices: list = []
         funcs = {
             "BOTC_BoardManualOnly": lambda: True,
             "BOTC_PublicDead": lambda q: True,
             "BOTC_PosOf": lambda p: p,
-            "BOTC_DClaimOpen": lambda p: opened.append(p),
+            "DialogIsVisible": lambda dlg, p: False,
+            "BOTC_DeclareOpen": lambda p: opened.append(p),
             "BOTC_Notice": lambda p, text: notices.append(text),
         }
-        run_body("BOTC_DClaimClick", self.claim_scope(), funcs, ["p"], [5])
-        self.assertEqual(opened, [5], "板 18 死后不收回声称入口")
+        run_body("BOTC_DeclareClick", self.claim_scope(), funcs, ["p"], [5])
+        self.assertEqual(opened, [5], "板 18 死后不收回声称入口，仍用同一个【声称/猜测】面板")
         self.assertEqual(notices, [])
 
     def test_other_boards_open_claim_panel(self) -> None:

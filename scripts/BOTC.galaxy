@@ -1689,7 +1689,6 @@ bool        g_winPanelOn;     // 胜负面板是否展开
 bool        g_winLocked;      // 锁定后所有胜利出口都不生效
 bool        g_manualWin;      // 说书人手动胜利：跳过自动改写，按所选阵营结算
 bool        g_gradIntroHinted;  // 【毕业考试（18）】进入剧本的三条提示（称号 / 胜负 / 纯手动）已经发过（每次进入剧本一次）
-int         g_dclaimBtn;      // 魔典上的【死后声称】按钮（跟【声称】**同一个位置**；死了才出现，用户 2026-09-20）
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 bool[14]    g_declarePick;    // 正在点头像选声称目标
 bool[14]    g_declareUsed;    // 这一局已经声称过【猎手】了（猎手一局只能声称一次，免得刷屏）
@@ -3482,13 +3481,6 @@ int[10]     g_cClaimBtn;
 int[10]     g_cClaimIcon;
 int[10]     g_cClaimName;
 int[140]    g_cClaimSlotRole;     // 每位玩家 × 10 格 → 当前显示的自定义角色（点击只认这份快照）
-// 【死后声称面板 · 独立一行】（用户 2026-12-25）：不再借用存活【声称 / 猜测】的固定槽 50..63，
-//   也不写公共 g_gridSlot（BOTC_PickFilter 要读它，复用会污染并发面板）。
-//   一行 6 格、Y=126；渲染 / 点击只认按玩家保存的 g_dcSlotRole 快照。
-int[6]      g_dcSlotBtn;
-int[6]      g_dcSlotIcon;
-int[6]      g_dcSlotName;
-int[84]     g_dcSlotRole;      // 每位玩家 × 6 格 → 当前显示的死后声称身份（-1 = 空格）
 // 【通用图标网格布局】（用户 2026-09-19）：选身份 / 手动配板 两个面板共用
 //   以前写死「格子序号 = 身份序号」的 22 格（只认暗流涌动）；现在按**当前板子的角色清单**排：
 //     g_gridSlot[格] = 这一格摆哪个身份（-1 = 这格不用）
@@ -4680,8 +4672,7 @@ void   BOTC_DeclareOpen (int p);
 void   BOTC_DeclareSlot (int p, int slot, int role, int k, string lbl);   // 【声称面板】把一格摆到第 k 位（用户 2026-10-03）
 bool   BOTC_IsDeathClaimRole (int r);          // 这个角色是不是「死后声称」的（月之子 36 / 呆瓜 63）
 bool   BOTC_CanDeathClaimRole (int r, int p);  // 加「带亡骨魔保留能力标记的精神病患者」那一档
-void   BOTC_DClaimOpen (int p);
-void   BOTC_DClaimClick (int p);
+bool   BOTC_DeathClaimEntryOK (int p);         // 死后专属条目点击前的公开生死判定（false = 已提示）
 void   BOTC_DeclareClick (int p);
 bool   BOTC_DeclareIsGuess (int idx);          // 【防刷屏】这个入口算「猜测」（不占声称冷却）
 bool   BOTC_DeclareCdBlocked (int p);          // 【防刷屏】声称冷却中则提示并返回 true
@@ -4702,11 +4693,6 @@ int    BOTC_CClaimRender (int p);              // 渲染第三行，返回本次
 bool   BOTC_CustomClaimClick (int p, int c);   // 第三行点击分发
 void   BOTC_CustomClaimDo (int p, int r);      // 一次点击 = 一次公开声明
 int    BOTC_CClaimScriptCount ();              // 当前剧本里已开启声称的自定义角色数
-// 【死后声称 · 独立一行】（用户 2026-12-25）：与存活声称 / 猜测的固定槽完全分开
-void   BOTC_BuildDClaimRow ();                 // 死后声称面板控件（6 格，Y=126）
-void   BOTC_DClaimRowHide (int p);             // 按玩家收起这一行并清空快照
-void   BOTC_DClaimSlot (int p, int r, int k, string lbl);   // 摆一格死后声称入口
-bool   BOTC_DClaimRowClick (int p, int c);     // 这一行的点击分发
 // 【毕业考试（18）· 声称/猜测只停自动判定】（用户 2026-12-26）：面板与记账照常，结果交回说书人
 bool   BOTC_ClaimManualSkip (int seat, string what);
 void   BOTC_BuildSlayAsk ();
@@ -10705,8 +10691,6 @@ void BOTC_PmPickApply (int p) {
     DialogControlSetVisible(g_wakeBtn, PlayerGroupSingle(p), false);
     // 【屏蔽 / 踢人选座时保留声称按钮】（用户 2026-11-10）：从声称/猜测面板进入选座后，
     //   魔典上的【声称/猜测】继续留着；再点一次 = 取消这次选座，不必非得点一个座位才能退出。
-    //   死后声称那个句柄属于另一组，选座模式里一律收起（用户 2026-12-25：两组只留一组）。
-    DialogControlSetVisible(g_dclaimBtn, PlayerGroupSingle(p), false);
     if ((g_blockPick[p] || g_kickMode == p) && g_started && !g_isNight && !BOTC_PublicDead(BOTC_PosOf(p))) {
         DialogControlSetVisible(g_declareBtn, PlayerGroupSingle(p), true);
     }
@@ -13879,10 +13863,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     if (BOTC_CustomClaimClick(p, c)) {
         return true;
     }
-    // 【死后声称 · 独立一行】（用户 2026-12-25）：白天 / 提名阶段都能点，走同一条选身份分发。
-    if (BOTC_DClaimRowClick(p, c)) {
-        return true;
-    }
     // 【取名阶段 · 确认】（用户 2026-11-13）：输入框留空则随机取名。
     if (g_introOn && g_introBtn != 0 && c == g_introBtn) {
         BOTC_IntroConfirm(p);
@@ -15459,10 +15439,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             BOTC_DeclareClick(p);
             return true;
         }
-        if (c == g_dclaimBtn) {
-            BOTC_DClaimClick(p);
-            return true;
-        }
 
 
         // 【风雅集（板子 10）· 修行者（114）】、说书人判定、赌徒判定、猎手判定的按钮
@@ -16319,10 +16295,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     }
     if (c == g_declareBtn) {
         BOTC_DeclareClick(p);
-        return true;
-    }
-    if (c == g_dclaimBtn) {
-        BOTC_DClaimClick(p);
         return true;
     }
 
@@ -40836,11 +40808,6 @@ void BOTC_BuildGrim () {
     // 所有人共用的【声称】按钮（白天才有；目前只有猎手能声称）---- 放在【唤醒】右边
     g_declareBtn = BOTC_NewButton(g_grimDlg, 240, 36, 207, 54, "声称/猜测");
     DialogControlSetVisible(g_declareBtn, PlayerGroupAll(), false);
-    // 【死后声称】（用户 2026-09-20）：**跟【声称】同一个位置**（两者永远不会同时出现：活着用上面那个，
-    //   死了用这个）；面板复刻白天声称那一套，只是里面**只列「死后声称」的角色**（现在只有月之子 36）。
-    //   任何玩家都能点（假声称照旧只是声明，真月之子才会真结算）。
-    g_dclaimBtn = BOTC_NewButton(g_grimDlg, 240, 36, 207, 54, "声称/猜测");
-    DialogControlSetVisible(g_dclaimBtn, PlayerGroupAll(), false);
 
     // 「说书人」那一格（用户 2026-09-19 晚）：**完全照搬普通玩家座位的样式** ----
     //   同样 124×124 的座位框；名字那一行也摆在框内偏下的同一个位置（座位中心 +34）、
@@ -41659,8 +41626,6 @@ void BOTC_BuildPick () {
     g_pickClose = BOTC_NewButton(g_pickDlg, 200, 40, 950, 812, "关闭");
     // 【声称面板 · 自定义角色第三行】（用户 2026-12-24）：独立控件，跟身份网格 / 固定槽都分开。
     BOTC_BuildCClaimRow();
-    // 【死后声称 · 独立一行】（用户 2026-12-25）：6 格独立控件，与存活声称 / 猜测的固定槽分开。
-    BOTC_BuildDClaimRow();
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), false);
 }
 
@@ -45135,7 +45100,7 @@ void BOTC_PickChoose (int ob, int idx) {
         }
         // 【异教领袖（106）】（用户 2026-10-10）：公开声称 → 全员 20 秒投票
         if (idx == 106) {
-            // 【死亡玩家不得声称异教领袖】（用户 2026-11-21）：死后声称面板同样不再提供这个入口。
+            // 【死亡玩家不得声称异教领袖】（用户 2026-11-21）：同一个声称面板的死后分支不列这个入口。
             if (BOTC_PublicDead(BOTC_PosOf(ob))) {
                 BOTC_NoticeSub(ob, "【异教领袖】死亡后不能再声称。");
                 return;
@@ -45206,6 +45171,12 @@ void BOTC_PickChoose (int ob, int idx) {
         }
         if (idx == 84) {
             // 【精神病患者的声称只能在提名阶段之前】（用户 2026-09-26）：提名环节开了就用不了
+            // 【公开死亡 · 亡骨魔保留能力】（用户 2026-12-26）：死后入口只对带保留能力标记的人显示；
+            //   这里再做一次点击兜底，不放行没有标记的死者。
+            if (BOTC_PublicDead(BOTC_PosOf(ob)) && !BOTC_CanDeathClaimRole(84, BOTC_PosOf(ob))) {
+                BOTC_NoticeSub(ob, "【精神病患者】你已被公开宣布死亡，且没有「保留能力」标记：死后不能再声称。");
+                return;
+            }
             if (g_phase != 0) {
                 BOTC_NoticeSub(ob, "【精神病患者】的声称只能在提名阶段之前用：现在提名环节已经开始了。");
                 return;
@@ -45227,9 +45198,10 @@ void BOTC_PickChoose (int ob, int idx) {
             return;
         }
         if (BOTC_IsDeathClaimRole(idx)) {
-            // 「死后声称」的角色（月之子 36 / 呆瓜 63）：**任何死人都能声称**，之后点头像 = 公开选一名存活玩家
-            if (!BOTC_SeatDead(BOTC_PosOf(ob))) {
-                BOTC_NoticeSub(ob, "这是「死后声称」：你还活着，走不了这条。");
+            // 「死后声称」的角色（月之子 36 / 呆瓜 63）：**公开宣布死亡后才能用**，之后点头像 = 公开选一名存活玩家
+            // 【点击时判公开生死】（用户 2026-12-26）：统一走 BOTC_DeathClaimEntryOK，
+            //   不按真实死亡放行；未公开宣布死亡时给出明确提示，不能出现「按钮出现了，点了却说你还没死」。
+            if (!BOTC_DeathClaimEntryOK(ob)) {
                 return;
             }
             if (idx == 36) {
@@ -50036,7 +50008,7 @@ void BOTC_MarkDeadPlainCore (int q) {
     BOTC_BartenderSync();          // 【酒保】非处决死亡 → 立即撤掉「醉酒（酒保）」196（用户 2026-11-11）
     BOTC_ActorSync();              // 【戏子（改）】死亡不解除全体善良醉酒（页面：整局游戏中醉酒，离场才移除）
     BOTC_GrimRender(g_teller);                // 立刻刷一次（用户 2026-09-20）
-    BOTC_DeclareRender();              // 他那一格立刻换成【死后声称】（用户 2026-09-20）
+    BOTC_DeclareRender();              // 他那一格立刻刷新（公开死亡后同一面板列出死后条目）（用户 2026-09-20）
     // 【退出 / 掉线 / 被踢出】（用户 2026-11-11）：只打蓝叉，不触发任何角色死亡技能
     if (!g_leftMark) {
         BOTC_MoonChildCheck(q, -1);        // 月之子（36）：红叉死亡也触发他的公开选择（用户 2026-09-20）
@@ -50091,7 +50063,7 @@ void BOTC_MarkDeath (int q, int kind, int byDemon, int srcRole) {
         BOTC_MoonChildCheck(q, srcRole);   // 月之子（36）：死亡公开了 → 触发他的公开选择
         BOTC_KlutzCheck(q, srcRole);       // 呆瓜（63）：死亡公开了 → 公开选人（用户 2026-09-21）
         BOTC_CogDeathCheck(q, srcRole);    // 【认知偏差 · 死亡触发】同上：认知身份是呆瓜 / 月之子也弹窗，只走流程
-        BOTC_DeclareRender();              // 死亡公开了：他那一格立刻换成【死后声称】（用户 2026-09-20）
+        BOTC_DeclareRender();              // 死亡公开了：同一个面板立刻换成死后条目（用户 2026-09-20）
     }
 }
 
@@ -51307,7 +51279,7 @@ void BOTC_ClearDeath (int q) {
     g_juggDone[q] = false;             // 杂耍艺人：又能公开猜测
     g_juggUsed[q] = false;             // 杂耍艺人：复活后刷新，还能再得一次信息
     g_tokOn[(((g_teller * 14) + q) * 256) + 12] = false;      // 失去能力（猎手）也收掉
-    BOTC_DeclareRender();              // 声称 / 死后声称 按钮跟着刷新（用户 2026-09-21）
+    BOTC_DeclareRender();              // 【声称/猜测】按钮跟着刷新（用户 2026-09-21）
     }
     BOTC_SailorSync();
     BOTC_LleechSync();                 // 【痢蛭】复活 / 身份变化后重算「不会死亡（痢蛭）」
@@ -58051,9 +58023,6 @@ void BOTC_PickFilter (int p, bool goodOnly) {
         DialogControlSetVisible(g_cClaimName[q], PlayerGroupSingle(p), false);
         g_cClaimSlotRole[(p * 10) + q] = -1;
     }
-    // 【死后声称那一行默认收起】（用户 2026-12-25）：同样只属于死后声称面板（BOTC_DClaimOpen），
-    //   任何身份网格打开前先按玩家藏掉，避免死后入口残留到存活声称 / 猜测或别的面板上。
-    BOTC_DClaimRowHide(p);
     g_pickFilterGood[p] = goodOnly;
     g_pickFilterTeam[p] = g_pickTeam;
     g_pickFilterAlign[p] = g_pickAlign;
@@ -58125,7 +58094,7 @@ void BOTC_PickFilter (int p, bool goodOnly) {
     if (g_pickMode[p] == 14 || g_pickMode[p] == 15) {
         show = false;
     }
-    // 声称 / 死后声称（模式 3）：只保留右下角【取消】关闭面板，不再显示底部按钮。
+    // 声称 / 猜测（模式 3）：只保留右下角【取消】关闭面板，不再显示底部按钮。
     //   这个网格与失忆者等面板共用，失忆者写上的「取消（DIY能力）」文案会残留在声称面板。
     if (g_pickMode[p] == 3) {
         show = false;
@@ -60399,7 +60368,6 @@ void BOTC_DeclareRender () {
     int p;
     int m;
     DialogControlSetVisible(g_declareBtn, PlayerGroupAll(), false);
-    DialogControlSetVisible(g_dclaimBtn, PlayerGroupAll(), false);
     BOTC_WinAdminRender();
 
     if (!g_started || g_isNight) {
@@ -60409,46 +60377,26 @@ void BOTC_DeclareRender () {
     if (g_fidStage == 3) {
         return;
     }
-    // 【p 是格子】（用户 2026-10-07 报「声称显示还是按物理玩家」）：这一圈按**格子**走（g_seatOn / BOTC_PublicDead），
-    //   所以"发给谁"要用 g_who[p]、"谁在选目标"要用 g_declarePick[g_who[p]]（那两个都是客户端口径）。
+    // 【单入口】（用户 2026-12-26）：魔典上只保留一个【声称/猜测】按钮，存活与已公开死亡都用它。
+    //   生死状态不再决定显示哪个按钮，只在点击条目时做放行判定（BOTC_DeclareOpen / BOTC_PickChoose）。
+    //   【p 是格子】（用户 2026-10-07）：这一圈按**格子**走（g_seatOn），所以"发给谁"用 g_who[p]、
+    //   "谁在选目标"用 BOTC_DeclareBusyMode(g_who[p])（那两个都是客户端口径）。
     for (p = 1; p <= 13; p += 1) {
         // 【说书人也能用】（用户 2026-09-26）：p = 1 是「说书人」那一格，不在座位表里，所以跳过 g_seatOn 判定
         if (p >= 2 && !g_seatOn[p]) {
             continue;
         }
-        if (BOTC_PublicDead(p)) {
-            // 【存活 / 死后两个入口逐玩家互斥】（用户 2026-12-25）：每个座位都**双向**设置一次，
-            //   不只「显示该显示的那个」。同一个物理玩家若在座位表里出现两次（换座残留 / 测试代理），
-            //   只显示单边的写法会让两个句柄同时留在他那一份界面上 —— 后创建的【死后声称】
-            //   （同位置 207,54 240×36）就会盖住【声称/猜测】。
-            DialogControlSetVisible(g_declareBtn, BOTC_SeatGroup(p), false);
-            DialogControlSetVisible(g_dclaimBtn, BOTC_SeatGroup(p), true);
-            m = BOTC_DeclareBusyMode(g_who[p]);
-            if (m == 1) {
-                libNtve_gf_SetDialogItemText(g_dclaimBtn, StringToText("声称中：点头像"), BOTC_SeatGroup(p));
-            }
-            else if (m == 2) {
-                libNtve_gf_SetDialogItemText(g_dclaimBtn, StringToText("猜测中：点头像"), BOTC_SeatGroup(p));
-            }
-            else {
-                libNtve_gf_SetDialogItemText(g_dclaimBtn, StringToText("声称"), BOTC_SeatGroup(p));
-            }
+        DialogControlSetVisible(g_declareBtn, BOTC_SeatGroup(p), true);
+        m = BOTC_DeclareBusyMode(g_who[p]);
+        if (m == 1) {
+            libNtve_gf_SetDialogItemText(g_declareBtn, StringToText("声称中"), BOTC_SeatGroup(p));
+        }
+        else if (m == 2) {
+            libNtve_gf_SetDialogItemText(g_declareBtn, StringToText("猜测中"), BOTC_SeatGroup(p));
         }
         else {
-            DialogControlSetVisible(g_dclaimBtn, BOTC_SeatGroup(p), false);
-            DialogControlSetVisible(g_declareBtn, BOTC_SeatGroup(p), true);
-            m = BOTC_DeclareBusyMode(g_who[p]);
-            if (m == 1) {
-                libNtve_gf_SetDialogItemText(g_declareBtn, StringToText("声称中"), BOTC_SeatGroup(p));
-            }
-            else if (m == 2) {
-                libNtve_gf_SetDialogItemText(g_declareBtn, StringToText("猜测中"), BOTC_SeatGroup(p));
-            }
-            else {
-                libNtve_gf_SetDialogItemText(g_declareBtn, StringToText("声称/猜测"), BOTC_SeatGroup(p));
-            }
+            libNtve_gf_SetDialogItemText(g_declareBtn, StringToText("声称/猜测"), BOTC_SeatGroup(p));
         }
-
     }
 }
 
@@ -60469,133 +60417,20 @@ bool BOTC_CanDeathClaimRole (int r, int p) {
     return false;
 }
 
-// 打开「死后声称」面板：跟白天【声称】一样摆在标题下方那一行，但**用自己那一组控件 / 槽位**
-//   （g_dcSlotBtn 0..5），只列死亡后可声称的身份；存活声称 / 猜测仍用 50..63，两边互不相干。
-void BOTC_DClaimOpen (int p) {
-    int q;
-    int k;
-    string s;
-    string dwLabel;
-    bool amne;
-    int dq;
-    if (p < 1 || p > 13) {
-        return;
+// 【死后专属条目 · 点击放行判定】（用户 2026-12-26）：先看公开生死（g_deadShown），
+//   不拿真实死亡当放行依据；未公开宣布死亡时给明确提示并返回假（不进入任何声称流程）。
+//   公开死亡 = 放行；已死但没盖红叉 / 还活着 = 各自一条提示，保证不会出现「按钮能点却必然失败」。
+bool BOTC_DeathClaimEntryOK (int p) {
+    if (BOTC_PublicDead(BOTC_PosOf(p))) {
+        return true;
     }
-    // 【死后声称（月之子 / 呆瓜）：先收阅读窗口、摊开魔典】（用户 2026-11-14）
-    BOTC_ReadFocusFor(p);
-    // 【失忆者（73）】在板子上时，死后声称也开放全部死亡声称身份（月之子 / 呆瓜等）。
-    amne = BOTC_BoardHasRole(73);
-    g_pickMode[p] = 3;
-    g_pickWho[p] = 0;
-    BOTC_PickFilter(p, false);
-    // 【声称弹窗不提供「清除身份」】（用户 2026-11-04）：声称只负责选身份，不能让玩家清掉自己的标记。
-    DialogControlSetVisible(g_pickClear, PlayerGroupSingle(p), false);
-    // 跟白天【声称】一致：不使用普通分类网格，只把死亡后可声称的身份排成一行。
-    for (q = 0; q < 4; q += 1) {
-        DialogControlSetVisible(g_pickCatPrev[q], PlayerGroupSingle(p), false);
-        DialogControlSetVisible(g_pickCatNext[q], PlayerGroupSingle(p), false);
-        DialogControlSetVisible(g_pickCatBtn[q], PlayerGroupSingle(p), false);
-    }
-    DialogControlSetVisible(g_pickPagePrev, PlayerGroupSingle(p), false);
-    DialogControlSetVisible(g_pickPageNext, PlayerGroupSingle(p), false);
-    DialogControlSetVisible(g_pickPageLbl, PlayerGroupSingle(p), false);
-    for (q = 0; q < 64; q += 1) {
-        DialogControlSetVisible(g_pickBtn[q], PlayerGroupSingle(p), false);
-        DialogControlSetVisible(g_pickIcon[q], PlayerGroupSingle(p), false);
-        DialogControlSetVisible(g_pickName[q], PlayerGroupSingle(p), false);
-    }
-    k = 0;
-    s = "";
-    // 【恶魔想要死亡】死亡但未退出的真军团也能使用；其他死后声称仍按原规则。
-    dq = BOTC_PosOf(p);
-    if (dq >= 2 && dq <= 13 && BOTC_RoleOnBoard(169) && BOTC_DWAllowed(BOTC_SeatRealRole(dq))) {
-        if (g_dwWant[dq]) {
-            dwLabel = "已求死";
-        }
-        else {
-            dwLabel = "想要死亡";
-        }
-        BOTC_DClaimSlot(p, 169, k, dwLabel);
-        k = k + 1;
-    }
-    // 【月之子 / 呆瓜 · 所有死亡玩家均可声称】（用户 2026-11-23）：
-    //   不再限制只能在死亡公开的当天使用；每种声称每人每天一次，入口仍按剧本角色 / 失忆者列出。
-    if ((amne || BOTC_BoardHasRole(36)) && BOTC_CanDeathClaimRole(36, BOTC_PosOf(p))) {
-        BOTC_DClaimSlot(p, 36, k, g_roleName[36]);
-        if (StringLength(s) > 0) { s = s + " / "; }
-        s = s + g_roleName[36];
-        k = k + 1;
-    }
-    if ((amne || BOTC_BoardHasRole(63)) && BOTC_CanDeathClaimRole(63, BOTC_PosOf(p))) {
-        BOTC_DClaimSlot(p, 63, k, g_roleName[63]);
-        if (StringLength(s) > 0) { s = s + " / "; }
-        s = s + g_roleName[63];
-        k = k + 1;
-    }
-    if ((amne || BOTC_BoardHasRole(84)) && BOTC_CanDeathClaimRole(84, BOTC_PosOf(p))) {
-        BOTC_DClaimSlot(p, 84, k, g_roleName[84]);
-        if (StringLength(s) > 0) { s = s + " / "; }
-        s = s + g_roleName[84];
-        k = k + 1;
-    }
-    // 【死亡爪牙也能猜落难】（用户 2026-11-02）：死后声称面板补一个「猜落难」入口；
-    //   每人每天各一次（g_damselDone），真正是否爪牙由 BOTC_DamselGuess 判定。
-    if ((amne || BOTC_BoardHasRole(82)) && !g_damselDone[p]) {
-        BOTC_DClaimSlot(p, 82, k, "猜落难");
-        if (StringLength(s) > 0) { s = s + " / "; }
-        s = s + "猜落难";
-        k = k + 1;
-    }
-    // 【异教领袖（106）】（用户 2026-11-21）：死亡玩家不得再公开声称异教领袖 —— 死后声称面板
-    //   不再提供这个入口，只有活着的玩家能从【声称】面板发起。
-    if (StringLength(s) <= 0) {
-        s = "本局没有可以公开声称的角色";
+    if (BOTC_SeatDead(BOTC_PosOf(p))) {
+        BOTC_NoticeSub(p, "你已死亡但还没有被公开宣布（红叉未盖）：死后声称要等公开宣布后才能使用。");
     }
     else {
-        s = "声称一个身份（" + s + "）";
+        BOTC_NoticeSub(p, "这是死后才能使用的声称：你还活着（也没有被公开宣布死亡）。");
     }
-    libNtve_gf_SetDialogItemText(g_pickTitle, StringToText(s), PlayerGroupSingle(p));
-    // 【屏蔽 / 踢出玩家】（用户 2026-11-21）：死后声称面板不再提供这两个入口，只在身份标记面板保留。
-    DialogControlSetVisible(g_blockBtnPick, PlayerGroupSingle(p), false);
-    DialogControlSetVisible(g_kickBtnPick, PlayerGroupSingle(p), false);
-    DialogSetVisible(g_pickDlg, PlayerGroupSingle(p), true);
-}
-
-// 点【死后声称】：白天 + 必须是死人（任何玩家都能点；真月之子才会真结算）
-void BOTC_DClaimClick (int p) {
-    if (p < 1 || p > 13) {
-        return;
-    }
-    // 【毕业考试（18）· 死后声称入口同样照常打开】（用户 2026-12-26）：死亡不收回入口，面板选人、
-    //   点头像选座位与公聊声称与其它剧本一致；月之子 / 呆瓜的选人结算由说书人手动处理。
-    // 【再点一次 = 取消选座】（用户 2026-11-10）：见 BOTC_DeclareClick，死后声称面板同样处理。
-    if (g_blockPick[p]) {
-        BOTC_BlockEnd(p);
-        BOTC_Notice(p, "已取消屏蔽。");
-        return;
-    }
-    if (g_kickMode == p) {
-        BOTC_KickPickStart(p);
-        BOTC_DeclareRender();
-        return;
-    }
-    if (!g_started || g_isNight) {
-        BOTC_Notice(p, "声称是白天才能用的（晚上不能声称）。");
-        return;
-    }
-    if (!BOTC_PublicDead(BOTC_PosOf(p))) {
-        BOTC_Notice(p, "这是「死后声称」：你还没被公开宣布死亡（红叉），用旁边那个【声称】。");
-        return;
-    }
-    if (g_declarePick[p]) {
-        g_declarePick[p] = false;
-        g_moonDeclare[p] = false;
-        g_klutzDeclare[p] = false;
-        BOTC_DeclareRender();
-        BOTC_Notice(p, "已取消声称。");
-        return;
-    }
-    BOTC_DClaimOpen(p);
+    return false;
 }
 
 // 打开「声称一个身份」面板：复用身份面板，现在只留猎手
@@ -60906,94 +60741,12 @@ bool BOTC_ClaimManualSkip (int seat, string what) {
     return true;
 }
 
-// 【死后声称 · 独立一行】（用户 2026-12-25）
-//   存活【声称 / 猜测】用固定槽 50..63 + g_declareBtn，死后声称原来借用同一批格子（57..60）
-//   和同一个矩形上的第二个句柄，靠「约定不同时出现」维持互斥。现在拆成独立控件：
-//   句柄不同、槽位不同、快照不同（g_dcSlotRole），任何一面都不会盖到另一面。
-void BOTC_DClaimRowHide (int p) {
-    int q;
-    for (q = 0; q < 6; q += 1) {
-        DialogControlSetVisible(g_dcSlotBtn[q], PlayerGroupSingle(p), false);
-        DialogControlSetVisible(g_dcSlotIcon[q], PlayerGroupSingle(p), false);
-        DialogControlSetVisible(g_dcSlotName[q], PlayerGroupSingle(p), false);
-        g_dcSlotRole[(p * 6) + q] = -1;
-    }
-}
-
-// 【死后声称面板】：建一行 6 格独立控件（Y=126，与存活声称同一行高，但不是同一批控件）。
-void BOTC_BuildDClaimRow () {
-    int i;
-    int x;
-    int y;
-    for (i = 0; i < 6; i += 1) {
-        x = 55 + (i * 105);
-        y = 126;
-        g_dcSlotBtn[i] = BOTC_NewButton(g_pickDlg, 85, 85, x, y, "");
-        libNtve_gf_CreateDialogItemImage(g_pickDlg, 85, 85, c_anchorTopLeft, x, y, StringToText(""), null, c_triggerImageTypeNormal, true, Color(100, 100, 100), c_triggerBlendModeNormal);
-        g_dcSlotIcon[i] = DialogControlLastCreated();
-        DialogControlSetSize(g_dcSlotIcon[i], PlayerGroupAll(), 85, 85);
-        libNtve_gf_SetDialogItemAcceptMouse(g_dcSlotIcon[i], false, PlayerGroupAll());
-        libNtve_gf_SetDialogItemImage(g_dcSlotIcon[i], "botc_blank.dds", PlayerGroupAll());
-        g_dcSlotName[i] = BOTC_NewLabelC(g_pickDlg, 105, 20, x - 10, y + 86, StringToText(""));
-        libNtve_gf_SetDialogItemStyle(g_dcSlotName[i], "ModLeftSize16", PlayerGroupAll());
-        libNtve_gf_SetDialogItemAcceptMouse(g_dcSlotName[i], false, PlayerGroupAll());
-        DialogControlSetVisible(g_dcSlotBtn[i], PlayerGroupAll(), false);
-        DialogControlSetVisible(g_dcSlotIcon[i], PlayerGroupAll(), false);
-        DialogControlSetVisible(g_dcSlotName[i], PlayerGroupAll(), false);
-    }
-}
-
-// 摆一格死后声称入口：图标用角色的夜间图，名字按阵营上色；只有 g_dcSlotRole 这一份快照决定点击含义。
-void BOTC_DClaimSlot (int p, int r, int k, string lbl) {
-    int x;
-    int y;
-    if (k < 0 || k >= 6) {
-        return;
-    }
-    x = 55 + (k * 105);
-    y = 126;
-    DialogControlSetPosition(g_dcSlotBtn[k], PlayerGroupSingle(p), c_anchorTopLeft, x, y);
-    DialogControlSetPosition(g_dcSlotIcon[k], PlayerGroupSingle(p), c_anchorTopLeft, x, y);
-    DialogControlSetPosition(g_dcSlotName[k], PlayerGroupSingle(p), c_anchorTopLeft, x - 10, y + 86);
-    libNtve_gf_SetDialogItemImage(g_dcSlotIcon[k], BOTC_NightIconName(r), PlayerGroupSingle(p));
-    libNtve_gf_SetDialogItemText(g_dcSlotName[k], TextWithColor(StringToText(lbl), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
-    DialogControlSetVisible(g_dcSlotBtn[k], PlayerGroupSingle(p), true);
-    DialogControlSetVisible(g_dcSlotIcon[k], PlayerGroupSingle(p), true);
-    DialogControlSetVisible(g_dcSlotName[k], PlayerGroupSingle(p), true);
-    g_dcSlotRole[(p * 6) + k] = r;
-}
-
-// 这一行的点击分发：只认自己的句柄；把角色号写进该玩家 0 号快照格，再交给统一的 mode 3 选身份流程。
-//   （0 号格在死后声称面板里是隐藏的，下次打开任何身份面板时 BOTC_PickFilter 会重写整份 64 格快照。）
-bool BOTC_DClaimRowClick (int p, int c) {
-    int i;
-    int r;
-    if (p < 1 || p > 13) {
-        return false;
-    }
-    for (i = 0; i < 6; i += 1) {
-        if (c != g_dcSlotBtn[i]) {
-            continue;
-        }
-        if (g_pickMode[p] != 3 || !DialogIsVisible(g_pickDlg, p)) {
-            return true;
-        }
-        r = g_dcSlotRole[(p * 6) + i];
-        if (r < 0) {
-            return true;
-        }
-        g_pickSlotRole[(p * 64) + 0] = r;
-        BOTC_PickChoose(p, 0);
-        return true;
-    }
-    return false;
-}
-
 void BOTC_DeclareOpen (int p) {
     int q;
     int k;
     int cc;
     int cn;
+    int dq;
     string s;
     string dwLabel;
     bool amne;
@@ -61028,6 +60781,71 @@ void BOTC_DeclareOpen (int p) {
         DialogControlSetVisible(g_pickBtn[q], PlayerGroupSingle(p), false);
         DialogControlSetVisible(g_pickIcon[q], PlayerGroupSingle(p), false);
         DialogControlSetVisible(g_pickName[q], PlayerGroupSingle(p), false);
+    }
+    // 【已公开宣布死亡 · 同一个面板里换成死后条目】（用户 2026-12-26）：
+    //   不再有第二个【死后声称】面板 / 按钮；生死只决定这一次打开面板时哪些条目可用。
+    //   活着能用的能力类声称（猎手 / 造谣者 / 异教领袖 …）死后一律不列，避免「点了必然失败」。
+    if (BOTC_PublicDead(BOTC_PosOf(p))) {
+        BOTC_ReadFocusFor(p);
+        k = 0;
+        s = "";
+        dq = BOTC_PosOf(p);
+        // 【恶魔想要死亡】死亡但未退出的真军团也能用；其他死后声称仍按原规则。
+        if (dq >= 2 && dq <= 13 && BOTC_RoleOnBoard(169)
+            && BOTC_DWAllowed(BOTC_SeatRealRole(dq))
+            && (BOTC_SeatRealRole(dq) == 94 || !BOTC_SeatDead(dq))) {
+            if (g_dwWant[dq]) {
+                dwLabel = "已求死";
+            }
+            else {
+                dwLabel = "想要死亡";
+            }
+            BOTC_DeclareSlot(p, 50, 169, k, dwLabel);
+            if (StringLength(s) > 0) { s = s + " / "; }
+            s = s + dwLabel;
+            k = k + 1;
+        }
+        // 【月之子 / 呆瓜 · 所有死亡玩家均可声称】（用户 2026-11-23）：
+        //   不再限制只能在死亡公开的当天使用；每种声称每人每天一次，入口仍按剧本角色 / 失忆者列出。
+        if ((amne || BOTC_BoardHasRole(36)) && BOTC_CanDeathClaimRole(36, dq)) {
+            BOTC_DeclareSlot(p, 57, 36, k, g_roleName[36]);
+            if (StringLength(s) > 0) { s = s + " / "; }
+            s = s + g_roleName[36];
+            k = k + 1;
+        }
+        if ((amne || BOTC_BoardHasRole(63)) && BOTC_CanDeathClaimRole(63, dq)) {
+            BOTC_DeclareSlot(p, 58, 63, k, g_roleName[63]);
+            if (StringLength(s) > 0) { s = s + " / "; }
+            s = s + g_roleName[63];
+            k = k + 1;
+        }
+        if ((amne || BOTC_BoardHasRole(84)) && BOTC_CanDeathClaimRole(84, dq)) {
+            BOTC_DeclareSlot(p, 61, 84, k, g_roleName[84]);
+            if (StringLength(s) > 0) { s = s + " / "; }
+            s = s + g_roleName[84];
+            k = k + 1;
+        }
+        // 【死亡爪牙也能猜落难】（用户 2026-11-02）：每人每天各一次（g_damselDone），
+        //   真正是否爪牙由 BOTC_DamselGuess 判定。
+        if ((amne || BOTC_BoardHasRole(82)) && !g_damselDone[p]) {
+            BOTC_DeclareSlot(p, 60, 82, k, "猜落难");
+            if (StringLength(s) > 0) { s = s + " / "; }
+            s = s + "猜落难";
+            k = k + 1;
+        }
+        // 【异教领袖（106）】（用户 2026-11-21）：死亡玩家不得再公开声称异教领袖，面板里不列。
+        if (StringLength(s) <= 0) {
+            s = "本局没有可以公开声称的角色";
+        }
+        else {
+            s = "声称一个身份（" + s + "）";
+        }
+        s = "已公开宣布死亡 · " + s;
+        libNtve_gf_SetDialogItemText(g_pickTitle, StringToText(s), PlayerGroupSingle(p));
+        DialogControlSetVisible(g_blockBtnPick, PlayerGroupSingle(p), false);
+        DialogControlSetVisible(g_kickBtnPick, PlayerGroupSingle(p), false);
+        DialogSetVisible(g_pickDlg, PlayerGroupSingle(p), true);
+        return;
     }
     // 固定入口、**按角色号从左往右**排：
     //   猎手10 / 造谣者28 / 杂耍艺人58 / 猜落难82 / 精神病患者84 / 炼金术士95 / 哥布林99
@@ -61171,6 +60989,11 @@ void BOTC_DeclareOpen (int p) {
     else {
         s = "声称一个身份（内置 " + IntToString(cc) + " 项 / 自定义 " + IntToString(cn) + " 项）";
     }
+    // 【真实死亡 ≠ 公开死亡】（用户 2026-12-26）：已死但红叉还没盖上时，死后专属条目先不列，
+    //   在标题里说明原因，避免出现「按钮出现了，点了却说你还没死」。
+    if (BOTC_SeatDead(BOTC_PosOf(p))) {
+        s = s + "；你已死亡但还没有被公开宣布（红叉未盖），死后专属条目要等公开宣布后才能使用";
+    }
     libNtve_gf_SetDialogItemText(g_pickTitle, StringToText(s), PlayerGroupSingle(p));
     // 【屏蔽 / 踢出玩家】（用户 2026-11-21）：声称/猜测面板不再提供这两个入口，只在身份标记面板保留。
     DialogControlSetVisible(g_blockBtnPick, PlayerGroupSingle(p), false);
@@ -61206,10 +61029,8 @@ void BOTC_DeclareClick (int p) {
         BOTC_Notice(p, "【小提琴手】比赛讨论期间不能使用声称。");
         return;
     }
-    if (BOTC_PublicDead(BOTC_PosOf(p))) {
-        BOTC_Notice(p, "你已经死了（红叉已经盖上），不能声称。（月之子是「死后选人」，用他自己的按钮）");
-        return;
-    }
+    // 【单入口】（用户 2026-12-26）：已公开宣布死亡的玩家也点同一个【声称/猜测】，
+    //   面板里只列死后可用的条目；生死放行判定放在具体条目点击时（BOTC_PickChoose mode 3）。
     if (g_declarePick[p]) {
         g_declarePick[p] = false;
         g_guessKind[p] = 0;          // 【取消猜测】（用户 2026-11-04）
@@ -91645,7 +91466,7 @@ void BOTC_DawnResolveCore () {
     if (g_nightImp >= 2 && !BOTC_SeatDead(g_nightImp)) {
         BOTC_PmStore(g_teller, "【天亮】昨晚小恶魔那一刀没有造成死亡。");
     }
-    // 【即时刷新声称按钮】（用户 2026-09-20）：昨晚死的人在这里被公开 → 他们的格子立刻换成【死后声称】
+    // 【即时刷新声称按钮】（用户 2026-09-20）：昨晚死的人在这里被公开 → 同一个面板里的死后条目变得可用
     BOTC_DeclareRender();
     // 新的一天：今天被处决过谁重新计数（送葬者问的就是「今天」被处决的人）
     for (q = 2; q <= 13; q += 1) {
@@ -120338,7 +120159,7 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
         }
     }
     // 【即时刷新声称按钮】（用户 2026-09-20）：手动打了死亡 token（或撤掉）之后，
-    //   那个座位的玩家该看到【死后声称】了（撤掉就换回【声称】）。
+    //   同一个【声称/猜测】面板按公开生死状态刷新（撤掉红叉就换回存活条目）。
     if (ob == g_teller) {
         BOTC_DeclareRender();
     }
