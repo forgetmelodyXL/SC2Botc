@@ -214,6 +214,9 @@ class Harness:
         self.funcs["BOTC_NoOtherOf"] = self._no_other
         self.funcs["BOTC_NightOrderOf"] = self._night_order_of
         self.funcs["BOTC_IsLunatic"] = lambda q: False
+        # 自定义 token 分配（2026-12-26 V2）：BOTC_CustomOrdBuild 末尾会调一次幂等重算，
+        #   与本文件的夜序用例无关，这里只需要能解析到同名函数。
+        self.funcs["BOTC_CustomTokSync"] = lambda: None
 
     # ── 叶子替身：与脚本实现同口径 ────────────────────────────────
     def _no_first(self, role: int) -> int:
