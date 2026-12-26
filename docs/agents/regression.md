@@ -664,6 +664,13 @@
   ⑤ 完全由颜色标签字符集组成的名字（如「c」「val」）必须跳过，`<c val="RRGGBB">` 不得被拆坏；
   ⑥ 改名、删除、改阵营后旧名字立即退出、新名字按新阵营色生效。
   回归脚本：`tools/tests/test_custom_keycolor.py`（真实函数体 + 字符串原生函数桩）。
+- 【图书管理员 · 没有外来者取消键】（2026-12-26）：首夜信息面板（`g_miRole == 61`）的【取消】/ 右上角 X
+  按官方「0」分支处理，`BOTC_MiUserCancelApply()` 必须转给 `BOTC_MiFnNoOutsider()` 私聊
+  「【信息】你得知没有外来者。」，不得当成「放弃、不发信息」。这一分支没有候选座位，不打
+  外来者（2）/ 错误（3）token，并先 `BOTC_FirstInfoTokensClearSource(seat, 1)` 撤掉本能力者
+  上一轮自动放置的标记再重绘魔典；洗衣妇（0）/ 调查员（2）/ 祖母（22）/ 双子配对 / 麻脸巫婆 /
+  洗脑师的面板仍不得出现取消键，收回唤醒等自动清理走 `BOTC_MiCancelApply()` 不得发这条信息。
+  回归脚本：`tools/tests/test_librarian_no_outsider.py`（10 条）。
 
 ## 私聊与加入审批
 

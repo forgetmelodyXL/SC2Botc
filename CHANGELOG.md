@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-26
+
+### 新功能
+- 【图书管理员（1）· 「没有外来者」取消键】唤醒图书管理员后弹出的首夜信息面板（`g_miRole == 61`）新增【取消】键：`BOTC_MiFnOpen()` 为该角色单独打开 `g_miCancel`，说书人点【取消】（右上角 X 同义）后由 `BOTC_MiUserCancelApply()` 转给新增的 `BOTC_MiFnNoOutsider()`，按角色页的官方「0」分支私聊告知「【信息】你得知没有外来者。」，不必再填两个座位号。该分支没有候选座位，因此不打外来者（2）/ 错误（3）token，并先 `BOTC_FirstInfoTokensClearSource(seat, 1)` 撤掉这名能力者上一轮自动放置的标记后重绘魔典，避免重复唤醒 / 换座 / 换说书人留下残迹。洗衣妇 / 调查员 / 祖母 / 镜像双子配对 / 麻脸巫婆 / 洗脑师的面板仍不给取消键；收回唤醒、阶段切换等自动清理仍走 `BOTC_MiCancelApply()`，不会把未确认的信息变成「没有外来者」。新增 `tools/tests/test_librarian_no_outsider.py`（10 条），同步 `roles/role_001_librarian.json`、`docs/agents/regression.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+
 ## 2026-12-25
 
 ### 新功能
