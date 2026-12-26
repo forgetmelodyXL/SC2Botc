@@ -47,6 +47,41 @@ def function_body(text: str, clean: str, name: str) -> str:
         pos = line_end
 
 
+def strip_comments(raw: str) -> str:
+    """去掉函数体里的 ``//`` 注释、保留字符串字面量。
+
+    galaxy_lite 不认注释；遮罩版会把字符串抹成空格（``!= ""`` 会变成语法错误），
+    所以这里只清行注释。
+    """
+    out: list[str] = []
+    i = 0
+    in_string = False
+    while i < len(raw):
+        char = raw[i]
+        if in_string:
+            out.append(char)
+            if char == "\\" and i + 1 < len(raw):
+                out.append(raw[i + 1])
+                i += 2
+                continue
+            if char == '"':
+                in_string = False
+            i += 1
+            continue
+        if char == '"':
+            in_string = True
+            out.append(char)
+            i += 1
+            continue
+        if char == "/" and i + 1 < len(raw) and raw[i + 1] == "/":
+            while i < len(raw) and raw[i] != "\n":
+                i += 1
+            continue
+        out.append(char)
+        i += 1
+    return "".join(out)
+
+
 def role_team(r: int) -> int:
     if r in MINIONS:
         return 2
@@ -201,9 +236,18 @@ class BluffRollBehaviourTests(unittest.TestCase):
         self.assertEqual(len(picked), len(set(picked)))
 
     def test_blacklisted_roles_are_skipped(self) -> None:
-        picked = self.roles(pool=[14, 38, 83, 104, 118, 152, 169, 1, 2, 3])
+        picked = self.roles(pool=[14, 38, 83, 104, 118, 136, 152, 169, 1, 2, 3])
         for role in picked:
-            self.assertNotIn(role, (14, 38, 83, 104, 118, 152, 169), picked)
+            self.assertNotIn(role, (14, 38, 83, 104, 118, 136, 152, 169), picked)
+
+    def test_magician_is_never_drawn_from_random_pool(self) -> None:
+        # 【魔术师（136）】（用户 2026-12-26）：剧本里有、本局也不在场，但随机池不再抽到它；
+        # 换多个随机种子确认不是碰巧没抽中。
+        pool = [136, 137, 138, 139, 1, 2, 3]
+        for seed in range(20):
+            picked = self.roles(pool=pool, seed=seed)
+            self.assertNotIn(136, picked, (seed, picked))
+            self.assertEqual(len(picked), 3, (seed, picked))
 
     def test_cognitive_roles_are_skipped_in_official_board(self) -> None:
         picked = self.roles(pool=[1, 2, 3, 4], cog=(4,))
@@ -251,6 +295,49 @@ class BluffRollStructureTests(unittest.TestCase):
         self.assertIn("bool   BOTC_BluffPickReady ();", self.clean)
         count_body = function_body(self.text, self.clean, "BOTC_BluffPickCount")
         self.assertIn("BOTC_BluffRoleValid(g_bluffPick[i])", count_body)
+
+
+class BluffManualPickTests(unittest.TestCase):
+    """随机池黑名单只作用在抽取处；手动选择 / 手动发送仍可选中魔术师（136）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = SCRIPT.read_bytes().decode("utf-8-sig")
+        cls.clean = mask_galaxy_comments_and_strings(cls.text)
+        cls.standard = strip_comments(function_body(cls.text, cls.clean, "BOTC_RsStandardRole"))
+        cls.selectable = strip_comments(function_body(cls.text, cls.clean, "BOTC_RsSelectableRole"))
+        cls.valid = strip_comments(function_body(cls.text, cls.clean, "BOTC_BluffRoleValid"))
+
+    def bluff_role_valid(self, v: int) -> bool:
+        """真实执行 BOTC_BluffRoleValid → BOTC_RsSelectableRole → BOTC_RsStandardRole。"""
+
+        def standard(r):
+            return run_function_body(self.standard, {}, {}, ["r"], [r])
+
+        def selectable(r):
+            return run_function_body(
+                self.selectable,
+                {},
+                {"BOTC_RsStandardRole": standard, "BOTC_RoleIsCustom": lambda x: False},
+                ["r"],
+                [r],
+            )
+
+        return run_function_body(self.valid, {}, {"BOTC_RsSelectableRole": selectable}, ["v"], [v])
+
+    def test_manual_selection_accepts_magician(self) -> None:
+        # 手动选角 / 手动发送只校验 BOTC_BluffRoleValid：136（1 基 = 137）必须照旧可选。
+        self.assertTrue(self.bluff_role_valid(137))
+        self.assertTrue(self.bluff_role_valid(1))
+
+    def test_blacklist_only_lives_in_the_draw(self) -> None:
+        roll = function_body(self.text, self.clean, "BOTC_BluffRoll")
+        self.assertIn("if (r == 136) {", roll)
+        # 手动选角面板（模式 29 / 50）不得跟着排除魔术师。
+        manual = function_body(self.text, self.clean, "BOTC_PickModeRoleAllowed")
+        self.assertNotIn("r == 136", manual)
+        self.assertIn("return BOTC_BluffRoleValid(r + 1);", manual)
+        self.assertIn("BOTC_BluffRoleValid(r + 1) && BOTC_RoleTeam(r) <= 1", manual)
 
 
 class BluffEmptySlotDownstreamTests(unittest.TestCase):
