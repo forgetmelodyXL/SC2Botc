@@ -43024,21 +43024,19 @@ void BOTC_RsOpen (int p) {
         return;
     }
     g_rsApplied = false;
-    // 教父（39）的配比 50/50：只决定随机选择的初始方向，说书人仍可手动改成另一方向。
     // 【气球驾驶员（72）】（用户 2026-09-23）：跟教父一样每局掷一次 50/50（+0 / +1 外来者）
     if (g_balPlusSeeded == false) {
         g_balPlus = (RandomInt(1, 2) == 1);
         g_balPlusSeeded = true;
     }
-    if (g_gfPlusSeeded == false) {
+    // 【教父（39）· 只在剧本真的含教父时掷方向】（用户 2026-12-26）：旧实现无条件掷 50/50
+    //   并当场私聊播报，板 18（毕业考试）角色表里没有教父、纯手动也发不出教父，
+    //   打开【手动配板】照样弹一条【教父】提示。方向提示也不在这里发：
+    //   与随机一键发牌同一口径，等教父真的落进本局勾选后由 BOTC_CompPlanFlush 播
+    //   「教父在场 → 外来者 ±1」那一条。
+    if (g_gfPlusSeeded == false && BOTC_BoardHasRole(39)) {
         g_gfPlus = (RandomInt(1, 2) == 1);
         g_gfPlusSeeded = true;
-        if (g_gfPlus) {
-            BOTC_PmStore(g_teller, "【教父】本次随机选择先按外来者 +1、镇民 -1 配板，也可手动改成 -1。");
-        }
-        else {
-            BOTC_PmStore(g_teller, "【教父】本次随机选择先按外来者 -1、镇民 +1 配板，也可手动改成 +1。");
-        }
     }
     // 【哨兵（88）】（用户 2026-11-08）：手动配板也按这一局掷到的 -1 / 0 / +1 算名额
     if (g_legacyOn[88] && g_sentSeeded == false) {
