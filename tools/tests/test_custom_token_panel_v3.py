@@ -217,6 +217,10 @@ class PanelHarness:
             # 【V4】放置 / 撤销后的能力分派（死亡档落账）。V3 用例只看标记翻转，
             #   这里给空转替身，死亡自动化本身由 test_custom_token_death.py 覆盖。
             "BOTC_CustomTokApply": lambda q, t, on: None,
+            # 【V5】放置入口按能力档分派复活档前要读 BOTC_TokKindOf；复活自动化由
+            #   test_custom_token_revive.py 覆盖，这里同样只给空转替身。
+            "BOTC_TokKindOf": lambda t: int(self.scope["g_tokKind"].get(t)) if 0 <= t < 512 else 0,
+            "BOTC_CustomReviveApply": lambda q, t: None,
         }
         for name in FUNCS:
             self.funcs[name] = self._make(name)

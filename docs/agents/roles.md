@@ -159,7 +159,18 @@
   死亡标记互斥由 `BOTC_DeathTokClearOthers()` 扩到两块存储，`BOTC_IsDeathTok()` 认 `c_tokKindDeath`。
   来源标记 `g_deadByCTok[14]` 记录「这次死亡是自定义死亡 token 记下的」：`BOTC_ClearDeath()`、
   内置死亡 token 重新落账（`BOTC_SyncDeathFromTokCore()`）与分配释放（`BOTC_CustomTokRelease()`，
-  仅局中）都会把它清回并连带撤死，避免留下没有标记支撑的死讯。kind 0 / 2 / 3 本版仍然只写标记。
+  仅局中）都会把它清回并连带撤死，避免留下没有标记支撑的死讯。kind 0 / 2 / 3 在 V4 仍然只写标记。
+- 自定义 token 复活自动化（2026-12-26 V5，只接 kind 2）：与内置 `42 / 43 / 113` 同权 ——
+  `BOTC_PendingRevive()` 追加 `BOTC_SeatHasCustomReviveTok()`，所以放置的当夜按内部存活处理
+  （可被唤醒、可被选为目标、不计入胜负死亡数）；天亮队列 ② 把「已公开死亡 + 复活标记」排队，
+  `BOTC_DawnRevealCore(kind 1)` 复活时与 42 / 43 / 113 一起清掉自定义复活标记，只播一次、只恢复一次能力；
+  队列 ① 对「挂着复活标记但他没死」的座位静默撤标（不播报、不写说书人私聊，比内置 42 / 43 / 113 更安静）；
+  白天给已公开死亡的座位放 kind 2 → 立即复活，复用 `BOTC_DeathToggle(格, 0, 0, -1)` 的既有收口。
+  入口仍是 `BOTC_TokCustomToggle()`：`on && BOTC_TokKindOf(t) == c_tokKindRevive` 时调 `BOTC_CustomReviveApply()`，
+  撤销只撤标记、不改生死。复活状态只存在 `g_cTokOn`，不新增记账数组，所以撤标 / 换局 / 换板 /
+  角色变化（分配释放）时标记清掉即等于没有复活状态。与自定义死亡 token 同座的先后语义沿用队列 ① ② ③：
+  已公开死亡 → 复活优先（③ 的 pending 被 `BOTC_ClearDeath()` 清掉，不重复播报）；
+  还没公开死亡 → ① 先撤复活标记，③ 照常公布死亡，V4 链路不受影响。kind 0 / 3 仍然只写标记（醉酒中毒留 V6）。
 - 自定义剧本（板 7）的通用毒醉：token 230「中毒（通用）」/ 231「醉酒（通用）」，
   `g_tokRole = -1`、空图标（只显示文字），说书人可放在任意座位；面板 / 魔典 / 圆桌
   统一按 `g_board == 7` 放行（`BOTC_TokVisibleFor` / `BOTC_TokHidden` / `BOTC_IsHiddenTok`），
