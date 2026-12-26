@@ -11707,8 +11707,20 @@ bool BOTC_GrimShareTok (int ob, int q, int t) {
     return g_tokOn[rown + t];
 }
 
+// 【认知偏差五类】（用户 2026-12-26）：酒鬼(14) / 疯子(38) / 提线木偶(93) / 悟道者(118) / 隐士(174)。
+//   这五类的魔典真值行写的是「他以为的身份」，真身靠 token（8 / 49 / 118 / 140 / 179）读回，
+//   发送魔典时按「以为的身份（真实：真身）」输出。普通隐士（没打 179、没登记「以为的角色」）
+//   真身和魔典写的是同一张牌，由调用处的同名判断排除，不拼括号。
+bool BOTC_GrimShareCogRole (int r) {
+    if (r == 14 || r == 38 || r == 93) {
+        return true;
+    }
+    return (r == 118 || r == 174);
+}
+
 string BOTC_GrimShareRoleText (int ob, int q) {
     int role;
+    int cogRole;
     int team;
     string roleName;
     string id;
@@ -11725,7 +11737,12 @@ string BOTC_GrimShareRoleText (int ob, int q) {
         return "";
     }
     role = BOTC_GrimShareMark(ob, q) - 1;
-    if ((role < 0 || role > 174)) {
+    // 【自定义角色也能发送】（用户 2026-12-26 报「板 7 自定义剧本里有自定义角色时发送魔典说没标注角色」）：
+    //   魔典格子里的角色标记统一是「角色索引 + 1」，旧守卫只认 0..174，把 301..500 的玩家自定义角色
+    //   和 501..1000 的 DLC 角色一律判成「没有身份」，整条标注被跳过，最后只剩「还没有可发送的身份或标注」。
+    //   改按 BOTC_RoleIdValid 放行 0..1000（与 BOTC_RoleTeam / BOTC_TransitionRoleName 同口径）；
+    //   空槽或未定义角色仍由下面的 g_roleName 判空丢弃，发送口径与收件规则不变。
+    if (!BOTC_RoleIdValid(role)) {
         role = -1;
         roleName = "";
     }
@@ -11774,6 +11791,14 @@ string BOTC_GrimShareRoleText (int ob, int q) {
         else {
             label = roleName;
         }
+    }
+    // 【认知偏差五类：发「以为的身份（真实：真身）」】（用户 2026-12-26）
+    //   酒鬼 / 疯子 / 悟道者 / 提线木偶 / 隐士 的魔典真值行写的是他以为的身份，真身另由 token 读回：
+    //   先给魔典上展示的那张牌，再用括号补真值身份；真身与展示同名（普通隐士）时只发名字、不加括号。
+    //   真身统一取 BOTC_SeatTrueRole()（魔典真值身份），不读显示座位、也不读玩家自己那份魔典。
+    cogRole = BOTC_SeatTrueRole(q);
+    if (roleName != "" && BOTC_GrimShareCogRole(cogRole) && g_roleName[cogRole] != roleName) {
+        label = roleName + "（真实：" + g_roleName[cogRole] + "）";
     }
     if (label == "") {
         return "";
