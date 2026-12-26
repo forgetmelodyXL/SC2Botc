@@ -336,9 +336,11 @@ class RiotStructureTests(unittest.TestCase):
     def test_manual_validation_entry_points(self) -> None:
         # 2026-12-22：所有选角入口（身份标记 / 赋予能力 / token）都只列当前剧本角色，
         # 181 不再有任何手工注入面板的入口；剧本真的含 181 时由 g_boardRole 正常带出。
+        # 2026-12-26：【赋予能力】新增【全部角色】分类面板后，181 这类不进普通板池的内置角色
+        #   改由 BOTC_GrantRolePickable() 统一放行（内置、非占位、非传奇 / 奇遇），不再写死 182。
         self.assertNotIn("BOTC_GridAddRiotManual", self.text)
         grant = self.body("BOTC_GrantApply")
-        self.assertIn("g_grantRoleSel != 182", grant)
+        self.assertIn("BOTC_GrantRolePickable(g_grantRoleSel - 1)", grant)
 
 
 class RiotGuardSourceTests(unittest.TestCase):

@@ -92,6 +92,8 @@ class JudgeClickTests(unittest.TestCase):
             "g_taotieHagAll": 293,
             "g_hagPhase": False,
             "g_hagCandN": 0,
+            # 【赋予能力 · 全部角色】（2026-12-26）：选能力面板底部切换钮也收在这份分发里
+            "g_pickGrantAllBtn": 300,
         }
         handled = run_function_body(
             Source.body("BOTC_ClickPanelShared"),

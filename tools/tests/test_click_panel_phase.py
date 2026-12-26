@@ -56,6 +56,8 @@ HANDLES = {
     "g_taotieOk": 294,
     "g_taotieCancel": 295,
     "g_taotieHagAll": 296,
+    # 【赋予能力 · 全部角色】（2026-12-26）：选能力面板底部切换钮也收在这份分发里
+    "g_pickGrantAllBtn": 236,
 }
 ALSA_TYPE_BASE = 251
 

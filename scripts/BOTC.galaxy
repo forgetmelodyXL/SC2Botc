@@ -3475,6 +3475,7 @@ int         g_pickDlg;
 int         g_pickTitle;
 int[64]     g_pickBtn;
 int         g_pickClear;
+int         g_pickGrantAllBtn;    // 【赋予能力 · 全部角色】选能力面板底部的本剧本 / 全部内置角色切换钮
 int[64]     g_pickIcon;           // 选身份面板：每格的图标（85×85 中图 botc_nightNN）
 int[64]     g_pickName;           // 选身份面板：图标下面那行角色名
 int[64]     g_pickCheck;          // 多选面板的左上角已选勾
@@ -4234,6 +4235,7 @@ void   BOTC_RecogClose ();                    // 关闭手动互认输入面板
 void   BOTC_RecogSend ();                     // 发送手动填写的互认信息
 void   BOTC_GrantOpen ();
 void   BOTC_GrantRoleOpen ();
+void   BOTC_GrantRoleOpenAll ();              // 【赋予能力】切到全部内置角色的分类面板（模式 65）
 void   BOTC_GrantDrunkToggle ();
 void   BOTC_GrantApply ();
 void   BOTC_GrantRecycle ();
@@ -13728,6 +13730,19 @@ bool BOTC_ClickPanelShared (int p, int c) {
     int i;
     if (c == 0) {
         return false;
+    }
+    // 【赋予能力 · 全部角色】（用户 2026-12-26）：选能力面板底部这一格在本剧本列表（34）与
+    //   全部内置角色分类面板（65）之间切换；面板只对说书人可见，所以只认说书人。
+    if (c == g_pickGrantAllBtn) {
+        if (p == g_teller) {
+            if (g_pickMode[p] == 65) {
+                BOTC_GrantRoleOpen();
+            }
+            else if (g_pickMode[p] == 34) {
+                BOTC_GrantRoleOpenAll();
+            }
+        }
+        return true;
     }
     // 【说书人判定 · 是 / 否】：侍臣 / 吟游诗人 × 无神论者、月之子、驱魔人、洗脑师 × 恶魔、
     //   炼金术士借来的能力等白天夜里都会弹。面板只对说书人可见，所以只认说书人；
@@ -39473,6 +39488,32 @@ void BOTC_GrantRoleOpen () {
     BOTC_PickFilter(g_teller, false);
     libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("赋予能力：选择一个任意角色"), PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemText(g_pickClear, StringToText("取消"), PlayerGroupSingle(g_teller));
+    // 【专用于选能力】（用户 2026-12-26）：这一面只做能力选择，与【使用技能】面板一致，
+    //   不显示身份面板残留的【禁言】/【踢出玩家】，底部这一格留给【全部角色】。
+    DialogControlSetVisible(g_blockBtnPick, PlayerGroupSingle(g_teller), false);
+    DialogControlSetVisible(g_kickBtnPick, PlayerGroupSingle(g_teller), false);
+    DialogSetVisible(g_grantDlg, PlayerGroupSingle(g_teller), false);
+    DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), true);
+}
+
+// 【赋予能力 · 全部角色】（用户 2026-12-26）：在选能力面板底部点【全部角色】后切到这一面。
+//   面板与全员追忆（板 13）用的是同一套分类布局（镇民 / 外来者 / 爪牙 / 恶魔 + 单类翻页），
+//   角色池是全部内置角色（BOTC_GridBuildGrantAll），所以剧本里没有的角色也能选。
+void BOTC_GrantRoleOpenAll () {
+    int t;
+    g_pickMode[g_teller] = 65;
+    g_pickWho[g_teller] = 0;
+    g_pickTeam = -1;
+    g_pickAlign = -1;
+    g_pickCatSel[g_teller] = 0;
+    for (t = 0; t < 4; t += 1) {
+        g_pickCatPageBy[(g_teller * 4) + t] = 1;
+    }
+    BOTC_PickFilter(g_teller, false);
+    libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("赋予能力：全部内置角色（分类选择）"), PlayerGroupSingle(g_teller));
+    libNtve_gf_SetDialogItemText(g_pickClear, StringToText("取消"), PlayerGroupSingle(g_teller));
+    DialogControlSetVisible(g_blockBtnPick, PlayerGroupSingle(g_teller), false);
+    DialogControlSetVisible(g_kickBtnPick, PlayerGroupSingle(g_teller), false);
     DialogSetVisible(g_grantDlg, PlayerGroupSingle(g_teller), false);
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), true);
 }
@@ -39612,6 +39653,27 @@ void BOTC_GrantRoleMarksSync (int q, int role) {
     }
 }
 
+// 【赋予能力可选项】（用户 2026-12-26）：只有内置 0..300 里真正带自动化代码的角色能被赋予。
+//   · 143..146 是全员追忆的玩家视角占位身份，不是真正角色；
+//   · 传奇（team 4）/ 奇遇（team 5）不是玩家能力池，没有可结算的能力；
+//   · 未分配编号（g_roleName 为空）不提供；
+//   · 301..500 自定义角色 / 501..1000 原创 DLC 只有名字和图标，没有自动化能力，一律不可选。
+bool BOTC_GrantRolePickable (int r) {
+    if (!BOTC_RoleIsBuiltin(r)) {
+        return false;
+    }
+    if (g_roleName[r] == "") {
+        return false;
+    }
+    if (r >= 143 && r <= 146) {
+        return false;
+    }
+    if (g_roleTeam[r] == 4 || g_roleTeam[r] == 5) {
+        return false;
+    }
+    return true;
+}
+
 void BOTC_GrantApply () {
     int n;
     int q;
@@ -39623,12 +39685,20 @@ void BOTC_GrantApply () {
         BOTC_Notice(g_teller, "玩家号要填 1~12，并且那个座位有人。");
         return;
     }
-    // 【暴乱（181）】g_grantRoleSel = 角色索引 + 1；额外放行 182（= 181 暴乱）作为手动验收入口。
-    // 【隐士（174）】（用户 2026-12-25）：同样放行 175（= 174 隐士）---- 隐士没有夜间行动，
-    //   这份借用记录只让 BOTC_HasAbility 按真身 174 结算「剧本内全部外来者能力」，
-    //   不写借用记录的话选完 174 会被这条守卫直接拒掉，等于什么都拿不到。
-    if (g_grantRoleSel <= 0 || (g_grantRoleSel > 172 && g_grantRoleSel != 175 && g_grantRoleSel != 182)) {
+    // 【可赋予角色】（用户 2026-12-26）：g_grantRoleSel = 角色索引 + 1；本剧本列表（模式 34）与
+    //   【全部角色】分类面板（模式 65）共用这一处校验，172 酿酒师 / 174 隐士 / 179 公主 / 180 亡魂 /
+    //   181 暴乱这类不进普通板池的角色同样按 BOTC_GrantRolePickable 放行。
+    //   自定义角色（301..500）没有自动化能力，单独给一句明确提示，不再并到「先选择一个」里。
+    if (g_grantRoleSel <= 0) {
         BOTC_Notice(g_teller, "先选择一个要赋予的角色能力。");
+        return;
+    }
+    if (BOTC_RoleIsCustom(g_grantRoleSel - 1)) {
+        BOTC_Notice(g_teller, "自定义角色「" + g_roleName[g_grantRoleSel - 1] + "」没有自动化能力，不能赋予；请改选内置角色。");
+        return;
+    }
+    if (!BOTC_GrantRolePickable(g_grantRoleSel - 1)) {
+        BOTC_Notice(g_teller, "「" + g_roleName[g_grantRoleSel - 1] + "」没有可赋予的自动化能力。");
         return;
     }
     BOTC_GrantClearPassiveMarks(q);
@@ -41279,6 +41349,29 @@ void BOTC_GridBuildCat () {
     }
 }
 
+// 【赋予能力 · 全部角色】（用户 2026-12-26）：内置角色 0..300 里带自动化能力的角色，
+//   按镇民 / 外来者 / 爪牙 / 恶魔分类摆放，与全员追忆（板 13）用的是同一套分类面板；
+//   筛选口径统一走 BOTC_GrantRolePickable，自定义角色与传奇 / 奇遇不会出现在这一面。
+void BOTC_GridBuildGrantAll () {
+    int r;
+    int t;
+    BOTC_GridCatalogClear();
+    for (r = 0; r <= c_roleBuiltinMax; r += 1) {
+        if (!BOTC_GrantRolePickable(r)) {
+            continue;
+        }
+        t = BOTC_RoleTeam(r);
+        if (t < 0 || t > 3) {
+            continue;
+        }
+        if (g_gridCatN[t] >= 128) {
+            continue;
+        }
+        g_gridCatRole[(t * 128) + g_gridCatN[t]] = r;
+        g_gridCatN[t] = g_gridCatN[t] + 1;
+    }
+}
+
 // 每一类的纵向起点（跟以前手调的那几个数一样：76 / 366 / 526 / 686）
 int BOTC_GridBlockY (int t) {
     if (t == 1) {
@@ -41349,6 +41442,10 @@ bool BOTC_PickUseCategory (int p) {
         return true;
     }
     if (g_pickMode[p] == 46) {
+        return true;
+    }
+    // 【赋予能力 · 全部角色】（用户 2026-12-26）：模式 65 覆盖全部内置角色，必须用分类面板。
+    if (g_pickMode[p] == 65) {
         return true;
     }
     return false;
@@ -41496,6 +41593,9 @@ void BOTC_PickLayoutFor (int p) {
     }
     if (g_pickMode[p] == 46) {
         BOTC_GridBuildAmne();           // 失忆者首夜：全部善良角色 + 全部爪牙（含当前剧本不存在的）
+    }
+    else if (g_pickMode[p] == 65) {
+        BOTC_GridBuildGrantAll();       // 【赋予能力 · 全部角色】：全部内置角色
     }
     else if (g_pickMode[p] == 49) {
         BOTC_GridBuildOnlyRole(g_pickOnlyRole); // 小精灵：只确认被得知的那一个镇民
@@ -41717,6 +41817,11 @@ void BOTC_BuildPick () {
     g_kickBtnPick = BOTC_NewButton(g_pickDlg, 130, 40, 556, 812, "踢出玩家");
     // 【身份标记弹窗底部按钮】（用户 2026-12-16）：这一格只是关闭面板，不改任何标记，文案统一叫「关闭」。
     g_pickClose = BOTC_NewButton(g_pickDlg, 200, 40, 950, 812, "关闭");
+    // 【赋予能力 · 全部角色】（用户 2026-12-26）：只在【赋予能力】的选能力面板出现——
+    //   列表模式（34）写【全部角色】切到全角色分类面板（65），分类模式（65）写【本剧本】切回来。
+    //   两个模式里【禁言】/【踢出玩家】都不显示（与【使用技能】面板一致），这一格才不会被盖住。
+    g_pickGrantAllBtn = BOTC_NewButton(g_pickDlg, 220, 40, 380, 812, "全部角色");
+    DialogControlSetVisible(g_pickGrantAllBtn, PlayerGroupAll(), false);
     // 【声称面板 · 自定义角色第三行】（用户 2026-12-24）：独立控件，跟身份网格 / 固定槽都分开。
     BOTC_BuildCClaimRow();
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), false);
@@ -44684,8 +44789,14 @@ void BOTC_PickChoose (int ob, int idx) {
         }
         return;
     }
-    // 【赋予能力】模式 34：任意角色都可选，只记录待赋予的能力。
-    if (g_pickMode[ob] == 34) {
+    // 【赋予能力】模式 34（本剧本列表）/ 65（全部内置角色分类面板）：只记录待赋予的能力。
+    if (g_pickMode[ob] == 34 || g_pickMode[ob] == 65) {
+        // 【自定义角色不能赋予能力】（用户 2026-12-26）：自定义角色只有名字 / 图标，没有自动化能力代码，
+        //   点它时明确告知原因并留在面板里，不静默忽略、也不写进待赋予记录。
+        if (idx >= 0 && BOTC_RoleIsCustom(idx)) {
+            BOTC_Notice(ob, "自定义角色「" + g_roleName[idx] + "」没有自动化能力，不能赋予；请改选内置角色。");
+            return;
+        }
         DialogSetVisible(g_pickDlg, PlayerGroupSingle(ob), false);
         g_pickMode[ob] = 0;
         g_pickTeam = -1;
@@ -58438,6 +58549,20 @@ void BOTC_PickFilter (int p, bool goodOnly) {
         }
     }
     BOTC_PickCatCtrlRender(p);
+    // 【赋予能力 · 全部角色按钮】（用户 2026-12-26）：只在【赋予能力】的两次选能力面板出现；
+    //   列表模式（34）写【全部角色】，全角色分类模式（65）写【本剧本】，点一下互相切换。
+    if (g_pickMode[p] == 34 || g_pickMode[p] == 65) {
+        DialogControlSetVisible(g_pickGrantAllBtn, PlayerGroupSingle(p), true);
+        if (g_pickMode[p] == 65) {
+            libNtve_gf_SetDialogItemText(g_pickGrantAllBtn, StringToText("本剧本"), PlayerGroupSingle(p));
+        }
+        else {
+            libNtve_gf_SetDialogItemText(g_pickGrantAllBtn, StringToText("全部角色"), PlayerGroupSingle(p));
+        }
+    }
+    else {
+        DialogControlSetVisible(g_pickGrantAllBtn, PlayerGroupSingle(p), false);
+    }
     BOTC_PickAlignRender(p);
 }
 
