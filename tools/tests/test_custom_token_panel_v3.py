@@ -214,6 +214,9 @@ class PanelHarness:
             "BOTC_NoticeKeep": self.notice,
             "BOTC_NameStr": lambda seat: f"座位{seat - 1}",
             "BOTC_GrimRender": lambda ob: self.grim_renders.append(ob),
+            # 【V4】放置 / 撤销后的能力分派（死亡档落账）。V3 用例只看标记翻转，
+            #   这里给空转替身，死亡自动化本身由 test_custom_token_death.py 覆盖。
+            "BOTC_CustomTokApply": lambda q, t, on: None,
         }
         for name in FUNCS:
             self.funcs[name] = self._make(name)

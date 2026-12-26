@@ -1677,6 +1677,11 @@ bool[14]    g_deadShown;
 // 「已经记录、等天亮再公开」的夜间死亡（小恶魔这一刀 / 镇长替死）：天亮统一亮红叉 + 播报
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_deadPending;
+// 【自定义 token · 死亡来源】（2026-12-26 V4）：这一格的死亡记录是不是「自定义死亡 token」落账的。
+//   撤销这枚 token / 分配被释放（换板、角色库变化）时就靠它决定要不要连死亡记录一起清掉；
+//   内置死亡 token 重新落账（BOTC_SyncDeathFromTokCore）或 BOTC_ClearDeath 会把它清回 false。
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+bool[14]    g_deadByCTok;
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_bansheeSaid;    // 报丧女妖这一次公开死亡是否已经播报
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
@@ -4744,11 +4749,13 @@ bool   BOTC_PendingRevive (int q);         // 当晚已复活但要等天亮公�
 bool   BOTC_SeatDead (int q);
 bool   BOTC_SeatRegDead (int q);           // 「登记为已死亡」：僵怖假死也算死（投票 / 提名口径）
 bool   BOTC_PublicDead (int q);
+void   BOTC_PublishDeathNow (int q);       // 白天当场公开死亡（红叉 + 死亡音效 + 公屏）
 void   BOTC_SyncDeathFromTok (int q, int t);
 // 【死亡事件魔典分帧】原函数保留同步结算，包装层负责合并其中的界面重绘。
 void   BOTC_ExecApplyKillCore (int q);
 void   BOTC_MarkDeadPlainCore (int q);
 void   BOTC_SyncDeathFromTokCore (int q, int t);
+void   BOTC_DeathTokTail (int q, int t);   // 【自定义 token V4】死亡落账收尾（内置 / 自定义死亡共用，t < 0 = 自定义）
 void   BOTC_MarkDeathRowTokCore (int q, int row, int tok, bool pierce, bool forceAll);
 void   BOTC_MarkDeathQuietSrcCore (int q, int kind, int byDemon, int srcRole, bool forceZomb, bool forceAll);
 void   BOTC_DeathToggleCore (int q, int kind, int byDemon, int srcRole);
@@ -5397,6 +5404,11 @@ int    BOTC_TokCellOf (int ob, int cell);      // 【自定义 token V3】格位
 void   BOTC_TokCustomToggle (int ob, int t);   // 【自定义 token V3】放置 / 撤销（仅说书人）
 bool   BOTC_TokGet (int ob, int q, int t);     // 【自定义 token V1】按块分派读标记
 void   BOTC_TokSet (int ob, int q, int t, bool on);   // 【自定义 token V1】按块分派写标记
+int    BOTC_TokKindOf (int t);                 // 【自定义 token V1】能力档（越界 = 0 无能力）
+bool   BOTC_SeatHasCustomDeathTok (int q);     // 【自定义 token V4】这一格有没有已放置的自定义死亡 token
+void   BOTC_CustomTokApply (int q, int t, bool on);   // 【自定义 token V4】按能力档分派（本版只接死亡档）
+void   BOTC_CustomDeathTokApply (int q, int t);       // 【自定义 token V4】自定义死亡落账
+void   BOTC_CustomDeathTokClear (int q);              // 【自定义 token V4】撤标 / 释放时清死亡状态
 void   BOTC_Deal ();
 void   BOTC_DealLoadPlayers (int n);
 void   BOTC_ConfirmDeal ();
@@ -25759,6 +25771,7 @@ void BOTC_ResetGameVars () {
         g_skillT3[i] = 0;
         g_exec[i] = false;
         g_deadPending[i] = false;      // 死亡记录
+        g_deadByCTok[i] = false;       // 死亡记录来源（自定义死亡 token）一并归零
         g_deadShown[i] = false;
         g_bansheeSaid[i] = false;
         g_bansheePower[i] = false;
@@ -49125,6 +49138,11 @@ void BOTC_DeadMode () {
 //   用户 2026-09-19：死亡类 token 改成所有玩家都能打；玩家那份只管自己的标记，判定仍读说书人那份
 bool BOTC_IsDeathTok (int t) {
     int k;
+    // 【自定义死亡 token】（2026-12-26 V4）：能力档 kind 1 就是死亡类 ----
+    //   死亡标记互斥、天亮兜底扫描、魔典小格优先级都读这一处，扩在这里三处一起生效。
+    if (BOTC_TokKindOf(t) == c_tokKindDeath) {
+        return true;
+    }
     if (t == 112 || t == 143 || t == 157) {
         return true;
     }
@@ -49140,6 +49158,8 @@ bool BOTC_IsDeathTok (int t) {
 //   打上新的死因时只撤掉旧的标记，绝不走 BOTC_ClearDeath，避免“换个死因把玩家复活”。
 void BOTC_DeathTokClearOthers (int row, int keep, bool fake) {
     int t;
+    int ob;
+    int q;
     for (t = 0; t < 256; t += 1) {
         if (t == keep) {
             continue;
@@ -49153,6 +49173,27 @@ void BOTC_DeathTokClearOthers (int row, int keep, bool fake) {
         else {
             g_tokOn[((row * 256) + t)] = false;
             g_grimSnapTok[((row * 256) + t)] = false;
+        }
+    }
+    // 【自定义死亡 token · 跨两块互斥】（2026-12-26 V4）：内置与自定义、自定义与自定义之间同样只留一枚。
+    //   伪造魔典不承载自定义块（g_fakeTok 仍是 256 步长），直接跳过；行号口径与上面一致（观察者 * 14 + 格）。
+    if (fake) {
+        return;
+    }
+    if (row < 0 || row >= 196) {
+        return;
+    }
+    ob = (row / 14);
+    q = (row % 14);
+    for (t = c_tokCustomMin; t <= c_tokCustomMax; t += 1) {
+        if (t == keep) {
+            continue;
+        }
+        if (BOTC_TokKindOf(t) != c_tokKindDeath) {
+            continue;
+        }
+        if (BOTC_TokGet(ob, q, t)) {
+            BOTC_TokSet(ob, q, t, false);
         }
     }
 }
@@ -49547,6 +49588,21 @@ void BOTC_CustomTokRelease () {
             }
         }
     }
+    // 【自定义死亡 token · 释放时清死】（2026-12-26 V4）：标记被整块清掉之后，靠这枚 token 记下的死亡
+    //   记录也必须一起清，否则会留下一条没有任何标记支撑的死讯（角色 / 板子变了就等于这枚 token 不存在了）。
+    //   局前（g_started = false）不可能有死亡记录，直接跳过，免得换局清理时去动声称 / 投票面板。
+    if (g_started) {
+        for (q = 2; q <= 13; q += 1) {
+            if (g_deadByCTok[q]) {
+                BOTC_ClearDeath(q);
+            }
+        }
+    }
+    else {
+        for (q = 0; q <= 13; q += 1) {
+            g_deadByCTok[q] = false;       // 局前只归零来源标记，死亡记录由换局重置统一清
+        }
+    }
     g_cTokN = 0;
     g_cTokTruncNotified = false;
     for (i = c_tokCustomMin; i < c_tokIdCap; i += 1) {
@@ -49924,7 +49980,7 @@ void BOTC_TokCustomRender (int ob) {
     DialogControlSetVisible(g_tokPageLbl, PlayerGroupSingle(ob), true);
 }
 
-// 放置 / 撤销：只翻转这一枚自定义 token 的标记，不写死亡 / 毒醉 / 唤醒 / 胜负（V3 口径）。
+// 放置 / 撤销：翻转这一枚自定义 token 的标记，再按能力档分派（V4 起死亡档接自动化，kind 0 / 2 / 3 仍只写标记）。
 //   方案 D4：仅说书人可放置 / 撤销；玩家侧入口一律拒绝并提示，不写标记、不发私聊。
 void BOTC_TokCustomToggle (int ob, int t) {
     int seat;
@@ -49943,6 +49999,7 @@ void BOTC_TokCustomToggle (int ob, int t) {
     }
     on = !BOTC_TokGet(ob, seat, t);
     BOTC_TokSet(ob, seat, t, on);
+    BOTC_CustomTokApply(seat, t, on);      // 【自定义 token V4】死亡档在这里落账 / 清死，其它档位空转
     if (on) {
         s = "【自定义 token】已给 " + BOTC_NameStr(seat) + " 放置「" + g_tokName[t] + "」。";
     }
@@ -49951,6 +50008,106 @@ void BOTC_TokCustomToggle (int ob, int t) {
     }
     BOTC_NoticeKeep(g_teller, s);
     BOTC_GrimRender(ob);
+}
+
+//==================================================================================================
+// 【自定义 token · 死亡能力自动化】（2026-12-26 V4）
+//   能力档 kind 1 = 死亡：放置之后与内置死亡 token 完全同权 ----
+//     · 夜间放置 → 当夜不再被【唤醒下一个】列出（act == 4 的死亡触发能力仍唤醒），天亮进入死亡队列统一公开；
+//     · 白天放置 → 当场公开死亡（红叉 + 音效 + 公屏），重复放置不重复播报；
+//     · 撤销 / 分配释放 → 连死亡记录一起清掉（等于复活）。
+//   死因口径（方案 D1，用户 2026-12-26 拍板）：一律 byDemon = 0，
+//   夜间记「夜间 · 其他」（kind 1）、白天记「白天 · 非恶魔」（kind 2），
+//   所以小恶魔自刀传位 / 教父「外来者死于今日」/ 唱诗男孩「国王被恶魔杀」这些依赖恶魔击杀的链路不会误触发。
+//   kind 0 / 2 / 3 在本版仍然只写标记：复活留 V5、醉酒中毒留 V6。
+//==================================================================================================
+bool BOTC_SeatHasCustomDeathTok (int q) {
+    int i;
+    int t;
+    if (q < 1 || q > 13) {
+        return false;
+    }
+    if (g_cTokN <= 0) {
+        return false;                     // 非板 7 / 本局没有自定义 token：零开销
+    }
+    for (i = 0; i < g_cTokN; i += 1) {
+        t = c_tokCustomMin + i;
+        if (BOTC_TokKindOf(t) != c_tokKindDeath) {
+            continue;
+        }
+        if (BOTC_TokGet(g_teller, q, t)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 落账：夜间只登记待公布（天亮队列统一公开），白天当场公开；死因一律 byDemon = 0（D1）。
+void BOTC_CustomDeathTokApply (int q, int t) {
+    int kind;
+    int row;
+    string blk;
+    if (q < 2 || q > 13) {
+        return;                           // 说书人自己那一格不参与生死（与内置死亡 token 入口同口径）
+    }
+    // 【死亡标记互斥】同一格只保留这一枚死亡标记：内置死亡 token / 其它自定义死亡 token 一起撤掉。
+    BOTC_DeathTokClearOthers((g_teller * 14) + q, t, false);
+    kind = c_tokKindDeath;
+    if (!g_isNight) {
+        kind = 2;                         // 白天记的那一份按「白天 · 非恶魔」落账
+    }
+    row = BOTC_DeathRowOf(kind, 0);
+    g_deadKind[q] = g_deathKind[row];
+    g_deadByDemon[q] = 0;                 // 自定义死亡没有真实来源角色，绝不算恶魔击杀
+    g_deadType[q] = row;
+    if (g_deadKind[q] == 1) {
+        g_deadNightNum[q] = g_nightNum;
+        g_deadDay[q] = 0;
+    }
+    else {
+        g_deadNightNum[q] = 0;
+        g_deadDay[q] = g_dayNum;
+    }
+    g_deadByCTok[q] = true;               // 死亡记录来源：自定义死亡 token（撤标 / 释放时据此清死）
+    // 【保护 / 免死提示】（用户 2026-09-19 口径）：与内置死亡 token 一样只提示、不硬拦。
+    blk = BOTC_DeathBlocker(q, g_deadKind[q], 0, false);
+    if (blk != "") {
+        BOTC_PmStore(g_teller, "【提示】" + BOTC_NameStr(q) + " 现在带着【" + blk + "】，按规则这次死亡不该生效 ---- 你仍可以照记。");
+    }
+    BOTC_DeathTokTail(q, -1);             // 夜间 pending / 白天立即公开，与内置死亡 token 同一段收尾
+}
+
+// 撤标：清掉这一格的自定义死亡标记；如果死亡记录就是它记下的，连记录一起清（= 复活）。
+void BOTC_CustomDeathTokClear (int q) {
+    int i;
+    int t;
+    if (q < 1 || q > 13) {
+        return;
+    }
+    for (i = 0; i < g_cTokN; i += 1) {
+        t = c_tokCustomMin + i;
+        if (BOTC_TokKindOf(t) != c_tokKindDeath) {
+            continue;
+        }
+        BOTC_TokSet(g_teller, q, t, false);
+    }
+    if (!g_deadByCTok[q]) {
+        return;
+    }
+    BOTC_ClearDeath(q);                   // 里面有死亡记录、死人票、声称面板等一整套复活收口
+}
+
+// 按能力档分派：本版只接死亡档，其余档位仍然只写标记（V5 复活 / V6 醉酒中毒再补）。
+void BOTC_CustomTokApply (int q, int t, bool on) {
+    if (BOTC_TokKindOf(t) != c_tokKindDeath) {
+        return;
+    }
+    if (on) {
+        BOTC_CustomDeathTokApply(q, t);
+    }
+    else {
+        BOTC_CustomDeathTokClear(q);
+    }
 }
 
 bool BOTC_TokHidden (int t, int ob) {
@@ -50215,6 +50372,11 @@ bool BOTC_SeatDead (int q) {
         return true;
     }
     if (g_tokOn[(((g_teller * 14) + q) * 256) + 157]) {
+        return true;
+    }
+    // 【自定义死亡 token】（2026-12-26 V4）：与内置死亡标记同权 ----
+    //   夜里不再被【唤醒下一个】列出、胜负 / 提名 / 投票一律按已死处理（都读这一个判定）。
+    if (BOTC_SeatHasCustomDeathTok(q)) {
         return true;
     }
     return false;
@@ -50530,6 +50692,17 @@ void BOTC_SyncDeathFromTokCore (int q, int t) {
             BOTC_PmStore(g_teller, "【提示】" + BOTC_NameStr(q) + " 现在带着【" + blk + "】，按规则这次死亡不该生效 ---- 你仍可以照记。");
         }
     }
+    // 【落账收尾】（2026-12-26 V4）：农夫待处理 / 夜间待公布或白天当场公开 / 帽匠 / 报丧女妖 /
+    //   唱诗男孩 / 酒保 / 莽夫这一整段抽成 BOTC_DeathTokTail()，自定义死亡 token 走同一段，口径完全一致。
+    g_deadByCTok[q] = false;           // 记录已经由内置死亡 token 写，不再是自定义 token 记下的
+    BOTC_DeathTokTail(q, t);
+}
+
+// 【死亡落账收尾】（2026-12-26 V4）：内置死亡 token 与自定义死亡 token 共用。
+//   t >= 0 = 内置死亡 token 槽（唱诗男孩「国王被恶魔杀」按这一格查表）；t < 0 = 自定义死亡 token，
+//   死亡类型表里没有对应条目，唱诗男孩那一段自然不会命中，不会误触发依赖恶魔击杀的链路。
+void BOTC_DeathTokTail (int q, int t) {
+    int k;
     // 【农夫（80）】：夜间死亡先记待处理，到农夫自己的夜序节点再弹选人面板。
     if (BOTC_HasAbility(q, 80) && !g_levJinxLost[q] && !g_riotJinxLost[q] && BOTC_SeatDead(q) && g_deadKind[q] == 1) {
         g_farmPending[q] = true;
@@ -52514,6 +52687,7 @@ void BOTC_ClearDeath (int q) {
     g_deadDay[q] = 0;
     g_deadShown[q] = false;
     g_deadPending[q] = false;
+    g_deadByCTok[q] = false;           // 【自定义 token V4】死亡记录来源（自定义死亡 token）一起清
     g_bansheeSaid[q] = false;
     // 【陌客死后保留 · 复活清】（钟楼 wiki《获得能力》）：复活 = 重新进场，
     //   之前那份「死后保留的陌客伪装」失效，下一次死亡时重新按当时是否生效判定。
@@ -52545,6 +52719,16 @@ void BOTC_ClearDeath (int q) {
     g_tokOn[(((g_teller * 14) + q) * 256) + 112] = false;
     g_tokOn[(((g_teller * 14) + q) * 256) + 143] = false;
     g_tokOn[(((g_teller * 14) + q) * 256) + 157] = false;
+    // 【自定义死亡 token 一起清】（2026-12-26 V4）：不清的话 BOTC_SeatDead 还会因为这枚标记继续判死，
+    //   说书人撤死 / 复活等于没生效。自定义 token 只放在说书人真值行，所以只清那一行。
+    if (g_cTokN > 0) {
+        for (t = c_tokCustomMin; t <= c_tokCustomMax; t += 1) {
+            if (BOTC_TokKindOf(t) != c_tokKindDeath) {
+                continue;
+            }
+            BOTC_TokSet(g_teller, q, t, false);
+        }
+    }
     // 【复活刷新「限次 / 死亡触发」的技能】（用户 2026-09-21）：这些本质上都是「死一次才能用一次」的限次技能，
     //   复活之后一律恢复：月之子 / 呆瓜 的公开选择、守鸦人 / 贤者 的死亡触发（那两位本来就是按「这一次死亡」算的），
     //   以及可声称的限次角色 ---- 猎手（10）/ 造谣者（28）/ 月之子（36）/ 杂耍艺人（58）/ 呆瓜（63）。
@@ -92912,6 +93096,12 @@ void BOTC_DawnResolveCore () {
             if (g_tokOn[(((g_teller * 14) + q) * 256) + 112] || g_tokOn[(((g_teller * 14) + q) * 256) + 143] || g_tokOn[(((g_teller * 14) + q) * 256) + 157]) {
                 hasTok = true;
             }
+            // 【自定义死亡 token】（2026-12-26 V4）：与 g_deathTok[] 同权的兜底扫描 ----
+            //   夜里放的自定义死亡 token 万一没写回 g_deadPending（说书人中途撤过别的东西），
+            //   天亮也必须补进队列公开，不能留在「挂着死亡标记却没人知道」的状态。
+            if (!hasTok && BOTC_SeatHasCustomDeathTok(q)) {
+                hasTok = true;
+            }
             // 死因记录仍在时，即使 token 被中途清掉，也按未公开死亡补公布；
             // 普通红叉没有死因记录，但只要 pending 仍在，上面的分支就不会走到这里。
             if (!hasTok && g_deadType[q] < 0) {
@@ -99191,6 +99381,7 @@ void BOTC_SeatSwap (int x, int y) {
     // ③ 每格自己的数组（死亡）—— ⚠ `g_seatOn` 不换（同【换说书人】：那是"槽位有没有真人"，跟着槽位走）
     bb = g_deadShown[x];   g_deadShown[x] = g_deadShown[y];   g_deadShown[y] = bb;
     bb = g_deadPending[x]; g_deadPending[x] = g_deadPending[y]; g_deadPending[y] = bb;
+    bb = g_deadByCTok[x];  g_deadByCTok[x] = g_deadByCTok[y];  g_deadByCTok[y] = bb;   // 死亡记录来源跟着人走
     bb = g_leftShown[x];   g_leftShown[x] = g_leftShown[y];   g_leftShown[y] = bb;
     t = g_deadKind[x];     g_deadKind[x] = g_deadKind[y];     g_deadKind[y] = t;
     t = g_deadByDemon[x];  g_deadByDemon[x] = g_deadByDemon[y];  g_deadByDemon[y] = t;
@@ -99364,6 +99555,9 @@ void BOTC_TellerHandover (int p, int seat) {
     b = g_deadPending[posOld];
     g_deadPending[posOld] = g_deadPending[seat];
     g_deadPending[seat] = b;
+    b = g_deadByCTok[posOld];
+    g_deadByCTok[posOld] = g_deadByCTok[seat];
+    g_deadByCTok[seat] = b;
     b = g_leftShown[posOld];
     g_leftShown[posOld] = g_leftShown[seat];
     g_leftShown[seat] = b;
