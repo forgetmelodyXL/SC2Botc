@@ -1,16 +1,16 @@
-"""《毕业考试》（板 18）声称入口放开 + 死后 / 存活声称互斥回归（2026-12-25）。
+"""《毕业考试》（板 18）声称入口 + 死后 / 存活声称互斥回归（2026-12-26 修订）。
 
 用户口径：
-    · 板 18 的收紧只取消「自动化结算与弹窗」，不取消声称入口：
-      存活玩家与死后玩家都能点开声称面板、都能发起声称；
-    · 选中身份后只发一条公开声明（BOTC_ClaimManualDeclare），不进入点头像 / 判定 / 输入弹窗，
-      不写魔典 token、不改身份与能力层、不弹结算面板，判定由说书人手动完成；
+    · 板 18 的声称 / 猜测流程与其它剧本完全一致：正常弹面板、正常选身份与座位、正常公聊声称；
+      只在「自动判定」这一步静默跳过（不自动结算 / 不自动判胜 / 不发 token / 不给结果）；
+    · 声称入口一律保留：存活玩家与死后玩家都能点开面板并选到目标；
     · 死后声称不再复用存活【声称 / 猜测】的固定槽（50..63）与公共 g_gridSlot，
       改用独立控件 / 独立槽位 / 独立快照（g_dcSlotBtn 0..5 + g_dcSlotRole）；
     · 同一个玩家任何时刻只会看到一组入口（BOTC_DeclareRender 每个座位双向设置可见性）。
 
 行为用例直接执行 ``scripts/BOTC.galaxy`` 的真实函数体（galaxy_lite），
-控件排布与接线用源码结构断言。
+控件排布与接线用源码结构断言。各角色入口的「面板 + 公聊声称 + 不自动判定」行为
+见 ``test_graduation_claim_manual.py``。
 """
 
 from __future__ import annotations
@@ -160,114 +160,63 @@ class DeclareRenderMutexTests(unittest.TestCase):
         self.assertFalse(visible.get((DCLAIM_BTN, 3)))
 
 
-class ManualClaimDeclareTests(unittest.TestCase):
-    """板 18：选中身份 = 一条公开声明，没有任何自动判定 / 弹窗 / 状态写入。"""
+class Mode3ClaimFlowTests(unittest.TestCase):
+    """板 18 与其它剧本共用同一条 mode 3 分发：选身份后照常进入点头像阶段。"""
 
-    def claim_scope(self) -> dict:
-        return {
+    def mode3_scope(self, slot: int, role: int) -> dict:
+        scope = {
             "g_teller": 1,
+            "g_board": 18,
+            "g_pickDlg": 900,
+            "g_pickMode": Array(14, "g_pickMode"),
+            "g_pickWho": Array(14, "g_pickWho"),
+            "g_pickSlotRole": Array(14 * 64, "g_pickSlotRole"),
+            "g_declareUsed": Array(14, "g_declareUsed"),
             "g_declarePick": Array(14, "g_declarePick"),
             "g_guessKind": Array(14, "g_guessKind"),
-            "g_pickMode": Array(14, "g_pickMode"),
-            "g_roleName": Array(1001, "g_roleName"),
-            "c_roleIdMax": 1000,
+            "g_pedantGuessUsed": Array(14, "g_pedantGuessUsed"),
+            "g_pickAttachSeat": Array(14, "g_pickAttachSeat"),
+        }
+        scope["g_pickMode"].set(5, 3)
+        scope["g_pickSlotRole"].set((5 * 64) + slot, role)
+        return scope
+
+    def mode3_funcs(self, notices: list, renders: list) -> dict:
+        return {
+            "PlayerGroupSingle": lambda p: p,
+            "DialogSetVisible": lambda dlg, grp, show: None,
+            "BOTC_DeclareIsGuess": lambda idx: False,
+            "BOTC_DeclareCdBlocked": lambda p: False,
+            "BOTC_DeclareRender": lambda: renders.append(1),
+            "BOTC_NoticeSub": lambda p, text: notices.append(text),
+            "BOTC_IsDeathClaimRole": lambda r: False,
         }
 
-    def claim_funcs(self, pub: list, pms: list, forbidden: list) -> dict:
-        def no(_a=None, _b=None, _c=None, _d=None):
-            forbidden.append((_a, _b))
-
-        funcs = {
-            "BOTC_PosOf": lambda p: p,
-            "BOTC_NameStr": lambda seat: f"座位{seat}",
-            "BOTC_PubAnnounce": lambda text: pub.append(text),
-            "BOTC_PmStore": lambda p, text: pms.append(text),
-            "BOTC_DeclareCdSet": lambda p: None,
-            "BOTC_DeclareRender": lambda: None,
-            "BOTC_NoticeSub": lambda p, text: forbidden.append(("notice", text)),
-            "DialogSetVisible": no,
-            "BOTC_GossipOpen": no,
-            "BOTC_JugglerOpen": no,
-            "BOTC_CultStart": no,
-            "BOTC_ManInfoOpen": no,
-            "BOTC_DWOpenSelf": no,
-            "BOTC_DamselClick": no,
-            "BOTC_SetSeatRole": no,
-            "DialogControlSetVisible": lambda ctl, grp, show: no(ctl, grp),
-        }
-        return funcs
-
-    def test_live_claim_only_announces(self) -> None:
-        scope = self.claim_scope()
-        scope["g_roleName"].set(28, "造谣者")
-        pub: list = []
-        pms: list = []
-        forbidden: list = []
-        run_body("BOTC_ClaimManualDeclare", scope, self.claim_funcs(pub, pms, forbidden), ["p", "r"], [5, 28])
-        self.assertEqual(len(pub), 1, pub)
-        self.assertIn("公开声称自己是【造谣者】", pub[0])
-        self.assertEqual(len(pms), 1, pms)
-        self.assertIn("手动", pms[0])
-        self.assertEqual(forbidden, [], "板 18 不能弹面板 / 写状态 / 自动结算")
-        self.assertFalse(scope["g_declarePick"].get(5), "不进入点头像阶段")
-
-    def test_dead_claim_only_announces(self) -> None:
-        scope = self.claim_scope()
-        scope["g_roleName"].set(36, "月之子")
-        pub: list = []
-        pms: list = []
-        forbidden: list = []
-        run_body("BOTC_ClaimManualDeclare", scope, self.claim_funcs(pub, pms, forbidden), ["p", "r"], [6, 36])
-        self.assertEqual(len(pub), 1, pub)
-        self.assertIn("月之子", pub[0])
-        self.assertIn("手动", pms[0])
-        self.assertEqual(forbidden, [])
-
-    def test_guess_entries_use_guess_wording(self) -> None:
-        for role, label in ((82, "猜落难"), (152, "猜书生"), (109, "猜醉酒")):
-            with self.subTest(role=role):
-                scope = self.claim_scope()
-                scope["g_roleName"].set(role, label)
-                pub: list = []
-                pms: list = []
-                run_body(
-                    "BOTC_ClaimManualDeclare",
-                    scope,
-                    self.claim_funcs(pub, pms, []),
-                    ["p", "r"],
-                    [5, role],
-                )
-                self.assertIn("公开猜测【" + label + "】", pub[0])
-                self.assertNotIn("公开声称自己是【", pub[0])
-
-    def test_unknown_role_is_rejected(self) -> None:
-        scope = self.claim_scope()
-        scope["g_roleName"].data[3] = ""
-        pub: list = []
-        pms: list = []
+    def test_live_claim_enters_pick_target_stage(self) -> None:
+        # 猎手：面板选完身份 → 进入「点头像」阶段（板 18 不再在这里收口）。
+        scope = self.mode3_scope(7, 10)
         notices: list = []
-        funcs = self.claim_funcs(pub, pms, [])
-        funcs["BOTC_NoticeSub"] = lambda p, text: notices.append(text)
-        run_body("BOTC_ClaimManualDeclare", scope, funcs, ["p", "r"], [5, 3])
-        self.assertEqual(pub, [])
-        self.assertTrue(notices, "空格身份要给出提示")
+        renders: list = []
+        run_body("BOTC_PickChoose", scope, self.mode3_funcs(notices, renders), ["ob", "idx"], [5, 7])
+        self.assertTrue(scope["g_declarePick"].get(5), "板 18 也要进入点头像阶段")
+        self.assertTrue(renders, "按钮文字要切到「声称中」")
+        self.assertTrue(notices and "猎手" in notices[0], notices)
 
-    def test_mode3_gate_runs_before_any_automation(self) -> None:
+    def test_guess_claim_enters_pick_target_stage(self) -> None:
+        # 猜书生：与其它剧本一样进入猜测选人阶段（次数标记不在这个分支里消耗）。
+        scope = self.mode3_scope(8, 152)
+        notices: list = []
+        renders: list = []
+        run_body("BOTC_PickChoose", scope, self.mode3_funcs(notices, renders), ["ob", "idx"], [5, 8])
+        self.assertTrue(scope["g_declarePick"].get(5))
+        self.assertEqual(scope["g_guessKind"].get(5), 1)
+
+    def test_mode3_no_longer_short_circuits_on_board_18(self) -> None:
         text = body("BOTC_PickChoose")
-        gate = text.index("if (BOTC_BoardManualOnly()) {")
-        self.assertIn("BOTC_ClaimManualDeclare(", text[gate:gate + 200])
-        self.assertIn("return;", text[gate:gate + 200])
-        for marker in (
-            "if (idx == 169) {",
-            "if (idx == 181) {",
-            "BOTC_VizierClaim(ob)",
-            "BOTC_GossipOpen(ob)",
-            "BOTC_JugglerOpen(ob)",
-            "BOTC_IsDeathClaimRole(idx)",
-            "BOTC_DamselClick(ob)",
-            "BOTC_SetSeatRole(ob, g_pickWho[ob], idx);",
-        ):
-            self.assertLess(gate, text.index(marker), marker)
+        self.assertNotIn("BOTC_BoardManualOnly", text, "闸门不能留在 mode 3 入口")
+        self.assertNotIn("ClaimManualDeclare", text)
+        # 旧的「只发公聊声明」函数已删除，不再有第二套路径
+        self.assertNotIn("BOTC_ClaimManualDeclare", RAW)
 
 
 class DeathClaimRowSeparationTests(unittest.TestCase):
@@ -383,21 +332,17 @@ class DeathClaimRowSeparationTests(unittest.TestCase):
         )
 
     def test_board_18_panel_click_path_still_shared(self) -> None:
-        # 存活声称那批格子与死后那一行都走同一条 mode 3 分发，板 18 闸门只加一次。
-        self.assertEqual(
-            RAW.count("BOTC_ClaimManualDeclare("), 1, "只有一个调用点（在 mode 3 的板 18 闸门里）"
-        )
-        self.assertIn("void BOTC_ClaimManualDeclare (", RAW)
+        # 存活声称那批格子与死后那一行都走同一条 mode 3 分发，板 18 不再单独分叉。
+        self.assertIn("void BOTC_PickChoose (", RAW)
+        self.assertNotIn("BOTC_ClaimManualDeclare", RAW)
 
 
 class OtherBoardsUnaffectedTests(unittest.TestCase):
     """其它剧本的声称自动化不受影响。"""
 
-    def test_manual_declare_is_only_reached_from_the_guard(self) -> None:
+    def test_claim_flow_has_no_board_split_in_mode3(self) -> None:
         text = body("BOTC_PickChoose")
-        self.assertEqual(text.count("BOTC_ClaimManualDeclare("), 1)
-        gate = text.index("if (BOTC_BoardManualOnly()) {")
-        self.assertLess(gate, text.index("BOTC_ClaimManualDeclare("))
+        self.assertNotIn("BOTC_BoardManualOnly", text, "mode 3 不再按板号分叉")
 
     def test_dead_claim_row_click_keeps_original_mode3_flow(self) -> None:
         scope = {
@@ -421,7 +366,7 @@ class OtherBoardsUnaffectedTests(unittest.TestCase):
             ["p", "c"],
             [5, DC_SLOT_BASE],
         )
-        self.assertEqual(chosen, [(5, 0)], "非毕业考试照常进入原来的选身份分发")
+        self.assertEqual(chosen, [(5, 0)], "所有剧本（含板 18）都走同一条选身份分发")
 
     def test_live_claim_slots_still_backed_by_pick_snapshot(self) -> None:
         text = body("BOTC_DeclareSlot")
