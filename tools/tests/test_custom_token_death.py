@@ -305,6 +305,9 @@ class DeathHarness:
             "BOTC_NameStr": lambda q: f"座位{q - 1}",
             "BOTC_Notice": self.notice,
             "BOTC_NoticeKeep": self.notice,
+            # 【V6】放置入口在写入之前统一问一次「无神论者拦不拦」；本文件只测死亡档，不拦。
+            "BOTC_AtheistBlockTokAdd": lambda ob, seat, t: False,
+            "BOTC_AtheistImpairNotice": lambda seat, kind, t: None,
             "BOTC_PmStore": self.pm_store,
             "BOTC_GrimRender": lambda ob: None,
             "BOTC_HatDeath": lambda q: None,

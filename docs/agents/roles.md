@@ -171,6 +171,19 @@
   角色变化（分配释放）时标记清掉即等于没有复活状态。与自定义死亡 token 同座的先后语义沿用队列 ① ② ③：
   已公开死亡 → 复活优先（③ 的 pending 被 `BOTC_ClearDeath()` 清掉，不重复播报）；
   还没公开死亡 → ① 先撤复活标记，③ 照常公布死亡，V4 链路不受影响。kind 0 / 3 仍然只写标记（醉酒中毒留 V6）。
+- 自定义 token 醉酒中毒自动化（2026-12-26 V6，只接 kind 3 合并档）：方案 D3 已拍板「醉酒 / 中毒」合并为一档 ——
+  同一枚 token 同时算中毒与醉酒，与内置 `230`「中毒（通用）」/ `231`「醉酒（通用）」以及手动 `7`「中毒」同权。
+  不新写任何结算，只把自定义块接进既有四个收口：`BOTC_TokIsImpairTok()`（`BOTC_TokCustomImpairOn()` 判
+  `t >= c_tokCustomMin` + `c_tokKindImpair`）、`BOTC_SeatHasImpairMark()`、`BOTC_SeatIsDrunkRaw()`、
+  `BOTC_SeatIsPoisonedOther()`（僧侣保护分支与普通分支各一处；不进 `BOTC_HarmTokFromDemon()`，所以不算恶魔造成、
+  僧侣也不挡，与手动 `7` 同权）。因此 `BOTC_SeatIsDrunk()` / `BOTC_SeatIsPoisoned()` / `BOTC_SeatImpaired()` /
+  `BOTC_AbilityWorks()` 全部自动生效，`0..255` 内置槽的 `g_tokKind` 恒为 0，`230 / 231` 的名单与行为一行未改。
+  放置入口 `BOTC_TokCustomToggle()` 在 `BOTC_TokSet()` 之前拦「打上」：`BOTC_AtheistBlockTokAdd()` 仅对在场存活的
+  无神论者生效（有存活恶魔时不拦），`BOTC_AtheistImpairNotice(seat, 2, t)` 与手动毒醉同一句提示；撤掉照常放行。
+  该拦截函数里「已经亮着 = 这次点的是撤掉」的判定改用 `BOTC_TokGet()`，否则 `256+` 会按 256 步长读到隔壁座位那一行。
+  毒醉状态只存在 `g_cTokOn`，不新增记账数组：撤标当拍恢复，换局 / 换板 / 角色变化（`BOTC_CustomTokRelease()`）
+  清掉标记即等于没有毒醉。哲学家同步（`BOTC_PhiloDrunkSync()`）只维护 token 90、不读写自定义块，不会被误清；
+  哲学家本人被自定义毒醉弄失效时，`BOTC_PhiloDrunkTargetFor()` 走 `BOTC_SeatImpairedRaw()` 自然不再给他选的角挂醉酒。
 - 自定义剧本（板 7）的通用毒醉：token 230「中毒（通用）」/ 231「醉酒（通用）」，
   `g_tokRole = -1`、空图标（只显示文字），说书人可放在任意座位；面板 / 魔典 / 圆桌
   统一按 `g_board == 7` 放行（`BOTC_TokVisibleFor` / `BOTC_TokHidden` / `BOTC_IsHiddenTok`），

@@ -5412,6 +5412,8 @@ void   BOTC_CustomDeathTokClear (int q);              // 【自定义 token V4�
 bool   BOTC_SeatHasCustomReviveTok (int q);           // 【自定义 token V5】这一格有没有已放置的自定义复活 token
 void   BOTC_CustomReviveTokClear (int q);             // 【自定义 token V5】静默撤掉该座位的自定义复活标记
 void   BOTC_CustomReviveApply (int q, int t);         // 【自定义 token V5】夜间只标记 / 白天立即复活
+bool   BOTC_TokCustomImpairOn (int t);                // 【自定义 token V6】这枚自定义 token 是不是醉酒 / 中毒档（kind 3）
+bool   BOTC_SeatHasCustomImpairTok (int q);           // 【自定义 token V6】这一格有没有已放置的自定义毒醉 token
 void   BOTC_Deal ();
 void   BOTC_DealLoadPlayers (int n);
 void   BOTC_ConfirmDeal ();
@@ -50001,6 +50003,12 @@ void BOTC_TokCustomToggle (int ob, int t) {
         return;
     }
     on = !BOTC_TokGet(ob, seat, t);
+    // 【自定义 token V6 · 无神论者拦截】（用户 2026-12-20 口径）：醉酒 / 中毒档与内置毒醉 token 完全同权 ----
+    //   在场存活的无神论者不中毒 / 醉酒，所以「打上」一律拦在写入之前，「撤掉」照常（BOTC_AtheistBlockTokAdd 内部判）。
+    if (on && BOTC_AtheistBlockTokAdd(ob, seat, t)) {
+        BOTC_AtheistImpairNotice(seat, 2, t);
+        return;
+    }
     BOTC_TokSet(ob, seat, t, on);
     BOTC_CustomTokApply(seat, t, on);      // 【自定义 token V4】死亡档在这里落账 / 清死，其它档位空转
     // 【自定义 token V5】复活档在这里分派：只有「放置」需要结算（白天已公开死亡 → 立即复活），
@@ -50185,6 +50193,50 @@ void BOTC_CustomReviveApply (int q, int t) {
     }
     // 白天立即复活：与 113「复活（哈迪寂亚）」的白天分支同一段收口，只播一次。
     BOTC_DeathToggle(q, 0, 0, -1);
+}
+
+//==================================================================================================
+// 【自定义 token · 醉酒中毒能力自动化】（2026-12-26 V6，只接 kind 3）
+//   方案 D3（用户 2026-12-26 拍板）：「醉酒 / 中毒」合并为一档 —— 同一枚 token 同时算中毒与醉酒，
+//   与内置 230「中毒（通用）」/ 231「醉酒（通用）」以及手动 7「中毒」同权。
+//   能力失效链路不新写结算，只把自定义块接进现有四个收口：
+//     · BOTC_TokIsImpairTok()     → 这枚算不算毒醉（无神论者拦截、数学家 / 涡流等旁路都读它）
+//     · BOTC_SeatHasImpairMark()  → 这一格有没有毒醉标记（无神论者「自动取消」提示）
+//     · BOTC_SeatIsDrunkRaw()     → 醉酒来源
+//     · BOTC_SeatIsPoisonedOther()→ 中毒来源（与手动 7 同权：不算恶魔造成、僧侣保护也不挡）
+//   所以 BOTC_SeatIsDrunk / BOTC_SeatIsPoisoned / BOTC_SeatImpaired / BOTC_AbilityWorks 全部自动生效。
+//   毒醉状态只存在 g_cTokOn 里，不新增记账：撤标即刻恢复；换局 / 换板 / 角色变化（分配释放）
+//   标记被清掉即等于没有毒醉，不会残留。230 / 231 的现有行为一行不动。
+//==================================================================================================
+// 这枚自定义 token 是不是醉酒 / 中毒档（kind 3）。0..255 内置槽的 g_tokKind 恒为 0，
+//   所以内置中毒 / 醉酒仍只走 BOTC_TokIsImpairTok 里的原来的名单，两边互不干扰。
+bool BOTC_TokCustomImpairOn (int t) {
+    if (t < c_tokCustomMin) {
+        return false;
+    }
+    return BOTC_TokKindOf(t) == c_tokKindImpair;
+}
+
+// 这一格身上有没有已放置的自定义毒醉 token（按说书人真值行；非板 7 / 没有自定义 token 时零开销）。
+bool BOTC_SeatHasCustomImpairTok (int q) {
+    int i;
+    int t;
+    if (q < 1 || q > 13) {
+        return false;
+    }
+    if (g_cTokN <= 0) {
+        return false;                     // 非板 7 / 本局没有自定义 token：零开销
+    }
+    for (i = 0; i < g_cTokN; i += 1) {
+        t = c_tokCustomMin + i;
+        if (BOTC_TokKindOf(t) != c_tokKindImpair) {
+            continue;
+        }
+        if (BOTC_TokGet(g_teller, q, t)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool BOTC_TokHidden (int t, int ob) {
@@ -54041,6 +54093,11 @@ bool BOTC_TokIsImpairTok (int t) {
             || t == 231) {
         return true;                      // 醉酒（231 = 自定义剧本的通用醉酒）
     }
+    // 【自定义毒醉 token】（2026-12-26 V6）：kind 3 合并档 = 同一枚同时算中毒与醉酒（方案 D3）。
+    //   0..255 内置槽的 g_tokKind 恒为 0，所以 230 / 231 与上面名单的口径一行不变。
+    if (BOTC_TokCustomImpairOn(t)) {
+        return true;
+    }
     return false;
 }
 
@@ -54062,6 +54119,10 @@ bool BOTC_SeatHasImpairMark (int q) {
             return true;
         }
     }
+    // 【自定义毒醉 token】（2026-12-26 V6）：第二块存储 256..511，按能力档 kind 3 扫（非板 7 时零开销）。
+    if (BOTC_SeatHasCustomImpairTok(q)) {
+        return true;
+    }
     return BOTC_PhiloDrunkTargetOf(q);
 }
 
@@ -54078,7 +54139,9 @@ bool BOTC_AtheistBlockTokAdd (int ob, int seat, int t) {
     if (!BOTC_TokIsImpairTok(t)) {
         return false;
     }
-    if (g_tokOn[(((ob * 14) + seat) * 256) + t]) {
+    // 【读写按块分派】（2026-12-26 V6）：自定义毒醉 token 在 256..511，必须走 BOTC_TokGet 查，
+    //   不能再用 g_tokOn 的 256 步长直算（那样会读到隔壁座位那一行）。
+    if (BOTC_TokGet(ob, seat, t)) {
         return false;                     // 已经亮着 = 这次点的是撤掉
     }
     return BOTC_AtheistImpairImmune(seat);
@@ -54225,6 +54288,11 @@ bool BOTC_SeatIsDrunkRaw (int q) {
     //   BOTC_SeatIsDrunk，没进这里的「raw」判定，导致哲学家被它们弄醉时
     //   BOTC_SeatImpairedRaw 仍认为他清醒 → 持续检测不会收掉「醉酒（哲学家）」90。
     if (g_tokOn[(((g_teller * 14) + q) * 256) + 82] || g_tokOn[(((g_teller * 14) + q) * 256) + 196]) {
+        return true;
+    }
+    // 【自定义毒醉 token】（2026-12-26 V6）：kind 3 合并档同时算醉酒（方案 D3）----
+    //   与内置 231「醉酒（通用）」同权，进的是「raw」判定，所以哲学家那份 90 的持续检测也跟着走。
+    if (BOTC_SeatHasCustomImpairTok(q)) {
         return true;
     }
     return false;
@@ -54676,8 +54744,18 @@ bool BOTC_SeatIsPoisonedOther (int q) {
             if (g_tokOn[(((g_teller * 14) + q) * 256) + 7] || g_tokOn[(((g_teller * 14) + q) * 256) + 85] || g_tokOn[(((g_teller * 14) + q) * 256) + 96] || g_tokOn[(((g_teller * 14) + q) * 256) + 169] || g_tokOn[(((g_teller * 14) + q) * 256) + 178] || g_tokOn[(((g_teller * 14) + q) * 256) + 198] || g_tokOn[(((g_teller * 14) + q) * 256) + 230]) {
                 return true;
             }
+            // 【自定义毒醉 token】（2026-12-26 V6）：说书人手动放置，不算恶魔造成 ----
+            //   被僧侣保护也照旧生效（与上面手动打 7 同权）。
+            if (BOTC_SeatHasCustomImpairTok(q)) {
+                return true;
+            }
         }
         return false;
+    }
+    // 【自定义毒醉 token】（2026-12-26 V6）：kind 3 合并档同时算中毒（方案 D3），
+    //   与手动 token 7 同权：不进 BOTC_HarmTokFromDemon（不算恶魔造成），僧侣保护也不挡。
+    if (BOTC_SeatHasCustomImpairTok(q)) {
+        return true;
     }
     return (g_tokOn[(((g_teller * 14) + q) * 256) + 7] || g_tokOn[(((g_teller * 14) + q) * 256) + 85] || g_tokOn[(((g_teller * 14) + q) * 256) + 96] || g_tokOn[(((g_teller * 14) + q) * 256) + 169] || g_tokOn[(((g_teller * 14) + q) * 256) + 178] || g_tokOn[(((g_teller * 14) + q) * 256) + 198] || g_tokOn[(((g_teller * 14) + q) * 256) + 230]);
 }
