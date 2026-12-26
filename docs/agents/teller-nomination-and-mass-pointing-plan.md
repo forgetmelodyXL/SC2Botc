@@ -170,8 +170,8 @@
              └─ 点【发起提名】
                   ├─ 公告：【提名】说书人 提名 X（公聊 + 字幕）
                   ├─ 记账：g_nomTargeted[X] = true；g_nomFromOf[X] = 0（无人）
-                  ├─ 推进：phase 4（被提名者反驳 60 秒）
-                  │    └─ 结束发言 / 60 秒到 / 说书人【强制下一阶段】
+                  ├─ 推进：phase 3（说书人陈述提名理由 60 秒；他点【强制下一阶段】或到点）
+                  ├─ 推进：phase 4（被提名者反驳 60 秒；结束发言 / 60 秒到 / 说书人【强制下一阶段】）
                   ├─ phase 5：投票 10 秒（沿用现有投票按钮，除说书人外全员可投）
                   ├─ BOTC_VoteDone：写 g_nomVotes / g_todoSeat，BOTC_NomTally 播报，回 phase 1
                   └─ [说书人] 点【处决标记】→ 点 X → 现有处决链路（BOTC_ExecToggleAt）
@@ -223,7 +223,7 @@
 | 2 | [L39004](../../scripts/BOTC.galaxy#L39004) 之后 / [L37025](../../scripts/BOTC.galaxy#L37025) 之后 | `BOTC_BuildGrim` / `BOTC_BuildSpec` | 建按钮 +（如用弹窗）建列表、发起 / 取消 / X；位置见 §8-Q7 | 低（魔典顶部第一行已满，只能进第二行或工具面板） |
 | 3 | [L13187](../../scripts/BOTC.galaxy#L13187) 附近 | `BOTC_ClickDo` | 新增按钮与弹窗控件分发，全部 `if (p == g_teller)` 守卫 | 中：分发顺序必须在通用座位点击之前 |
 | 4 | 新增（建议放 [L44272](../../scripts/BOTC.galaxy#L44272) 之后） | `BOTC_TellerNomOpen/Close/Submit` | 打开列表（过滤条件同 §3.3）、提交校验、清上一轮 `g_vote`/`g_voteWasDead` | 中：列表下标 1 基，照抄 `BOTC_ForceNomSubmit` 的 `-1` 处理 |
-| 5 | 新增（建议放 [L121785](../../scripts/BOTC.galaxy#L121785) 之后） | `BOTC_TellerNomPick(<参数>)` | 落地无提名者的提名：`g_nomByTeller = true`；`g_nomFrom = 0`；`g_nomTo = q`；`g_nomFromOf[q] = 0`；`g_nomTargeted[q] = true`；公告；`g_speechLock = 10`；`PhaseSet(4)`；可选 `PhaseSet(5)`（见 §8-Q4） | 高：这一段与 `BOTC_NomPick`（[L121676-L121785](../../scripts/BOTC.galaxy#L121676-L121785)）重复度高，必须逐条比对，别漏 `g_vizierSeat`（[L121724](../../scripts/BOTC.galaxy#L121724)）等 |
+| 5 | 新增（建议放 [L121785](../../scripts/BOTC.galaxy#L121785) 之后） | `BOTC_TellerNomPick(<参数>)` | 落地无提名者的提名：`g_nomByTeller = true`；`g_nomFrom = 0`；`g_nomTo = q`；`g_nomFromOf[q] = 0`；`g_nomTargeted[q] = true`；公告；`g_speechLock = 10`；`PhaseSet(3)`（60 秒陈述，与玩家版同一条链路）；可选 `PhaseSet(5)`（见 §8-Q4） | 高：这一段与 `BOTC_NomPick`（[L121676-L121785](../../scripts/BOTC.galaxy#L121676-L121785)）重复度高，必须逐条比对，别漏 `g_vizierSeat`（[L121724](../../scripts/BOTC.galaxy#L121724)）等 |
 | 6 | [L120665](../../scripts/BOTC.galaxy#L120665) / [L120672](../../scripts/BOTC.galaxy#L120672) | `BOTC_NomHeadStr` / `BOTC_NomHintStr` | 加 `g_nomByTeller` 分支：「说书人 提名 X」/「X 反驳（最多 60 秒）」；phase 3 且 `g_nomFrom == 0` 时不出现空名字 | 中：提示行每 0.5 秒重写，`g_cdHintLast` 缓存要跟着走（[L120710-L120714](../../scripts/BOTC.galaxy#L120710-L120714)） |
 | 7 | [L121002](../../scripts/BOTC.galaxy#L121002) / [L17558](../../scripts/BOTC.galaxy#L17558) | `BOTC_NomUI` / 聊天与发言限制 | phase 3 若保留：`g_nomFrom == 0` 时【结束发言】只给说书人，聊天限制不因 `BOTC_PosOf(p) != g_nomFrom` 把所有人禁言 | 高：漏改会造成「全员被禁言 60 秒」 |
 | 8 | [L120829](../../scripts/BOTC.galaxy#L120829) / [L120882](../../scripts/BOTC.galaxy#L120882) / [L122088](../../scripts/BOTC.galaxy#L122088) | `BOTC_NomTally` / `BOTC_NomReset` | 统计与摘要文案改为「说书人 提名 X」；重置清 `g_nomByTeller`（`BOTC_NomOpen` [L121372-L121374](../../scripts/BOTC.galaxy#L121372-L121374) 与 `BOTC_NomCloseEx` [L121469-L121471](../../scripts/BOTC.galaxy#L121469-L121471) 同样要清） | 中：三处重置少一处会串到下一轮 |

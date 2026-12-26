@@ -5858,7 +5858,7 @@ string BOTC_NomHeadStr ();
 string BOTC_NomHintStr ();
 string BOTC_NomFromStr ();            // 【说书人发起提名】本次提名的提名者显示名（说书人发起时没有座位 → 「说书人」）
 void   BOTC_TellerNomWant ();         // 【说书人发起提名】说书人点【发起提名】：进入点座位选被提名人
-void   BOTC_TellerNomPick (int q);    // 【说书人发起提名】说书人点座位：落地一次「没有提名者」的提名
+void   BOTC_TellerNomPick (int q);    // 【说书人发起提名】说书人点座位：落地一次「没有提名者」的提名（阶段 3 起，与玩家版同一条链路）
 bool   BOTC_SpeechTimer_Func (bool testConds, bool runActions);
 bool   BOTC_VoteTimer_Func (bool testConds, bool runActions);
 bool   BOTC_Tick_Func (bool testConds, bool runActions);
@@ -14835,10 +14835,8 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
                     BOTC_SpeechAdvance(false);
                 }
             }
-            else if (g_phase == 5 && p == g_teller) {
-                // 投票阶段：这个按钮对说书人可见，点它就直接结束投票
-                BOTC_SpeechAdvance(false);
-            }
+            // 说书人拿不到【结束发言】（用户 2026-12-26）：这个句柄对说书人侧一律不显示，
+            //   说书人推进只走【强制下一阶段】（g_nomForce），这里也不再说书人分支。
             return true;
         }
         if (c == g_nomForce) {
@@ -18549,10 +18547,11 @@ if (p == g_teller) {
             return true;
         }
     }
-    if (g_phase == 3 && g_nomFrom >= 2) {
-        // 【说书人发起提名】没有提名者时直接进入阶段 4，不会走到这里；加 >= 2 守卫避免把所有人禁言。
-        if (p != g_teller && BOTC_PosOf(p) != g_nomFrom) {
-            BOTC_NoticeSub(p, "现在是 " + BOTC_NameStr(g_nomFrom) + " 的发言时间，请等他结束。");
+    if (g_phase == 3) {
+        // 【说书人发起提名】（用户 2026-12-26）：这一段指名说书人陈述（g_nomFrom = 0），
+        //   除说书人外保持安静；玩家提名仍按 g_nomFrom 的那一格放行。
+        if (p != g_teller && (g_nomByTeller || BOTC_PosOf(p) != g_nomFrom)) {
+            BOTC_NoticeSub(p, "现在是 " + BOTC_NomFromStr() + " 的发言时间，请等他结束。");
             return true;
         }
     }
@@ -128127,6 +128126,11 @@ string BOTC_NomHintStr () {
         if (g_nomFrom == g_nomTo) {
             return BOTC_NameStr(g_nomFrom) + " 提名自己（只需发言一次，最多 60 秒），说完点右下角【结束发言】。";
         }
+        // 【说书人发起提名】（用户 2026-12-26）：没有座位 → 提名者写「说书人」（BOTC_NomFromStr）；
+        //   说书人侧没有【结束发言】，这一段由他点【强制下一阶段】结束。
+        if (g_nomByTeller) {
+            return BOTC_NomFromStr() + " 陈述提名理由（最多 60 秒），说完由说书人点【强制下一阶段】。";
+        }
         return BOTC_NameStr(g_nomFrom) + " 陈述提名理由（最多 60 秒），说完点右下角【结束发言】。";
     }
     if (g_phase == 4) {
@@ -128472,7 +128476,11 @@ void BOTC_NomUI () {
     if (g_phase == 4) {
         DialogControlSetVisible(g_nomEnd, BOTC_SeatGroup(g_nomTo), true);
     }
-    // 说书人只保留一个【强制下一阶段】，不再显示【结束发言】（用户 2026-11-02）
+    // 说书人只保留一个【强制下一阶段】，不再显示【结束发言】（用户 2026-11-02 / 2026-12-26）
+    //   必须放在上面两条玩家侧显隐之后：说书人发起提名时 g_nomFrom = 0，但测试模式下
+    //   BOTC_SeatGroup 可能把按钮发给说书人格，这一行保证说书人侧始终拿不到【结束发言】。
+    //   玩家侧的显隐完全不变（阶段 3 归提名者、阶段 4 归被提名者）。
+    DialogControlSetVisible(g_nomEnd, PlayerGroupSingle(g_teller), false);
     // 强制下一阶段（说书人）
     DialogControlSetVisible(g_nomForce, PlayerGroupAll(), false);
     if (g_phase >= 2) {
@@ -129267,7 +129275,8 @@ void BOTC_NomPick (int p, int q, bool force) {
 //     超时冷却）、同一条投票与处决流程；提名一经公告不可撤销。
 //   · 说书人本人没有座位：作为提名者时 g_nomFrom = 0、g_nomFromOf[目标] = 0，公告写「说书人 提名 X」；
 //     选人期间借用说书人格 g_nomPickBy = 1（BOTC_PosOf(说书人) 恒为 1），落地点座位时转到这里。
-//   · 没有提名者 → 跳过「提名者陈述」（阶段 3），直接进入被提名者反驳（阶段 4）与投票（阶段 5）。
+//   · 没有提名者：仍与玩家版同一条状态机 —— 60 秒「说书人陈述提名理由」（阶段 3，说书人用
+//     【强制下一阶段】或 60 秒到点推进）→ 60 秒被提名者反驳（阶段 4）→ 10 秒投票（阶段 5）。
 //   · 贞洁者 / 女巫 / 公主 / 恐惧之灵 / 精神病患者 / 城镇公告员等按既有「提名者 p < 2 不成立」语义自然不触发，
 //     不为说书人提名新增任何特权。
 //--------------------------------------------------------------------------------------------------
@@ -129361,11 +129370,13 @@ void BOTC_TellerNomPick (int q) {
     }
     BOTC_PubLine("【提名】说书人 提名 " + BOTC_NameStr(q));
     UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("【提名】说书人 提名 " + BOTC_NameStr(q)));
-    // 没有提名者 → 跳过「提名者陈述」，直接让被提名者反驳（60 秒，前 5 秒不能跳过）。
+    // 与玩家提名同一条状态机：先 60 秒提名者陈述（阶段 3），再由 BOTC_SpeechAdvance 进入
+    //   60 秒被提名者反驳（阶段 4），然后 10 秒投票（阶段 5）。g_nomFrom = 0 != g_nomTo，
+    //   不会命中「自己提名自己」那条一次发言的捷径；说书人用【强制下一阶段】或 60 秒到点推进。
     libNtve_gf_StopTimer(g_tSpeech);
     TimerStart(g_tSpeech, 60.0, false, c_timeGame);
-    g_speechLock = 10;
-    BOTC_PhaseSet(4);
+    g_speechLock = 10;             // 陈述发言：前 5 秒不能跳过（与玩家质疑发言一致）
+    BOTC_PhaseSet(3);
 }
 
 void BOTC_SpeechAdvance (bool force) {
