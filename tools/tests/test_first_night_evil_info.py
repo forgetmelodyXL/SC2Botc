@@ -261,6 +261,9 @@ class EvilInfoHarness:
         self.funcs["BOTC_DamselSeat"] = lambda: self.damsel
         self.funcs["BOTC_DamselDealInfo"] = lambda: self.teller_notes.append("damsel")
         self.funcs["BOTC_RealLunaticSeat"] = lambda: self.lunatic
+        # 【疯子链路 · 代表座位】（2026-12-27）：首夜第 15 位改取「实际发动疯子能力的座位」，
+        #   本文件布景没有哲学家 / 食人族，代表座位就是真疯子那一个。
+        self.funcs["BOTC_LunBiasActSeat"] = lambda: self.lunatic
         # 【隐士获得疯子能力】（2026-12-24）：入口判定合并真疯子与认知偏差隐士，
         #   本文件布景没有隐士，只按真疯子座位回答。
         self.funcs["BOTC_LunBiasAnySeat"] = lambda: self.lunatic >= 2

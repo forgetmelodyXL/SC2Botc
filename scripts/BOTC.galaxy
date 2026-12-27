@@ -1550,7 +1550,7 @@ int         g_stormSeat;         // 暴风捕手保护的那个座位（0 = 没�
 bool        g_philoDrunkManual;  // 【哲学家醉酒 90】（用户 2026-10-12）：说书人手动打过这一枚 → 自动同步不再插手（换局清零）
 bool        g_stormSaid;         // 【暴风捕手】「暴风捕手保护X」那条公聊播报已经发过（换局清零）
 bool        g_stormEvilSent;     // 【暴风捕手】「你得知 A 是 B」已经发给邪恶（换局清零）
-bool        g_lunaticIdentitySent; // 疯子的身份是否已在邪恶互认后告诉恶魔（一局一次）
+bool        g_lunaticIdentitySent; // 疯子的身份是否已在邪恶互认后告诉恶魔（一局一次；每个疯子座位各发一条，见 BOTC_NotifyDemonsLunatic）
 bool        g_lunIdentityToMinions; // 【疯子助手（175）· 第一步】「疯子本人是谁」是否已告诉全场爪牙（一局一次，换局清零）
 bool        g_marionetteSent;    // 真实的提线木偶是否已告知恶魔（一局一次，避免罂粟互认重复发送）
 bool        g_marionetteAligned; // 【小怪宝 × 提线木偶】首夜带宝者确认后是否已按带宝者对齐过一次（只做一次，换局清零）
@@ -4575,6 +4575,7 @@ bool   BOTC_GodfatherCanKill ();               // 教父（39）：今天有没�
 void   BOTC_LunaticInfo ();                    // 疯子（38）：假爪牙名单（首夜）
 void   BOTC_NotifyDemonsLunatic ();           // 邪恶互认完成后告诉恶魔谁是疯子
 int    BOTC_PmInfoDemons (string s);
+int    BOTC_LunInfoDemonsExcept (string s, int skip);   // 【疯子身份】同上，但跳过 skip 座位本人（借来的疯子不发给自己）
 bool   BOTC_IsMarionette (int q);
 void   BOTC_MarionetteSync ();
 void   BOTC_MarionetteRoleSync ();
@@ -5111,9 +5112,10 @@ bool   BOTC_LunaticMinionAsk (int seat);      // 【疯子·假爪牙】假疯�
 void   BOTC_LunaticFakeKillAsk (int seat);    // 【疯子·假疯子】每晚询问是否告知「假疯子」杀了谁
 bool   BOTC_LunHermitDemonSeat (int seat);    // 【认知偏差】该座位是不是「以为自己是恶魔」的隐士（174 + 恶魔认知）
 bool   BOTC_LunHermitCogOn ();                // 【认知偏差】场上有没有「以为自己是恶魔」的隐士
-bool   BOTC_LunBiasAnySeat ();                // 【疯子夜序】本局要不要走疯子那套假身份（真疯子 或 认知偏差隐士）
+bool   BOTC_LunBiasAnySeat ();                // 【疯子夜序】本局要不要走疯子那套假身份（任意一个实际发动疯子能力的座位）
 bool   BOTC_LunCogSeatOk (int seat);          // 【认知偏差】这个座位要不要走疯子那套假身份弹窗
 bool   BOTC_LunBiasSeatOk (int seat);         // 【认知偏差】这个座位要不要单独发一整套假身份
+int    BOTC_LunBiasActSeat ();                // 【疯子链路】实际发动疯子能力的代表座位（真疯子优先，其次哲学家 / 食人族借来的）
 int    BOTC_LunBiasScan ();                   // 【认知偏差】标记本次要逐个发一整套假身份的座位，返回个数
 bool   BOTC_LunBiasFakeNext ();               // 【认知偏差】假疯子 + 假爪牙链：给下一个座位弹窗
 void   BOTC_LunBiasFakeDone ();               // 【认知偏差】某个座位的假疯子 + 假爪牙链答完，继续下一个座位
@@ -75079,6 +75081,29 @@ int BOTC_PmInfoDemons (string s) {
     return n;
 }
 
+// 【疯子身份 · 发给真恶魔但跳过本人】（用户 2026-12-27）：哲学家 / 食人族借到疯子能力时，
+//   那一名座位的真身是「他以为的那只恶魔」（team 3），用 BOTC_PmInfoDemons() 群发会把他自己也发进去，
+//   等于告诉他「你自己是疯子」，直接破坏认知。这里按座位排掉本人，其余口径与 BOTC_PmInfoDemons 一致。
+int BOTC_LunInfoDemonsExcept (string s, int skip) {
+    int i;
+    int n;
+    n = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (i == skip) {
+            continue;
+        }
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        if (BOTC_RoleTeam(BOTC_SeatTrueRole(i)) != 3) {
+            continue;
+        }
+        BOTC_InfoSeat(i, s);
+        n = n + 1;
+    }
+    return n;
+}
+
 // 【认知偏差 · 以为自己是恶魔的隐士】（用户 2026-12-23）：真身仍是隐士（174），
 //   魔典上写着的那张「他以为自己是」的卡必须是恶魔（team 3）。
 //   只在座位状态上判定，内置剧本与自定义剧本同一口径，不看板子类型、也不看是谁把认知写上去的。
@@ -75100,23 +75125,17 @@ bool BOTC_LunHermitDemonSeat (int seat) {
     return BOTC_RoleTeam(r) == 3;
 }
 
-// 【认知偏差 · 要不要走疯子那套弹窗】：疯子本人（含哲学家 / 食人族借来的）与
-//   「以为自己是恶魔」的隐士都要各自收一整套假身份；弹窗函数用它替代原来的 BOTC_IsLunatic()。
+// 【认知偏差 · 要不要走疯子那套弹窗】：与 BOTC_LunBiasSeatOk() 同一口径 ——
+//   实际发动疯子能力的座位（真疯子 / 哲学家 / 食人族借来的）与「以为自己是恶魔」的隐士都要各自收一整套，
+//   弹窗函数用它替代原来的 BOTC_IsLunatic()。
 bool BOTC_LunCogSeatOk (int seat) {
-    if (seat < 2 || seat > 13) {
-        return false;
-    }
-    if (!g_seatOn[seat]) {
-        return false;
-    }
-    if (BOTC_IsLunatic(seat)) {
-        return true;                       // 原口径不变：真疯子 / 借来的疯子照旧
-    }
-    return BOTC_LunHermitDemonSeat(seat);
+    return BOTC_LunBiasSeatOk(seat);
 }
 
-// 【认知偏差 · 要不要单独发一整套】：真疯子与「以为自己是恶魔」的隐士各自一份；
-//   哲学家 / 食人族借来的疯子沿用旧口径（不单独占一份），避免改变单人场景的现有行为。
+// 【认知偏差 · 要不要单独发一整套】（用户 2026-12-27 修正）：每一个「实际发动疯子能力的座位」
+//   各发一整套假身份 —— 真疯子有自己的一套，哲学家 / 食人族借来的也各自一套，互不占用、互不覆盖；
+//   「以为自己是恶魔」的隐士同样是一套。以前这里只认真疯子，哲学家借到疯子能力后会被挡在门外，
+//   而弹窗函数（BOTC_LunCogSeatOk）却仍认他，形成一条永远走不到的分支。
 bool BOTC_LunBiasSeatOk (int seat) {
     if (seat < 2 || seat > 13) {
         return false;
@@ -75124,14 +75143,14 @@ bool BOTC_LunBiasSeatOk (int seat) {
     if (!g_seatOn[seat]) {
         return false;
     }
-    if (BOTC_LunaticRealSeat(seat)) {
-        return true;
+    if (BOTC_IsLunatic(seat)) {
+        return true;                       // 真疯子 / 哲学家 / 食人族借来的，各算一套
     }
     return BOTC_LunHermitDemonSeat(seat);
 }
 
-// 【本局有没有真疯子】（用户 2026-12-23）：只数真疯子 / 借来的疯子，供认知偏差座位判定用。
-//   入口把关从 2026-12-24 起改由 BOTC_LunBiasAnySeat() 合并「隐士获得疯子能力」这一路。
+// 【本局有没有真疯子】（用户 2026-12-23）：只数真疯子本人（哲学家 / 食人族借来的不算），
+//   仅作查询用；入口把关统一走 BOTC_LunBiasAnySeat()（每个实际发动疯子能力的座位各一套）。
 bool BOTC_LunHasRealLunatic () {
     int i;
     for (i = 2; i <= 13; i += 1) {
@@ -75142,8 +75161,8 @@ bool BOTC_LunHasRealLunatic () {
     return false;
 }
 
-// 【场上有没有「以为自己是恶魔」的隐士】（用户 2026-12-24）：隐士获得疯子能力这条路径的入口判定，
-//   与真疯子分开数，下面 BOTC_LunBiasAnySeat() 合并两者。
+// 【场上有没有「以为自己是恶魔」的隐士】（用户 2026-12-24）：隐士获得疯子能力这条路径的查询口径，
+//   与真疯子分开数；入口把关统一走 BOTC_LunBiasAnySeat()（等价于两者再加上借来的疯子）。
 bool BOTC_LunHermitCogOn () {
     int i;
     for (i = 2; i <= 13; i += 1) {
@@ -75154,14 +75173,38 @@ bool BOTC_LunHermitCogOn () {
     return false;
 }
 
-// 【疯子这一套要不要走】（用户 2026-12-24）：真疯子，或隐士获得疯子能力（以为自己是恶魔）。
-//   （2026-12-23 曾规定「只有隐士时首夜不发假身份」，2026-12-24 用户改口：隐士这条能力路径
-//     必须和常规疯子完全一致地进入同一处夜序分发，不再单独判一条。）
+// 【疯子这一套要不要走】（用户 2026-12-24 / 2026-12-27 修正）：任意一个座位需要这套假身份就算 ——
+//   真疯子、哲学家 / 食人族借来的疯子、以及「以为自己是恶魔」的隐士。判定与 BOTC_LunBiasSeatOk()
+//   完全同一口径，不再拿「本局有没有真疯子」当别人的闸门（哲学家借到疯子能力后必须照常进这条链）。
 bool BOTC_LunBiasAnySeat () {
-    if (BOTC_LunHasRealLunatic()) {
-        return true;
+    int i;
+    for (i = 2; i <= 13; i += 1) {
+        if (BOTC_LunBiasSeatOk(i)) {
+            return true;
+        }
     }
-    return BOTC_LunHermitCogOn();
+    return false;
+}
+
+// 【疯子链路 · 实际发动座位】（用户 2026-12-27）：首夜第 15 位只需要一个「代表座位」——
+//   军团支线的弹窗座位、「本局有没有疯子可唤醒」的判定；真疯子优先，其次哲学家 / 食人族借来的。
+//   注意：每个座位仍然各发一整套（BOTC_LunBiasScan），这里只是选谁代表这一步；都没有返回 0。
+int BOTC_LunBiasActSeat () {
+    int i;
+    int any;
+    any = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        if (BOTC_LunaticRealSeat(i)) {
+            return i;                      // 真疯子优先；借来的那一份仍由扫描单独发
+        }
+        if (any < 2 && BOTC_IsLunatic(i)) {
+            any = i;
+        }
+    }
+    return any;
 }
 
 // 标记本次要逐个发一整套假身份的座位，返回座位数。
@@ -75281,10 +75324,15 @@ void BOTC_LunaticInfo () {
     //   逐个弹窗、逐个发送，互不覆盖、不串内容；单人场景（只有疯子 / 只有隐士）行为不变。
     // 【隐士获得疯子能力】（用户 2026-12-24）：入口口径改成「真疯子 或 认知偏差隐士」，
     //   隐士这条能力路径接到同一处分发，不再要求场上有真疯子牌。
+    // 【哲学家借疯子 · 完整链路】（用户 2026-12-27）：入口、扫描、首夜第 15 位与弹窗共用
+    //   BOTC_LunBiasSeatOk()，每个实际发动疯子能力的座位各发一整套；没有座位时留一行说明，
+    //   不再让说书人点了唤醒却什么反应都没有。
     if (!BOTC_LunBiasAnySeat()) {
+        BOTC_PmStore(g_teller, "【疯子】本局没有任何需要发假身份的座位（真疯子 / 哲学家 / 食人族借来的疯子 / 认知偏差隐士都没有），这一步不发送任何内容。");
         return;
     }
     if (BOTC_LunBiasScan() <= 0) {
+        BOTC_PmStore(g_teller, "【疯子】这次扫描没有命中任何座位，假身份链未发出。");
         return;
     }
     // 【疯子助手（175）· 三步口径】（用户 2026-12-26）：第一步 —— 先把「疯子本人是谁」（真实座位）
@@ -75321,21 +75369,45 @@ bool BOTC_LunaticMinionAsk (int seat) {
     return true;
 }
 
-// 【邪恶互认完成后】告诉所有真恶魔谁是疯子；一局只发一次。
+// 【邪恶互认完成后】告诉所有真恶魔「谁是疯子」；每个实际发动疯子能力的座位各发一条，一局一次。
+//   【哲学家借疯子】（用户 2026-12-27）：哲学家 / 食人族借到疯子能力后，恶魔同样得知
+//   「他的座位号 + 他是疯子」，文案与真疯子逐字一致（只写「疯子」，不出现「哲学家」/ 56），
+//   并且和军团支线的爪牙通知（BOTC_LunIdentityToMinions）收件人不同、各发一次、互不覆盖。
+//   【醉酒口径不变】（用户 2026-09-21，2026-12-27 再次确认）：疯子本人醉酒 / 中毒时，
+//     恶魔收不到他的座位号；同场同夜的哲学家照常按「疯子」口径发。
 void BOTC_NotifyDemonsLunatic () {
     int lu;
     int n;
+    int sent;
     if (g_lunaticIdentitySent) {
         return;
     }
-    lu = BOTC_RealLunaticSeat();
-    if (lu < 2) {
-        return;
+    sent = 0;
+    for (lu = 2; lu <= 13; lu += 1) {
+        if (!g_seatOn[lu]) {
+            continue;
+        }
+        if (!BOTC_IsLunatic(lu)) {
+            continue;                      // 只报疯子本人（「以为自己是恶魔」的隐士不是疯子，不报这条）
+        }
+        if (BOTC_SeatImpaired(lu)) {
+            continue;                      // 醉酒 / 中毒的疯子不报（用户 2026-09-21 定下的口径）
+        }
+        if (BOTC_RoleTeam(BOTC_SeatTrueRole(lu)) == 3) {
+            // 借来的疯子（哲学家 / 食人族）：他本人真身就是「他以为的那只恶魔」，群发会把自己也发进去，
+            // 等于告诉他「你自己是疯子」→ 按座位排掉本人，其余真恶魔照收。
+            n = BOTC_LunInfoDemonsExcept("【信息】你得知" + BOTC_NameStr(lu) + "是疯子。", lu);
+        }
+        else {
+            n = BOTC_PmInfoDemons("【信息】你得知" + BOTC_NameStr(lu) + "是疯子。");
+        }
+        if (n > 0) {
+            sent = sent + 1;
+            BOTC_PmStore(g_teller, "【疯子】邪恶互认完成：已告诉所有恶魔，本局疯子是 " + BOTC_NameStr(lu) + "。");
+        }
     }
-    n = BOTC_PmInfoDemons("【信息】你得知" + BOTC_NameStr(lu) + "是疯子。");
-    if (n > 0) {
+    if (sent > 0) {
         g_lunaticIdentitySent = true;
-        BOTC_PmStore(g_teller, "【疯子】邪恶互认完成：已告诉所有恶魔，本局疯子是 " + BOTC_NameStr(lu) + "。");
     }
 }
 
@@ -76351,15 +76423,17 @@ void BOTC_LunInfoShareToMinions (string share) {
     }
 }
 
-// 【疯子助手（175）· 第一步】（用户 2026-12-26）：首夜疯子那一步一开始，先把「本局疯子是谁」告诉
-//   全场真爪牙（提线木偶除外、疯子本人不重复收），再走第二步的假爪牙 / 假提线木偶。
-//   · 座位一律取 BOTC_RealLunaticSeat()（疯子真实座位）—— 绝不能用说书人填的「假疯子」座位；
-//   · 一局只发一次；文案与恶魔在正常夜序里收到的那句逐字一致；
+// 【疯子助手（175）· 第一步】（用户 2026-12-26，2026-12-27 按座位分开）：首夜疯子那一步一开始，
+//   先把「本局疯子是谁」告诉全场真爪牙（提线木偶除外、疯子本人不重复收），再走第二步的假爪牙 / 假提线木偶。
+//   · 【每个座位各一条】（用户 2026-12-27）：真疯子和哲学家 / 食人族借来的疯子各发自己的座位号，
+//     互不占用、互不覆盖；座位一律取这一条链自己的座位（BOTC_LunBiasSeatOk），绝不用说书人填的「假疯子」座位；
+//   · 一局只发一次（g_lunIdentityToMinions）；文案与恶魔在正常夜序里收到的那句逐字一致；
 //   · 恶魔这边不发：它自己的「疯子是谁」仍由 BOTC_NotifyDemonsLunatic() 在正常夜序里给。
 void BOTC_LunIdentityToMinions () {
     int lu;
     int q;
     int n;
+    int sent;
     string line;
     if (!g_legacyOn[175]) {
         return;
@@ -76367,25 +76441,33 @@ void BOTC_LunIdentityToMinions () {
     if (g_lunIdentityToMinions) {
         return;
     }
-    lu = BOTC_RealLunaticSeat();
-    if (lu < 2 || lu > 13) {
-        return;
-    }
-    line = "【信息】你得知" + BOTC_NameStr(lu) + "是疯子。";
-    n = 0;
-    for (q = 2; q <= 13; q += 1) {
-        if (!BOTC_LunInfoMinionSeat(q)) {
+    sent = 0;
+    for (lu = 2; lu <= 13; lu += 1) {
+        if (!BOTC_LunBiasSeatOk(lu)) {
+            continue;                      // 真疯子 / 哲学家 / 食人族借来的疯子（认知偏差隐士不占这条）
+        }
+        if (!BOTC_IsLunatic(lu)) {
             continue;
         }
-        BOTC_InfoSeat(q, line);
-        n = n + 1;
+        line = "【信息】你得知" + BOTC_NameStr(lu) + "是疯子。";
+        n = 0;
+        for (q = 2; q <= 13; q += 1) {
+            if (!BOTC_LunInfoMinionSeat(q)) {
+                continue;
+            }
+            BOTC_InfoSeat(q, line);
+            n = n + 1;
+        }
+        sent = sent + 1;
+        if (n > 0) {
+            BOTC_PmStore(g_teller, "【私货商人·疯子助手】第一步：已告诉 " + IntToString(n) + " 名爪牙（提线木偶除外），本局疯子是 " + BOTC_NameStr(lu) + "；接下来才发假爪牙 / 假提线木偶座位。");
+        }
+        else {
+            BOTC_PmStore(g_teller, "【私货商人·疯子助手】第一步：场上没有可告知的爪牙（提线木偶不算），未发送「" + BOTC_NameStr(lu) + " 是疯子」。");
+        }
     }
-    g_lunIdentityToMinions = true;
-    if (n > 0) {
-        BOTC_PmStore(g_teller, "【私货商人·疯子助手】第一步：已告诉 " + IntToString(n) + " 名爪牙（提线木偶除外），本局疯子是 " + BOTC_NameStr(lu) + "；接下来才发假爪牙 / 假提线木偶座位。");
-    }
-    else {
-        BOTC_PmStore(g_teller, "【私货商人·疯子助手】第一步：场上没有可告知的爪牙（提线木偶不算），未发送「谁是疯子」。");
+    if (sent > 0) {
+        g_lunIdentityToMinions = true;
     }
 }
 
@@ -77979,9 +78061,9 @@ void BOTC_SendFirstNightMarionetteInfo () {
         }
     }
     BOTC_SendMarionetteToDemons();
-    // 【按座位逐个问】（用户 2026-12-23）：疯子与「以为自己是恶魔」的隐士各问一次假提线木偶；
-    //   逐个弹窗，答完一个再问下一个，互不覆盖。
-    // 【隐士获得疯子能力】（用户 2026-12-24）：只有隐士、没有真疯子牌时也走这一条，与真疯子同一处分发。
+    // 【统一座位口径】（用户 2026-12-27）：扫描已经覆盖真疯子 / 哲学家 / 食人族借来的疯子 /
+    //   认知偏差隐士，每个座位各问一次假提线木偶；下面的回退只兜底「扫描标记丢失」这类边界情况，
+    //   座位取实际发动疯子能力的那个（真疯子优先）。
     if (BOTC_LunBiasAnySeat()) {
         BOTC_LunBiasScan();
         g_lunBiasMiIdx = 1;
@@ -77989,8 +78071,10 @@ void BOTC_SendFirstNightMarionetteInfo () {
             return;
         }
     }
-    // 扫描没有命中（例如场上只有哲学家 / 食人族借来的疯子）：沿用原口径再问那一名。
-    lu = BOTC_RealLunaticSeat();
+    lu = BOTC_LunBiasActSeat();
+    if (lu < 2) {
+        lu = BOTC_RealLunaticSeat();
+    }
     if (lu >= 2 && !BOTC_SeatDead(lu) && BOTC_LunaticMarionetteAsk(lu)) {
         return;
     }
@@ -78219,11 +78303,13 @@ bool BOTC_AutoWakeEvilStep () {
     }
     if (g_evilStep == 2) {
         g_evilStep = g_evilStep + 1;
-        q = BOTC_RealLunaticSeat();
-        // 【隐士获得疯子能力】（用户 2026-12-24）：本局没有真疯子牌、但场上有人「以为自己是恶魔」
+        // 【统一座位口径】（用户 2026-12-27）：代表座位取「实际发动疯子能力的那个」——
+        //   真疯子优先，其次哲学家 / 食人族借来的；每个座位的一整套仍由 BOTC_LunaticInfo() 逐个发。
+        q = BOTC_LunBiasActSeat();
+        // 【隐士获得疯子能力】（用户 2026-12-24）：本局没有疯子牌、但场上有人「以为自己是恶魔」
         //   的隐士时，这一位仍要按疯子同一套假身份夜序走；两者都没有才不占唤醒位。
         if (q < 2 && !BOTC_LunBiasAnySeat()) {
-            // 本局既没有真疯子、也没有认知偏差隐士：不占唤醒位，继续判断恶魔信息或更早的角色。
+            // 本局既没有疯子（含借来的）、也没有认知偏差隐士：不占唤醒位，继续判断恶魔信息或更早的角色。
             continue;
         }
         // 普通首夜链上的假爪牙 / 提线 / 国王 / 书生 / 假疯子统一留到第 20 位后发送。
@@ -78235,8 +78321,9 @@ bool BOTC_AutoWakeEvilStep () {
             return true;
         }
         if (BOTC_LegionLunatic()) {
-            // 【疯子助手（175）· 第一步】（用户 2026-12-26）：军团这条支线不走 BOTC_LunaticInfo()，
-            //   这里单独补一次「疯子是谁」；一局一次，与正常链重复调用也不会重发。
+            // 【疯子助手（175）· 第一步】（用户 2026-12-26 / 2026-12-27）：军团这条支线不走 BOTC_LunaticInfo()，
+            //   这里单独走一次「疯子是谁」——与正常链同一份文案、同一套座位口径（每个疯子座位各发一条）；
+            //   一局一次，与正常链重复调用也不会重发，也不和恶魔那条身份通知重复。
             BOTC_LunIdentityToMinions();
             if (BOTC_LegionOn()) {
                 BOTC_PmStore(g_teller, "【疯子】他以为自己是「军团」→ 已在军团阶段由说书人手动填写善良玩家。");
@@ -128960,7 +129047,9 @@ void BOTC_LegionExecReminder () {
 
 bool BOTC_LegionLunatic () {
     int q;
-    q = BOTC_RealLunaticSeat();
+    // 【统一座位口径】（用户 2026-12-27）：代表座位取实际发动疯子能力的那个（真疯子优先，
+    //   其次哲学家 / 食人族借来的），与疯子假身份链、军团支线弹窗共用同一套判定。
+    q = BOTC_LunBiasActSeat();
     if (q < 2) {
         return false;
     }
@@ -129122,7 +129211,7 @@ bool BOTC_LegionRecognize () {
     BOTC_PmStore(g_teller, "【军团】说书人可以不向军团提供恶魔的伪装（如需发放，请用【发送特定信息】手动告知）。");
     if (fakeLegion) {
         g_lgPend = true;
-        BOTC_ManInfoOpenSeats(BOTC_RealLunaticSeat(), "【军团】疯子以为自己是军团：手动填 1~4 名善良玩家；点【取消】= 不发送", 19);
+        BOTC_ManInfoOpenSeats(BOTC_LunBiasActSeat(), "【军团】疯子以为自己是军团：手动填 1~4 名善良玩家；点【取消】= 不发送", 19);
         libNtve_gf_SetDialogItemText(g_miOk, StringToText("确定"), PlayerGroupSingle(g_teller));
         return true;
     }

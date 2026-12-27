@@ -193,6 +193,11 @@
   隐士 174（179）。`BOTC_CogTokOf()` / `BOTC_PutCogCover()` 负责换身份时整包跟走，
   新增一类必须同时接入这两个函数，并补 `BOTC_TokHidden` / `BOTC_IsHiddenTok` 的显示口径。
   179 必须登记名字：`BOTC_TokHidden` 按「空名 = 空槽」把整枚 token 藏掉，不登记就魔典和圆桌都看不到。
+- 借来的疯子同样是一整套（2026-12-27）：哲学家 56 / 食人族 74 借到疯子能力后，`BOTC_IsLunatic()` 为真的座位
+  都算「实际发动疯子能力的座位」，各自收一整套假疯子 / 假爪牙 / 假提线木偶；入口 `BOTC_LunBiasAnySeat()`、
+  扫描 `BOTC_LunBiasScan()`、首夜第 15 位代表座位 `BOTC_LunBiasActSeat()` 与弹窗 `BOTC_LunCogSeatOk()`
+  共用 `BOTC_LunBiasSeatOk()`，不得再用「本局有没有真疯子」当别人的闸门。借来的那名座位真身是恶魔（team 3），
+  所以恶魔身份通知要排掉本人（`BOTC_LunInfoDemonsExcept()`），假爪牙信息仍按 `BOTC_LunInfoMinionSeat()` 只发真爪牙。
 - 认知皮互斥（2026-12-24）：酒鬼 / 提线木偶不能以为自己是悟道者（118 是镇民，阵营过滤挡不住），
   悟道者不能以为自己是酒鬼 / 疯子，也不能以为自己是「剧本含酒鬼 / 疯子时的隐士 174」；
   隐士的酒鬼 / 疯子认知（`BOTC_PickCogAllowed` 的 k = 4 / 5、模式 16 的 kind = 174 / 175）同样不能再套 118。
