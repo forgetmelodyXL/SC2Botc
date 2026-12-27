@@ -571,12 +571,12 @@ class RandomDealRuleTests(unittest.TestCase):
 
 
 class StartCheckRuleTests(unittest.TestCase):
-    """⑦ 板 18 取消开始游戏时的全部配板检测。"""
+    """⑦ 板 18 取消配板检测（2026-12-27 起检测只作提醒、不再拦截开局）。"""
 
     def test_start_check_passes_immediately_on_board_18(self) -> None:
         text = body("BOTC_StartCompCheck")
         gate = text.index("if (BOTC_BoardManualOnly()) {")
-        self.assertIn("return true;", text[gate:gate + 200])
+        self.assertIn('return "";', text[gate:gate + 200])
         # 闸门必须排在板 7 放行、召唤师×恶魔、配比统计之前
         self.assertLess(gate, text.index("if (g_board == 7) {"))
         self.assertLess(gate, text.index("召唤师在场时开局不能有恶魔"))
@@ -584,20 +584,22 @@ class StartCheckRuleTests(unittest.TestCase):
 
     def test_summoner_demon_check_kept_for_other_boards(self) -> None:
         self.assertIn("召唤师在场时开局不能有恶魔", RAW)
-        self.assertIn("【配板检测】无法开始游戏：", RAW)
+        self.assertIn("【配板检测】配板提醒（不拦截开局", RAW)
 
     def test_jinx_blocks_skipped_only_on_board_18(self) -> None:
-        text = body("BOTC_GameStart")
+        text = body("BOTC_StartCompRemind")
         for guard in (
-            "if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(100) && BOTC_RoleInPlay(101)) {",
-            "if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(101) && (BOTC_RoleInPlay(20)",
-            "if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(169) && BOTC_ActorJinxConflict(169, 0)) {",
+            "if (!BOTC_BoardManualOnly()) {",
+            "if (BOTC_RoleInPlay(100) && BOTC_RoleInPlay(101)) {",
+            "BOTC_RoleInPlay(101) && (BOTC_RoleInPlay(20)",
+            "if (BOTC_RoleInPlay(169) && BOTC_ActorJinxConflict(169, 0)) {",
         ):
             self.assertIn(guard, text, guard)
-        self.assertLess(text.index("if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(100)"),
-                        text.index("if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(169)"))
-        self.assertLess(text.index("if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(169)"),
-                        text.index("BOTC_StartCdBegin();"))
+        self.assertLess(text.index("if (BOTC_RoleInPlay(100) && BOTC_RoleInPlay(101))"),
+                        text.index("if (BOTC_RoleInPlay(169) && BOTC_ActorJinxConflict(169, 0))"))
+        # 三段互斥已经离开正式开始入口：那边只提醒、不拦
+        self.assertNotIn("BOTC_ActorJinxConflict", body("BOTC_GameStart"))
+        self.assertEqual(RAW.count("BOTC_StartCompRemind();"), 1)
 
     def test_missing_role_notice_has_no_random_hint_on_board_18(self) -> None:
         text = body("BOTC_GameStart")
@@ -631,6 +633,7 @@ class BoardOnlyScopeTests(unittest.TestCase):
             "BOTC_Deal",
             "BOTC_RsRandom",
             "BOTC_StartCompCheck",
+            "BOTC_StartCompRemind",
             "BOTC_GameStart",
             # 2026-12-26：声称入口与面板选择照常，闸门从「选中身份」下移到各入口的自动判定处
             #   （猎手 / 精神病患者 / 月之子 / 呆瓜 / 猜书生 / 猜醉酒 / 落难少女 / 戏法师 /
