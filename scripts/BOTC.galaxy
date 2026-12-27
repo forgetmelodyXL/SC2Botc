@@ -3702,6 +3702,19 @@ bool[14]    g_swapOwnShown;    // 【换位前】各玩家自己那一格原本�
 bool[14]    g_alignFlipPend;
 string[1001] g_roleName;
 //--------------------------------------------------------------------------------------------------
+// 【自定义角色名 · 双色逐字渐变】（用户 2026-12-27）
+//   自定义角色名允许写 <c val="AAAAAA-BBBBBB">文字</c>（两个 6 位十六进制色号），
+//   这个写法只对自定义角色名生效，玩家名 / 商店介绍名 / 自定义 token 名不认。
+//   原始串照旧存 g_roleName 与 Bank，编辑器重新打开显示原文；显示时由 BOTC_RoleNameStyled()
+//   展开成逐字 <c val="RRGGBB">字</c>，颜色从起始色到结束色线性插值（1 个字取起始色，
+//   N 个字按 i/(N-1) 取色）；没有该标签或格式不合法时原样返回，不做任何截断。
+//   展开结果缓存在 g_roleNameDisp：角色名 / 阵营变化、角色库读档、新建 / 删除 / 重排时由
+//   BOTC_RoleNameDispRebuild() 重建（挂在 BOTC_KwCustomRebuild 里同一批时机），
+//   渲染路径只读缓存，不每帧拼字符串。
+//--------------------------------------------------------------------------------------------------
+string[1001] g_roleNameDisp;       // 显示串缓存（无标签时与 g_roleName 相同）
+bool         g_roleNameDispOk;     // 缓存是否已整体建过一次（未建时访问器回退 g_roleName）
+//--------------------------------------------------------------------------------------------------
 // 【自定义角色名 · 关键词上色】（用户 2026-12-24）
 //   自定义角色名是运行时从 Bank / 自定义剧本读出来的，不能写进 BOTC_KeyColor 的静态表。
 //   这里维护一份「自定义角色名 → 阵营」候选缓存，只在角色库 / 剧本 / 名字 / 阵营变化时重建；
@@ -3886,6 +3899,9 @@ int    BOTC_LineCut (string s, int pos, int budget, int extra, int n);   // 角�
 int    BOTC_TextWidth (string s);                       // 渲染可见宽度：全角 2 / 半角 1，忽略颜色和样式标签
 string BOTC_ChatNoColor (string s);
 string BOTC_RoleHtml (int r);            // 【角色名彩色渲染】把角色名包成 <c val>…</c>
+void   BOTC_RoleNameDispRebuild ();      // 【角色名双色渐变】重建 g_roleNameDisp 缓存
+string BOTC_RoleNameStyled (int r);      // 【角色名显示】展开双色标签后的串（无标签 / 非法原样返回）
+string BOTC_RoleNameStyledBuild (string raw);   // 纯函数：原始角色名 → 逐字渐变色串
 bool   BOTC_IsDigitChar (string c);
 int    BOTC_PlainWidth (string s);                      // 只看颜色/样式标签与字符宽窄，不展开玩家名占位符
 int    BOTC_NameWidth (int pos);                        // 某个座位上「[编号] 名字」的显示宽度
@@ -6947,6 +6963,9 @@ void BOTC_KwCustomRebuild () {
         g_kwTeam[i] = 0;
     }
     g_kwN = n;
+    // 【角色名双色渐变 · 缓存重建】（用户 2026-12-27）：改名 / 读档 / 新建 / 删除 / 换阵营
+    //   与关键词候选是同一批时机，这里统一重建显示缓存，渲染路径不再自己拼字符串。
+    BOTC_RoleNameDispRebuild();
 }
 
 // 候选的占位符：先换成标记，跑完静态关键词表后再换回彩色名字。
@@ -7624,6 +7643,171 @@ string BOTC_NightIconName (int idx) {
     }
     return "botc_night" + IntToString(idx) + ".dds";
 }
+//--------------------------------------------------------------------------------------------------
+// 【自定义角色名 · 双色逐字渐变】（用户 2026-12-27）
+//   · 输入约定：自定义角色名可以写成 <c val="AAAAAA-BBBBBB">文字</c>，两个 6 位十六进制色号，
+//     起始色 → 结束色的逐字线性渐变；范围仅自定义角色名，玩家名 / 商店介绍名 / 自定义 token 名不认。
+//   · 原始串照旧存 g_roleName 与 Bank，编辑器回显原文；只有显示访问器会展开成逐字标签。
+//   · 只认「整串正好是一个双色标签」这一种写法：格式不合法（不是两个 6 位 hex、缺少闭合、
+//     正文为空、正文含 < > @）一律原样返回，不静默截断、不猜半个标签。
+//   · 展开结果按角色索引缓存在 g_roleNameDisp，渲染路径只读缓存。
+//--------------------------------------------------------------------------------------------------
+
+// 一个十六进制字符 → 0..15；非十六进制返回 -1（说书人可写小写，统一按大小写不敏感处理）
+int BOTC_RoleHexNibble (string ch) {
+    int v;
+    v = StringFind("0123456789", ch, false);
+    if (v > 0) { return v - 1; }
+    v = StringFind("ABCDEF", ch, false);
+    if (v > 0) { return v + 9; }
+    v = StringFind("abcdef", ch, false);
+    if (v > 0) { return v + 9; }
+    return -1;
+}
+
+// 位置 a..b 上的两个十六进制字符 → 0..255；非法返回 -1
+int BOTC_RoleHexByteVal (string s, int a, int b) {
+    int hi;
+    int lo;
+    if (b - a != 1) { return -1; }
+    hi = BOTC_RoleHexNibble(StringSub(s, a, a));
+    lo = BOTC_RoleHexNibble(StringSub(s, b, b));
+    if (hi < 0 || lo < 0) { return -1; }
+    return (hi * 16) + lo;
+}
+
+// 双色标签整串的固定结构（字节位）：
+//   1..8   `<c val="`
+//   9..14  起始色 / 15 = '-' / 16..21 结束色
+//   22..23 `">`
+//   24..n-4 正文（可见文字）
+//   n-3..n `</c>`
+// 最短 1 个半角字符的正文：8 + 15 + 2 + 1 + 4 = 28 字节。
+bool BOTC_RoleStyledTagOk (string raw) {
+    int n;
+    int i;
+    int end;
+    n = StringLength(raw);
+    if (n < 28) { return false; }
+    if (StringSub(raw, 1, 8) != "<c val=\"") { return false; }
+    if (StringSub(raw, 15, 15) != "-") { return false; }
+    if (StringSub(raw, 22, 23) != "\">") { return false; }
+    if (StringSub(raw, n - 3, n) != "</c>") { return false; }
+    if (BOTC_RoleHexByteVal(raw, 9, 10) < 0) { return false; }
+    if (BOTC_RoleHexByteVal(raw, 11, 12) < 0) { return false; }
+    if (BOTC_RoleHexByteVal(raw, 13, 14) < 0) { return false; }
+    if (BOTC_RoleHexByteVal(raw, 16, 17) < 0) { return false; }
+    if (BOTC_RoleHexByteVal(raw, 18, 19) < 0) { return false; }
+    if (BOTC_RoleHexByteVal(raw, 20, 21) < 0) { return false; }
+    // 正文：不能为空，也不能再套标签（避免嵌套把闭合算错），@ 占位符同样不收。
+    if (n - 4 < 24) { return false; }
+    i = 24;
+    end = n - 4;
+    while (i <= end) {
+        if (StringSub(raw, i, i) == "<" || StringSub(raw, i, i) == ">" || StringSub(raw, i, i) == "@") {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// 正文可见字符数（按 BOTC_TextUnitEnd 的不可拆分单元计数）
+int BOTC_RoleStyledCharCount (string body) {
+    int i;
+    int n;
+    int end;
+    int c;
+    n = StringLength(body);
+    i = 1;
+    c = 0;
+    while (i <= n) {
+        end = BOTC_TextUnitEnd(body, i, n);
+        if (end < i) { end = i; }
+        c = c + 1;
+        i = end + 1;
+    }
+    return c;
+}
+
+// 纯函数：原始角色名 → 逐字渐变色串；不含合法双色标签时原样返回。
+//   1 个字直接用起始色；N 个字按 k/(N-1) 线性插值，末字正好是结束色。
+string BOTC_RoleNameStyledBuild (string raw) {
+    int n;
+    int i;
+    int end;
+    int cnt;
+    int k;
+    int r0;
+    int g0;
+    int b0;
+    int r1;
+    int g1;
+    int b1;
+    int rr;
+    int gg;
+    int bb;
+    string body;
+    string out;
+    string ch;
+    if (!BOTC_RoleStyledTagOk(raw)) {
+        return raw;
+    }
+    n = StringLength(raw);
+    body = StringSub(raw, 24, n - 4);
+    cnt = BOTC_RoleStyledCharCount(body);
+    if (cnt <= 0) { return raw; }
+    r0 = BOTC_RoleHexByteVal(raw, 9, 10);
+    g0 = BOTC_RoleHexByteVal(raw, 11, 12);
+    b0 = BOTC_RoleHexByteVal(raw, 13, 14);
+    r1 = BOTC_RoleHexByteVal(raw, 16, 17);
+    g1 = BOTC_RoleHexByteVal(raw, 18, 19);
+    b1 = BOTC_RoleHexByteVal(raw, 20, 21);
+    out = "";
+    i = 1;
+    k = 0;
+    n = StringLength(body);
+    while (i <= n) {
+        end = BOTC_TextUnitEnd(body, i, n);
+        if (end < i) { end = i; }
+        ch = StringSub(body, i, end);
+        if (cnt <= 1) {
+            rr = r0; gg = g0; bb = b0;
+        }
+        else {
+            rr = r0 + (((r1 - r0) * k) / (cnt - 1));
+            gg = g0 + (((g1 - g0) * k) / (cnt - 1));
+            bb = b0 + (((b1 - b0) * k) / (cnt - 1));
+        }
+        out = out + "<c val=\"" + BOTC_IntroRgbHex(rr, gg, bb) + "\">" + ch + "</c>";
+        k = k + 1;
+        i = end + 1;
+    }
+    return out;
+}
+
+// 重建显示缓存：只在角色名 / 阵营变化、角色库读档、新建 / 删除 / 重排时调用一次，
+//   渲染路径只读 g_roleNameDisp，不重复拼字符串。
+void BOTC_RoleNameDispRebuild () {
+    int r;
+    for (r = 0; r <= c_roleIdMax; r += 1) {
+        g_roleNameDisp[r] = BOTC_RoleNameStyledBuild(g_roleName[r]);
+    }
+    g_roleNameDispOk = true;
+}
+
+// 显示访问器：所有「角色名显示点」都读这里，不要直接读 g_roleName。
+//   原始名比较、Bank 键、查重、关键词表 g_kwName 仍一律用 g_roleName。
+string BOTC_RoleNameStyled (int r) {
+    if (r < 0 || r > c_roleIdMax) {
+        return "";
+    }
+    if (!g_roleNameDispOk) {
+        return g_roleName[r];              // 缓存还没建（进图极早期）→ 退回原始名，绝不显示空串
+    }
+    return g_roleNameDisp[r];
+}
+
 // 身份名按阵营上色（跟提示文案里的关键词一个色系）
 // 【角色名彩色渲染】（用户 2026-11-22）：私聊 / 频道里把角色名包装成 <c val="RRGGBB">名字</c>，
 //   颜色跟界面上的阵营色一致（善良天蓝 / 爪牙橙 / 恶魔红 / 传奇金）。
@@ -7635,7 +7819,9 @@ string BOTC_RoleHtml (int r) {
     if (r < 0 || (r > 173 && r < c_roleCustomMin) || r > c_roleIdMax) {
         return "";
     }
-    return "<c val=\"" + BOTC_TeamHex(g_roleTeam[r]) + "\">" + g_roleName[r] + "</c>";
+    // 【双色逐字渐变】（用户 2026-12-27）：名字走显示访问器，逐字标签各自闭合，
+    //   外层这层队伍色在每字标签之后自动恢复，不会掉色。
+    return "<c val=\"" + BOTC_TeamHex(g_roleTeam[r]) + "\">" + BOTC_RoleNameStyled(r) + "</c>";
 }
 
 // 阵营色统一走 BOTC_TeamColor（单一真源在 BOTC_KeyColor 之前）
@@ -19588,7 +19774,7 @@ void BOTC_TipRender (int p) {
     if (BOTC_RoleIdValid(r) && g_roleName[r] != "") {
         libNtve_gf_SetDialogItemImage(g_tipIcon, BOTC_NightIconName(r), PlayerGroupSingle(p));
         DialogControlSetVisible(g_tipIcon, PlayerGroupSingle(p), true);
-        libNtve_gf_SetDialogItemText(g_tipName, TextWithColor(StringToText(g_roleName[r]), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
+        libNtve_gf_SetDialogItemText(g_tipName, TextWithColor(StringToText(BOTC_RoleNameStyled(r)), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
         // 【自定义角色】（用户 2026-12-04）：301..500 没有百科九章节，只把说书人在管理面板里写的能力文本铺出来。
         // 【3 条能力全显示】（用户 2026-12-05）：一个角色可有多个能力，帮助里把 3 个输入框的文字都铺出来（空的跳过）。
         if (BOTC_RoleIsCustom(r)) {
@@ -20848,7 +21034,7 @@ void BOTC_NightOrderRow (int p, int col, int row, int r) {
     libNtve_gf_SetDialogItemImage(g_noIcon[idx], BOTC_NightIconName(r), PlayerGroupSingle(p));
     DialogControlSetPosition(g_noIcon[idx], PlayerGroupSingle(p), c_anchorTopLeft, x, y);
     DialogControlSetVisible(g_noIcon[idx], PlayerGroupSingle(p), true);
-    libNtve_gf_SetDialogItemText(g_noName[idx], TextWithColor(StringToText(g_roleName[r]), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
+    libNtve_gf_SetDialogItemText(g_noName[idx], TextWithColor(StringToText(BOTC_RoleNameStyled(r)), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
     libNtve_gf_SetDialogItemStyle(g_noName[idx], "ModLeftSize20", PlayerGroupSingle(p));
     DialogControlSetPosition(g_noName[idx], PlayerGroupSingle(p), c_anchorTopLeft, x + 97, y + 30);
     DialogControlSetVisible(g_noName[idx], PlayerGroupSingle(p), true);
@@ -21308,7 +21494,7 @@ void BOTC_AbNewEntry (int p, int slot, int r, int x, int y, int w) {
     //   否则会压到右边那一列的图标上。镇民 / 外来者 / 传奇仍然用 460（两列）。
     DialogControlSetSize(g_abNewName[idx], PlayerGroupSingle(p), w, 26);
     DialogControlSetSize(g_abNewAb[idx], PlayerGroupSingle(p), w, 96);
-    libNtve_gf_SetDialogItemText(g_abNewName[idx], TextWithColor(StringToText(g_roleName[r]), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
+    libNtve_gf_SetDialogItemText(g_abNewName[idx], TextWithColor(StringToText(BOTC_RoleNameStyled(r)), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
     // 【自定义角色（301..500）单独走分支】（用户 2026-12-05 反馈「自定义角色在剧本角色表里不显示」）：
     //   g_tipAbilityC / g_tipAbilityCDone / g_tipAbility 是按内置角色 0..183 设计的数组（[184] 大小），
     //   角色表已扩到 1001，自定义角色 301..500 可以直接当下标；旧版表只到 175 时会越界，整个条目渲染错乱。
@@ -22079,7 +22265,7 @@ void BOTC_LegacyPanelRender () {
             continue;
         }
         g_legRowRole[i] = r;
-        libNtve_gf_SetDialogItemText(g_legRowName[i], TextWithColor(StringToText(g_roleName[r]), BOTC_RoleTeamColor(r)), PlayerGroupSingle(g_teller));
+        libNtve_gf_SetDialogItemText(g_legRowName[i], TextWithColor(StringToText(BOTC_RoleNameStyled(r)), BOTC_RoleTeamColor(r)), PlayerGroupSingle(g_teller));
         if (g_legacyOn[r]) {
             libNtve_gf_SetDialogItemText(g_legRowBtn[i], StringToText("已添加"), PlayerGroupSingle(g_teller));
         }
@@ -38596,7 +38782,7 @@ void BOTC_FakeRender () {
         DialogControlSetVisible(g_fakeTokBtn[q], PlayerGroupSingle(g_teller), true);
         markVal = g_fakeMark[q];
         if (markVal > 0) {
-            libNtve_gf_SetDialogItemText(g_fakeRole[q], TextWithColor(StringToText(g_roleName[markVal - 1]), BOTC_RoleTeamColor(markVal - 1)), PlayerGroupSingle(g_teller));
+            libNtve_gf_SetDialogItemText(g_fakeRole[q], TextWithColor(StringToText(BOTC_RoleNameStyled(markVal - 1)), BOTC_RoleTeamColor(markVal - 1)), PlayerGroupSingle(g_teller));
             libNtve_gf_SetDialogItemImage(g_fakeIcon[q], BOTC_IconName(markVal - 1), PlayerGroupSingle(g_teller));
         }
         else {
@@ -40431,7 +40617,7 @@ void BOTC_PixieAskOpen (int q, int role) {
     BOTC_PickFilter(cp, false);
     libNtve_gf_SetDialogItemText(g_pickClear, StringToText("取消（不获得）"), PlayerGroupSingle(cp));
     DialogControlSetVisible(g_pickClear, PlayerGroupSingle(cp), true);
-    libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("【小精灵】得知的" + g_roleName[role] + "已死亡：是否获得其能力？"), PlayerGroupSingle(cp));
+    libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("【小精灵】得知的" + BOTC_RoleNameStyled(role) + "已死亡：是否获得其能力？"), PlayerGroupSingle(cp));
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(cp), true);
     BOTC_PmStore(cp, "【小精灵】" + BOTC_NameStr(q) + " 得知的镇民「" + g_roleName[role] + "」死亡：点角色 = 获得能力，取消 = 不获得。");
 }
@@ -41710,7 +41896,7 @@ void BOTC_PickLayoutStacked (int p) {
             DialogControlSetPosition(g_pickCheck[slot], PlayerGroupSingle(p), c_anchorTopLeft, x + 2, y + 2);
             DialogControlSetPosition(g_pickName[slot], PlayerGroupSingle(p), c_anchorTopLeft, x - 10, y + 86);
             libNtve_gf_SetDialogItemImage(g_pickIcon[slot], BOTC_NightIconName(r), PlayerGroupSingle(p));
-            libNtve_gf_SetDialogItemText(g_pickName[slot], TextWithColor(StringToText(g_roleName[r]), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
+            libNtve_gf_SetDialogItemText(g_pickName[slot], TextWithColor(StringToText(BOTC_RoleNameStyled(r)), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
             DialogControlSetVisible(g_pickBtn[slot], PlayerGroupSingle(p), true);
             DialogControlSetVisible(g_pickIcon[slot], PlayerGroupSingle(p), true);
             DialogControlSetVisible(g_pickName[slot], PlayerGroupSingle(p), true);
@@ -41837,7 +42023,7 @@ void BOTC_PickLayoutFor (int p) {
         DialogControlSetPosition(g_pickCheck[slot], PlayerGroupSingle(p), c_anchorTopLeft, x + 2, y + 2);
         DialogControlSetPosition(g_pickName[slot], PlayerGroupSingle(p), c_anchorTopLeft, x - 10, y + 86);
         libNtve_gf_SetDialogItemImage(g_pickIcon[slot], BOTC_NightIconName(r), PlayerGroupSingle(p));
-        libNtve_gf_SetDialogItemText(g_pickName[slot], TextWithColor(StringToText(g_roleName[r]), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
+        libNtve_gf_SetDialogItemText(g_pickName[slot], TextWithColor(StringToText(BOTC_RoleNameStyled(r)), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
         DialogControlSetVisible(g_pickBtn[slot], PlayerGroupSingle(p), true);
         DialogControlSetVisible(g_pickIcon[slot], PlayerGroupSingle(p), true);
         DialogControlSetVisible(g_pickName[slot], PlayerGroupSingle(p), true);
@@ -42277,7 +42463,7 @@ void BOTC_GrimRender (int ob) {
             }
         }
         if (markVal > 0) {
-            libNtve_gf_SetDialogItemText(g_grimRole[q], TextWithColor(StringToText(g_roleName[markVal - 1]), BOTC_RoleTeamColor(markVal - 1)), PlayerGroupSingle(ob));
+            libNtve_gf_SetDialogItemText(g_grimRole[q], TextWithColor(StringToText(BOTC_RoleNameStyled(markVal - 1)), BOTC_RoleTeamColor(markVal - 1)), PlayerGroupSingle(ob));
             libNtve_gf_SetDialogItemImage(g_grimIcon[q], BOTC_IconName(markVal - 1), PlayerGroupSingle(ob));
         }
         else {
@@ -43501,10 +43687,10 @@ void BOTC_RsRender (int p) {
     BOTC_RsQuotaUpdate();
     for (r = 0; r < g_gridN; r += 1) {
         if (g_rsPick[g_gridSlot[r]]) {
-            libNtve_gf_SetDialogItemText(g_rsName[r], TextWithColor(StringToText("√"), Color(120, 255, 120)) + StringToText(" ") + TextWithColor(StringToText(g_roleName[g_gridSlot[r]]), BOTC_RoleTeamColor(g_gridSlot[r])), PlayerGroupSingle(p));
+            libNtve_gf_SetDialogItemText(g_rsName[r], TextWithColor(StringToText("√"), Color(120, 255, 120)) + StringToText(" ") + TextWithColor(StringToText(BOTC_RoleNameStyled(g_gridSlot[r])), BOTC_RoleTeamColor(g_gridSlot[r])), PlayerGroupSingle(p));
         }
         else {
-            libNtve_gf_SetDialogItemText(g_rsName[r], TextWithColor(StringToText(g_roleName[g_gridSlot[r]]), BOTC_RoleTeamColor(g_gridSlot[r])), PlayerGroupSingle(p));
+            libNtve_gf_SetDialogItemText(g_rsName[r], TextWithColor(StringToText(BOTC_RoleNameStyled(g_gridSlot[r])), BOTC_RoleTeamColor(g_gridSlot[r])), PlayerGroupSingle(p));
         }
     }
     for (t = 0; t < 4; t += 1) {
@@ -44576,7 +44762,7 @@ void BOTC_RsLayout () {
             DialogControlSetPosition(g_rsIcon[slot], PlayerGroupAll(), c_anchorTopLeft, x, y);
             DialogControlSetPosition(g_rsName[slot], PlayerGroupAll(), c_anchorTopLeft, x, y + 86);
             libNtve_gf_SetDialogItemImage(g_rsIcon[slot], BOTC_NightIconName(g_gridSlot[slot]), PlayerGroupAll());
-            libNtve_gf_SetDialogItemText(g_rsName[slot], TextWithColor(StringToText(g_roleName[g_gridSlot[slot]]), BOTC_RoleTeamColor(g_gridSlot[slot])), PlayerGroupAll());
+            libNtve_gf_SetDialogItemText(g_rsName[slot], TextWithColor(StringToText(BOTC_RoleNameStyled(g_gridSlot[slot])), BOTC_RoleTeamColor(g_gridSlot[slot])), PlayerGroupAll());
             DialogControlSetVisible(g_rsBtn[slot], PlayerGroupAll(), true);
             DialogControlSetVisible(g_rsIcon[slot], PlayerGroupAll(), true);
             DialogControlSetVisible(g_rsName[slot], PlayerGroupAll(), true);
@@ -45005,7 +45191,7 @@ void BOTC_PickChoose (int ob, int idx) {
             g_grantRoleSel = 0;
         }
         if (g_grantRoleSel > 0) {
-            libNtve_gf_SetDialogItemText(g_grantRoleBtn, StringToText(g_roleName[g_grantRoleSel - 1]), PlayerGroupSingle(g_teller));
+            libNtve_gf_SetDialogItemText(g_grantRoleBtn, StringToText(BOTC_RoleNameStyled(g_grantRoleSel - 1)), PlayerGroupSingle(g_teller));
         }
         else {
             libNtve_gf_SetDialogItemText(g_grantRoleBtn, StringToText("选择能力"), PlayerGroupSingle(g_teller));
@@ -62356,10 +62542,10 @@ bool BOTC_CClaimNameDup (int r) {
 string BOTC_CustomClaimLabel (int r) {
     string s;
     if (BOTC_CClaimNameDup(r)) {
-        s = g_roleName[r] + "（自定义 " + IntToString(r) + "）";
+        s = BOTC_RoleNameStyled(r) + "（自定义 " + IntToString(r) + "）";
     }
     else {
-        s = g_roleName[r] + "（自定义）";
+        s = BOTC_RoleNameStyled(r) + "（自定义）";
     }
     return s;
 }
@@ -67141,7 +67327,7 @@ void BOTC_MiFnOpen (int seat, int role) {
         DialogControlSetVisible(g_miEdit2, PlayerGroupSingle(g_teller), false);
     }
     else {
-        libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【" + g_roleName[role] + "】" + BOTC_NameStr(seat) + "：填两个座位号，再选一个身份（可直接点魔典填座）")), PlayerGroupSingle(g_teller));
+        libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【" + BOTC_RoleNameStyled(role) + "】" + BOTC_NameStr(seat) + "：填两个座位号，再选一个身份（可直接点魔典填座）")), PlayerGroupSingle(g_teller));
         DialogControlSetPosition(g_miEdit, PlayerGroupSingle(g_teller), c_anchorTopLeft, 27, 83);
         DialogControlSetPosition(g_miEdit2, PlayerGroupSingle(g_teller), c_anchorTopLeft, 221, 83);
         DialogControlSetVisible(g_miEdit, PlayerGroupSingle(g_teller), true);
@@ -67688,7 +67874,7 @@ void BOTC_BrewerOffer (int q, int panel) {
         g_brewAskTarget = q;
         g_brewAskReturnDlg = panel;
         libNtve_gf_SetDialogItemText(g_brewAskTitle,
-            StringToText("【酿酒师】" + BOTC_NameStr(b) + " 为 " + BOTC_NameStr(q) + " 的「" + g_roleName[role] + "」预写了信息，是否使用？"),
+            StringToText("【酿酒师】" + BOTC_NameStr(b) + " 为 " + BOTC_NameStr(q) + " 的「" + BOTC_RoleNameStyled(role) + "」预写了信息，是否使用？"),
             PlayerGroupSingle(g_teller));
         libNtve_gf_SetDialogItemText(g_brewAskDesc,
             StringToText("预写内容：" + g_brewRecMsg[b]), PlayerGroupSingle(g_teller));
@@ -69903,9 +70089,9 @@ void BOTC_EngSubmit () {
         g_engSeatA = a;
         g_engSeatB = 0;
         g_engStage = 5;
-        libNtve_gf_SetDialogItemText(g_engTitle, StringToText("【工程师】场上只有一名爪牙，选择他变成「" + g_roleName[g_engR1] + "」还是「" + g_roleName[g_engR2] + "」"), PlayerGroupSingle(g_teller));
-        libNtve_gf_SetDialogItemText(g_engBtn1, StringToText(IntToString(g_lab[a]) + "号变「" + g_roleName[g_engR1] + "」"), PlayerGroupSingle(g_teller));
-        libNtve_gf_SetDialogItemText(g_engBtn2, StringToText(IntToString(g_lab[a]) + "号变「" + g_roleName[g_engR2] + "」"), PlayerGroupSingle(g_teller));
+        libNtve_gf_SetDialogItemText(g_engTitle, StringToText("【工程师】场上只有一名爪牙，选择他变成「" + BOTC_RoleNameStyled(g_engR1) + "」还是「" + BOTC_RoleNameStyled(g_engR2) + "」"), PlayerGroupSingle(g_teller));
+        libNtve_gf_SetDialogItemText(g_engBtn1, StringToText(IntToString(g_lab[a]) + "号变「" + BOTC_RoleNameStyled(g_engR1) + "」"), PlayerGroupSingle(g_teller));
+        libNtve_gf_SetDialogItemText(g_engBtn2, StringToText(IntToString(g_lab[a]) + "号变「" + BOTC_RoleNameStyled(g_engR2) + "」"), PlayerGroupSingle(g_teller));
         libNtve_gf_SetDialogItemText(g_engBtn3, StringToText(""), PlayerGroupSingle(g_teller));
         DialogControlSetVisible(g_engBtn1, PlayerGroupSingle(g_teller), true);
         DialogControlSetVisible(g_engBtn2, PlayerGroupSingle(g_teller), true);
@@ -69921,9 +70107,9 @@ void BOTC_EngSubmit () {
     g_engSeatA = a;
     g_engSeatB = b;
     g_engStage = 4;
-    libNtve_gf_SetDialogItemText(g_engTitle, StringToText("【工程师】选择谁变成「" + g_roleName[g_engR1] + "」，另一位变成「" + g_roleName[g_engR2] + "」"), PlayerGroupSingle(g_teller));
-    libNtve_gf_SetDialogItemText(g_engBtn1, StringToText(IntToString(g_lab[a]) + "号变「" + g_roleName[g_engR1] + "」/ " + IntToString(g_lab[b]) + "号变「" + g_roleName[g_engR2] + "」"), PlayerGroupSingle(g_teller));
-    libNtve_gf_SetDialogItemText(g_engBtn2, StringToText(IntToString(g_lab[b]) + "号变「" + g_roleName[g_engR1] + "」/ " + IntToString(g_lab[a]) + "号变「" + g_roleName[g_engR2] + "」"), PlayerGroupSingle(g_teller));
+    libNtve_gf_SetDialogItemText(g_engTitle, StringToText("【工程师】选择谁变成「" + BOTC_RoleNameStyled(g_engR1) + "」，另一位变成「" + BOTC_RoleNameStyled(g_engR2) + "」"), PlayerGroupSingle(g_teller));
+    libNtve_gf_SetDialogItemText(g_engBtn1, StringToText(IntToString(g_lab[a]) + "号变「" + BOTC_RoleNameStyled(g_engR1) + "」/ " + IntToString(g_lab[b]) + "号变「" + BOTC_RoleNameStyled(g_engR2) + "」"), PlayerGroupSingle(g_teller));
+    libNtve_gf_SetDialogItemText(g_engBtn2, StringToText(IntToString(g_lab[b]) + "号变「" + BOTC_RoleNameStyled(g_engR1) + "」/ " + IntToString(g_lab[a]) + "号变「" + BOTC_RoleNameStyled(g_engR2) + "」"), PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemText(g_engBtn3, StringToText(""), PlayerGroupSingle(g_teller));
     DialogControlSetVisible(g_engBtn1, PlayerGroupSingle(g_teller), true);
     DialogControlSetVisible(g_engBtn2, PlayerGroupSingle(g_teller), true);
@@ -75986,16 +76172,16 @@ void BOTC_WakeAbilityChoiceOpen (int q) {
         DialogControlSetVisible(g_wakeChoiceName[i], PlayerGroupSingle(g_teller), true);
         libNtve_gf_SetDialogItemImage(g_wakeChoiceIcon[i], BOTC_IconName(role), PlayerGroupSingle(g_teller));
         if (g_wakeChoiceSource[i] == 0) {
-            libNtve_gf_SetDialogItemText(g_wakeChoiceName[i], StringToText("本体：" + g_roleName[role]), PlayerGroupSingle(g_teller));
+            libNtve_gf_SetDialogItemText(g_wakeChoiceName[i], StringToText("本体：" + BOTC_RoleNameStyled(role)), PlayerGroupSingle(g_teller));
         }
         else if (g_wakeChoiceSource[i] == -1) {
-            libNtve_gf_SetDialogItemText(g_wakeChoiceName[i], StringToText("赋予：" + g_roleName[role]), PlayerGroupSingle(g_teller));
+            libNtve_gf_SetDialogItemText(g_wakeChoiceName[i], StringToText("赋予：" + BOTC_RoleNameStyled(role)), PlayerGroupSingle(g_teller));
         }
         else if (g_wakeChoiceSource[i] == -3) {
-            libNtve_gf_SetDialogItemText(g_wakeChoiceName[i], StringToText(g_roleName[role]), PlayerGroupSingle(g_teller));
+            libNtve_gf_SetDialogItemText(g_wakeChoiceName[i], StringToText(BOTC_RoleNameStyled(role)), PlayerGroupSingle(g_teller));
         }
         else {
-            libNtve_gf_SetDialogItemText(g_wakeChoiceName[i], StringToText("科怪" + IntToString(g_wakeChoiceSource[i] - 1) + "：" + g_roleName[role]), PlayerGroupSingle(g_teller));
+            libNtve_gf_SetDialogItemText(g_wakeChoiceName[i], StringToText("科怪" + IntToString(g_wakeChoiceSource[i] - 1) + "：" + BOTC_RoleNameStyled(role)), PlayerGroupSingle(g_teller));
         }
     }
     libNtve_gf_SetDialogItemText(g_wakeChoiceTitle, StringToText("【多重能力】" + BOTC_NameStr(q) + "：选择本次唤醒的能力"), PlayerGroupSingle(g_teller));
@@ -84016,7 +84202,7 @@ void BOTC_SkillRender (int p) {
         DialogControlSetPosition(g_skillSlotB[p], BOTC_SeatGroup(p), c_anchorTopLeft, 261, 54);
         DialogControlSetVisible(g_skillSlotB[p], BOTC_SeatGroup(p), true);
         if (g_skillRoleSel[p] > 0) {
-            libNtve_gf_SetDialogItemText(g_skillSlotB[p], StringToText("选择角色：" + g_roleName[g_skillRoleSel[p] - 1]), BOTC_SeatGroup(p));
+            libNtve_gf_SetDialogItemText(g_skillSlotB[p], StringToText("选择角色：" + BOTC_RoleNameStyled(g_skillRoleSel[p] - 1)), BOTC_SeatGroup(p));
         }
         else {
             libNtve_gf_SetDialogItemText(g_skillSlotB[p], StringToText("选择角色"), BOTC_SeatGroup(p));
@@ -91094,7 +91280,7 @@ void BOTC_HagConfirmOpen (int who, int role, int hagSeat) {
     g_hagAskRole = role;
     g_hagAskActor = hagSeat;
     g_hagActor = hagSeat;
-    libNtve_gf_SetDialogItemText(g_hagAskTitle, StringToText("【麻脸巫婆】把 ") + StringToText(BOTC_NameStr(who)) + StringToText("（原") + StringToText(g_roleName[BOTC_SeatTrueRole(who)]) + StringToText("）变成「") + StringToText(g_roleName[role]) + StringToText("」？阵营会变，是否确认？"), PlayerGroupSingle(g_teller));
+    libNtve_gf_SetDialogItemText(g_hagAskTitle, StringToText("【麻脸巫婆】把 ") + StringToText(BOTC_NameStr(who)) + StringToText("（原") + StringToText(BOTC_RoleNameStyled(BOTC_SeatTrueRole(who))) + StringToText("）变成「") + StringToText(BOTC_RoleNameStyled(role)) + StringToText("」？阵营会变，是否确认？"), PlayerGroupSingle(g_teller));
     DialogControlSetVisible(g_hagAskYes, PlayerGroupSingle(g_teller), true);
     DialogControlSetVisible(g_hagAskNo, PlayerGroupSingle(g_teller), true);
     DialogControlSetVisible(g_hagAskX, PlayerGroupSingle(g_teller), true);
@@ -91135,7 +91321,7 @@ void BOTC_HagDemonAskOpen (int who, int role, int hagSeat) {
     g_hagAskRole = role;
     g_hagAskActor = hagSeat;
     g_hagActor = hagSeat;
-    libNtve_gf_SetDialogItemText(g_hagAskTitle, StringToText("【麻脸巫婆】要把场上唯一的恶魔 ") + StringToText(BOTC_NameStr(who)) + StringToText("（原") + StringToText(g_roleName[BOTC_SeatTrueRole(who)]) + StringToText("）变成「") + StringToText(g_roleName[role]) + StringToText("」，之后场上就没有恶魔了。是否让她改变选择？"), PlayerGroupSingle(g_teller));
+    libNtve_gf_SetDialogItemText(g_hagAskTitle, StringToText("【麻脸巫婆】要把场上唯一的恶魔 ") + StringToText(BOTC_NameStr(who)) + StringToText("（原") + StringToText(BOTC_RoleNameStyled(BOTC_SeatTrueRole(who))) + StringToText("）变成「") + StringToText(BOTC_RoleNameStyled(role)) + StringToText("」，之后场上就没有恶魔了。是否让她改变选择？"), PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemText(g_hagAskYes, StringToText("是：让她重选"), PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemText(g_hagAskNo, StringToText("否：仍然改造"), PlayerGroupSingle(g_teller));
     DialogControlSetVisible(g_hagAskYes, PlayerGroupSingle(g_teller), true);
@@ -91155,7 +91341,7 @@ void BOTC_HagAtheistAskOpen (int who, int role, int hagSeat) {
     g_hagAskRole = role;
     g_hagAskActor = hagSeat;
     g_hagActor = hagSeat;
-    libNtve_gf_SetDialogItemText(g_hagAskTitle, StringToText("【麻脸巫婆】把 ") + StringToText(BOTC_NameStr(who)) + StringToText("（原") + StringToText(g_roleName[BOTC_SeatTrueRole(who)]) + StringToText("）变成「无神论者」？无神论者在场会改变本局规则，是否确认？"), PlayerGroupSingle(g_teller));
+    libNtve_gf_SetDialogItemText(g_hagAskTitle, StringToText("【麻脸巫婆】把 ") + StringToText(BOTC_NameStr(who)) + StringToText("（原") + StringToText(BOTC_RoleNameStyled(BOTC_SeatTrueRole(who))) + StringToText("）变成「无神论者」？无神论者在场会改变本局规则，是否确认？"), PlayerGroupSingle(g_teller));
     // 按钮文案与「跨阵营改造」那套一致：是 = 确认改造 / 否 = 让她重选；这里恢复默认文案以防上一次是「唯一恶魔」那套反文案。
     libNtve_gf_SetDialogItemText(g_hagAskYes, StringToText("是：确认改造"), PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemText(g_hagAskNo, StringToText("否：让她重选"), PlayerGroupSingle(g_teller));
@@ -91907,7 +92093,7 @@ void BOTC_BluffSlotWrite (int who, int slot, int v) {
         return;
     }
     libNtve_gf_SetDialogItemImage(g_bluffIcon[slot], BOTC_IconName(v - 1), PlayerGroupSingle(who));
-    libNtve_gf_SetDialogItemText(g_bluffName[slot], StringToText(g_roleName[v - 1]), PlayerGroupSingle(who));
+    libNtve_gf_SetDialogItemText(g_bluffName[slot], StringToText(BOTC_RoleNameStyled(v - 1)), PlayerGroupSingle(who));
     libNtve_gf_SetDialogItemStyle(g_bluffName[slot], "ModLeftSize20", PlayerGroupSingle(who));
 }
 
@@ -115414,7 +115600,7 @@ void BOTC_CustomRender () {
         DialogControlSetVisible(g_cIconImg[i], PlayerGroupAll(), true);
         DialogControlSetVisible(g_cName[i], PlayerGroupAll(), true);
         libNtve_gf_SetDialogItemImage(g_cIconImg[i], BOTC_NightIconName(r), PlayerGroupAll());
-        s = g_roleName[r];
+        s = BOTC_RoleNameStyled(r);
         if (g_csel[r]) {
             s = "√ " + s;
         }
@@ -115465,7 +115651,7 @@ void BOTC_CustomRender () {
                 break;
             }
             libNtve_gf_SetDialogItemImage(g_cSelIconImg[used], BOTC_NightIconName(r), PlayerGroupAll());
-            libNtve_gf_SetDialogItemText(g_cSelName[used], TextWithColor(StringToText(g_roleName[r]), BOTC_RoleTeamColor(r)), PlayerGroupAll());
+            libNtve_gf_SetDialogItemText(g_cSelName[used], TextWithColor(StringToText(BOTC_RoleNameStyled(r)), BOTC_RoleTeamColor(r)), PlayerGroupAll());
             DialogControlSetVisible(g_cSelIcon[used], PlayerGroupAll(), true);
             DialogControlSetVisible(g_cSelIconImg[used], PlayerGroupAll(), true);
             used = used + 1;
@@ -116224,7 +116410,7 @@ void BOTC_CPvRenderSide (int side) {
         if (idx < seqN) {
             r = g_ordSeqRole[idx];
             g_cPvRowRole[btn] = r;
-            s = g_roleName[r];
+            s = BOTC_RoleNameStyled(r);
             if (BOTC_RoleIsCustom(r)) {
                 if (g_cPvSel[side] == r) {
                     s = "▶ " + s;
@@ -116604,7 +116790,7 @@ void BOTC_CMgrRender () {
         DialogControlSetVisible(g_cMgrListIcon[i], PlayerGroupAll(), true);
         DialogControlSetVisible(g_cMgrListName[i], PlayerGroupAll(), true);
         libNtve_gf_SetDialogItemImage(g_cMgrListIcon[i], BOTC_NightIconName(r), PlayerGroupAll());
-        s = g_roleName[r];
+        s = BOTC_RoleNameStyled(r);
         if (r == g_cMgrSel) {
             s = "√ " + s;
         }
@@ -118035,7 +118221,7 @@ void BOTC_CTokRender () {
     if (!BOTC_RoleIsCustom(g_cMgrSel)) {
         return;
     }
-    libNtve_gf_SetDialogItemText(g_cTokTitle, StringToText("自定义 token · " + g_roleName[g_cMgrSel]), PlayerGroupAll());
+    libNtve_gf_SetDialogItemText(g_cTokTitle, StringToText("自定义 token · " + BOTC_RoleNameStyled(g_cMgrSel)), PlayerGroupAll());
     libNtve_gf_SetDialogItemImage(g_cTokIconImg, BOTC_IconName(g_cMgrSel), PlayerGroupAll());
     for (i = 0; i < c_tokPerRole; i += 1) {
         nm = g_cTokRowName[i];
@@ -128773,7 +128959,7 @@ void BOTC_BluffRowRender (int who) {
         v = g_bluffPick[i];
         if (BOTC_BluffRoleValid(v)) {
             libNtve_gf_SetDialogItemImage(g_bluffIcon[i], BOTC_IconName(v - 1), PlayerGroupSingle(who));
-            libNtve_gf_SetDialogItemText(g_bluffName[i], StringToText(g_roleName[v - 1]), PlayerGroupSingle(who));
+            libNtve_gf_SetDialogItemText(g_bluffName[i], StringToText(BOTC_RoleNameStyled(v - 1)), PlayerGroupSingle(who));
             libNtve_gf_SetDialogItemStyle(g_bluffName[i], "ModLeftSize20", PlayerGroupSingle(who));
         }
         else {

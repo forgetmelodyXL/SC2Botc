@@ -194,6 +194,9 @@ class MiFnOpenHarness:
             "PlayerGroupSingle": lambda p: p,
             "PlayerGroupAll": lambda: 0,
             "StringToText": lambda s: s,
+            # 【角色名显示访问器】面板标题只用角色名原文，双色渐变展开由
+            # tools/tests/test_custom_role_gradient.py 覆盖。
+            "BOTC_RoleNameStyled": lambda r: self.scope["g_roleName"].get(r),
             "BOTC_NameSubstText": lambda t: t,
             "BOTC_NameStr": lambda seat: "玩家" + str(seat),
             "BOTC_TwinNeedName": lambda seat: "善良",

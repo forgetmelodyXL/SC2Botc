@@ -4,6 +4,15 @@
 
 ## 2026-12-27
 
+### 新功能
+- 【自定义角色名 · 双色逐字渐变】自定义角色名现在可以写 `<c val="AAAAAA-BBBBBB">文字</c>`（两个 6 位十六进制色号），角色名在界面上按起始色 → 结束色逐字渐变显示：1 个字用起始色，N 个字按 `i/(N-1)` 线性插值，末字正好是结束色。这个写法只对自定义角色名生效，玩家名、商店介绍名、自定义 token 名的既有校验一行未改。
+  - 【原始串保留】原始名照旧存 `g_roleName` 并由 `BOTC_CRolesSaveBank()` 原样写入 Bank（键 `n{角色ID}`），角色编辑器重新打开显示的还是原文，不会烘焙成展开后的标签；原始名比较、Bank 键、`BOTC_CMgrNameDup()` 查重、关键词表 `g_kwName` / `BOTC_KwMarkupSafe()` 语义不变。
+  - 【显示访问器】新增 `BOTC_RoleNameStyled(r)`（纯函数 `BOTC_RoleNameStyledBuild()`）：按 `BOTC_TextUnitEnd()` 逐字展开成 `<c val="RRGGBB">字</c>`，颜色串复用 `BOTC_IntroRgbHex()`。没有该标签时原样返回；格式不合法（不是两个 6 位 hex、缺 `</c>`、正文为空、正文含 `<` / `>` / `@`、闭合后还有内容）一律原样返回，不静默截断。
+  - 【缓存】展开结果缓存在 `g_roleNameDisp`，由 `BOTC_RoleNameDispRebuild()` 在 `BOTC_KwCustomRebuild()` 内同一批时机重建（改名 / 换阵营 / 角色库读档 / 新建 / 删除 / 重排）；缓存未建好时回退原始名，渲染路径只读缓存，不每帧拼字符串。
+  - 【显示点】角色介绍（`g_tipName`）、能力总表、夜序面板与夜序预览、选角网格、技能网格「选择角色」、魔典、声称面板（自定义声称标签）、自定义剧本网格 / 编辑器列表、夜间唤醒与多重能力面板、麻脸巫婆确认框、赐予能力按钮、自定义 token 编辑框标题都改走该访问器；聊天与频道仍走 `BOTC_RoleHtml()`，外层阵营色包住逐字标签，标签闭合后自动恢复、不掉色。播报 / 私聊文案里的角色名仍按原始名拼接，本轮不动，避免连带影响既有换行与关键词管线。
+  - 【宽度】每个逐字标签在 `BOTC_TextUnitEnd()` / `BOTC_PlainWidth()` 下仍是 0 宽，4 字角色名的可见宽度仍是 8 个半角，聊天换行容量不变。
+  - 【测试】新增 `tools/tests/test_custom_role_gradient.py`（29 条：4 字精确输出、1 / 2 字与单字母边界、UTF-8 中文与双字节「·」、小写 hex、非法格式原样、原始 Bank 串与编辑器原文、缓存未建 / 重建 / 删除、宽度不变、聊天包裹平衡、显示点与关键词表接线）。同步 `docs/agents/roles.md`、`docs/agents/ui-and-sessions.md` 与 AGENTS.md 统计行。本轮未 build、未实机。
+
 ### 修复
 - 【自定义 token · V4 死亡派生口径修订】死亡类自定义 token（kind 1）落账时不再一律按「非恶魔」记：现在看这枚 token 绑定的自定义角色 —— 绑定角色阵营是恶魔（`BOTC_CustomTokBoundDemon()`，`BOTC_RoleTeam() == 3`）就按「恶魔能力造成」记（`byDemon = 1`），报丧女妖、贤者、唱诗男孩「国王被恶魔杀」、祖母联动这些**现有**恶魔击杀派生照常触发；非恶魔绑定仍是 `byDemon = 0`（夜间「夜间 · 其他」、白天「白天 · 非恶魔」），上述派生一律不触发，也不会被僧侣 / 士兵保护。
   - 【镇长替死】夜间死亡与内置死亡 token 走同一条通道（`BOTC_MayorTakeOver()`）：说书人答【是】时把同一枚自定义标记原样转移给替死者再落账，答【否】按同一归因重放自定义落账；挂起状态存 `g_mayorAskCTok`，随 `BOTC_MayorClear()` / `BOTC_CustomTokRelease()` 一起清回；白天死亡不弹镇长。

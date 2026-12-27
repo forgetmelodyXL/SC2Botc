@@ -693,6 +693,16 @@
   所以「疯子助手二号」这类长名字不会被「疯子」先切坏。完全由颜色标签字符集组成的名字
   （`c` / `val` / 十六进制色号等）由 `BOTC_KwMarkupSafe()` 跳过，避免替换命中 `<c val>` 标签本身。
   没有自定义角色时 `g_kwN == 0`，逐行渲染不增加任何替换。回归脚本：`tools/tests/test_custom_keycolor.py`。
+- 【自定义角色名 · 双色逐字渐变】（用户 2026-12-27）：角色名显示点统一读
+  `BOTC_RoleNameStyled(r)`，不要直接读 `g_roleName`（原始名只用于比较、Bank 键、查重和关键词表）。
+  覆盖角色介绍 / 能力总表 / 夜序面板 / 选角网格 / 技能网格 / 魔典 / 声称面板 /
+  自定义剧本与编辑器列表 / 夜间唤醒面板 / 角色名控件文字；聊天仍走 `BOTC_RoleHtml()`。
+  - 双色标签展开成逐字 `<c val="RRGGBB">字</c>`，每个标签在 `BOTC_TextUnitEnd()` 与
+    `BOTC_PlainWidth()` 下都是 **0 宽**：4 字角色名的可见宽度仍是 8 个半角，换行容量不变。
+  - `BOTC_RoleHtml()` 外层仍包一层阵营色，逐字标签各自闭合，外层队伍色在每字之后恢复，
+    不会掉色，也不会把后面的聊天正文染色。
+  - 展开结果缓存在 `g_roleNameDisp`（`BOTC_RoleNameDispRebuild()` 重建），渲染路径只读缓存；
+    回归脚本：`tools/tests/test_custom_role_gradient.py`。
 - 长公告先确定整条消息的类别，再由 `BOTC_PubAnnounceWrap()` 用同一前缀计算首行宽度；
   后续片段走 `BOTC_PubLineRaw()`，只缩进、不重复加前缀。提名上限公告同样走该路径，不得用省略号截断。
   私聊仍在 `BOTC_WrapCut()` 前处理完整原文，续行和 `BOTC_PmStoreRaw()` 不得二次归一化。
