@@ -186,6 +186,7 @@ class AllocHarness:
         # 【V4】释放分配时按「局中才清死亡状态」分流，这里补上它需要的两个全局。
         self.scope["g_started"] = False
         self.scope["g_deadByCTok"] = Array(14, "g_deadByCTok")
+        self.scope["g_mayorAskCTok"] = 0          # 【V4 派生】释放时清掉挂起中的自定义死亡
         self.notices: list[tuple[int, str]] = []
         self.compiled = {name: Parser(tokenize(code_body(name))).parse_program() for name in FUNCS}
         self.funcs: dict[str, object] = {

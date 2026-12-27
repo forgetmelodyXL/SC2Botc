@@ -1927,6 +1927,7 @@ int         g_mayorAskSrcRole;    // 施术者角色（-1 = 没有）
 int         g_mayorAskByDemon;    // 这一刀是不是恶魔杀的
 bool        g_mayorUseTokPath;    // 回答「否」时重放 token 面板那条
 int         g_mayorAskTok;        // token 面板那条的 token 号
+int         g_mayorAskCTok;       // 【自定义 token V4】这次死亡来自哪一枚自定义死亡 token（0 = 不是）
 // 胜负播报：自定义横幅（不用游戏自带的结束画面），说书人点【继续】就能收掉去开下一把
 int         g_winDlg;
 int         g_winBg;
@@ -5411,6 +5412,8 @@ bool   BOTC_SeatHasCustomDeathTok (int q);     // 【自定义 token V4】这一
 void   BOTC_CustomTokApply (int q, int t, bool on);   // 【自定义 token V4】按能力档分派（本版只接死亡档）
 void   BOTC_CustomDeathTokApply (int q, int t);       // 【自定义 token V4】自定义死亡落账
 void   BOTC_CustomDeathTokClear (int q);              // 【自定义 token V4】撤标 / 释放时清死亡状态
+bool   BOTC_CustomTokBoundDemon (int t);              // 【自定义 token V4】这枚 token 绑定的自定义角色是不是恶魔
+void   BOTC_NanaLinkCheck (int victim);               // 祖母（22）：孙子被恶魔杀死 → 她也一起死
 bool   BOTC_SeatHasCustomReviveTok (int q);           // 【自定义 token V5】这一格有没有已放置的自定义复活 token
 void   BOTC_CustomReviveTokClear (int q);             // 【自定义 token V5】静默撤掉该座位的自定义复活标记
 void   BOTC_CustomReviveApply (int q, int t);         // 【自定义 token V5】夜间只标记 / 白天立即复活
@@ -49610,6 +49613,7 @@ void BOTC_CustomTokRelease () {
             g_deadByCTok[q] = false;       // 局前只归零来源标记，死亡记录由换局重置统一清
         }
     }
+    g_mayorAskCTok = 0;                   // 【自定义 token V4】挂起中的自定义死亡一起作废（标记已被整块清掉）
     g_cTokN = 0;
     g_cTokTruncNotified = false;
     for (i = c_tokCustomMin; i < c_tokIdCap; i += 1) {
@@ -50029,14 +50033,21 @@ void BOTC_TokCustomToggle (int ob, int t) {
 }
 
 //==================================================================================================
-// 【自定义 token · 死亡能力自动化】（2026-12-26 V4）
-//   能力档 kind 1 = 死亡：放置之后与内置死亡 token 完全同权 ----
+// 【自定义 token · 死亡能力自动化】（2026-12-26 V4 / 2026-12-27 派生口径修订）
+//   能力档 kind 1 = 死亡：放置之后与内置死亡 token/真实死亡完全同权 ----
 //     · 夜间放置 → 当夜不再被【唤醒下一个】列出（act == 4 的死亡触发能力仍唤醒），天亮进入死亡队列统一公开；
 //     · 白天放置 → 当场公开死亡（红叉 + 音效 + 公屏），重复放置不重复播报；
 //     · 撤销 / 分配释放 → 连死亡记录一起清掉（等于复活）。
-//   死因口径（方案 D1，用户 2026-12-26 拍板）：一律 byDemon = 0，
-//   夜间记「夜间 · 其他」（kind 1）、白天记「白天 · 非恶魔」（kind 2），
-//   所以小恶魔自刀传位 / 教父「外来者死于今日」/ 唱诗男孩「国王被恶魔杀」这些依赖恶魔击杀的链路不会误触发。
+//   派生范围（用户 2026-12-27 最终口径，只有这三条）----
+//     ① 归因：token 绑定的自定义角色是自定义恶魔（阵营 3）→ byDemon = 1，按「恶魔能力造成」记，
+//        报丧女妖 / 贤者 / 唱诗男孩 / 祖母这些现有恶魔击杀派生照常触发；
+//        非恶魔绑定 → byDemon = 0（夜间「夜间 · 其他」、白天「白天 · 非恶魔」），不触发恶魔击杀派生。
+//     ② 镇长（12）替死：夜间死因与内置死亡 token 同一条通道（BOTC_MayorTakeOver）。
+//     ③ 僧侣（9）/ 士兵（11）保护：只在绑定自定义恶魔时生效，非恶魔 token 不被它们保护。
+//   ⚠ 硬约束（用户 2026-12-27）：自定义角色本身没有「小恶魔传位」和「僵怖假死」能力 ----
+//     这两项是内置角色自身能力、不是通用恶魔击杀派生，所以即使归因为恶魔能力也不得触发：
+//     本路径不调 BOTC_ZombuulFake、不调 BOTC_DemonGoneCheck，并且 g_deadType 固定 -1（不落内置死因行），
+//     其它路径读到这一格也不会把它当成「小恶魔那一刀」。
 //   kind 0 / 2 / 3 在本版仍然只写标记：复活留 V5、醉酒中毒留 V6。
 //==================================================================================================
 bool BOTC_SeatHasCustomDeathTok (int q) {
@@ -50060,24 +50071,80 @@ bool BOTC_SeatHasCustomDeathTok (int q) {
     return false;
 }
 
-// 落账：夜间只登记待公布（天亮队列统一公开），白天当场公开；死因一律 byDemon = 0（D1）。
+// 这枚自定义 token 绑定的角色是不是「自定义恶魔」（阵营 3 = 恶魔）。
+//   g_tokBindRole 只对 301..500 的玩家自定义角色赋值；绑定角色被删 / 槽位被释放时按「不是恶魔」处理。
+bool BOTC_CustomTokBoundDemon (int t) {
+    int r;
+    r = BOTC_TokBindRoleOf(t);
+    if (!BOTC_RoleIdValid(r)) {
+        return false;
+    }
+    return BOTC_RoleTeam(r) == 3;
+}
+
+// 落账：夜间只登记待公布（天亮队列统一公开），白天当场公开。
+//   死因归因（用户 2026-12-27 口径）：看这枚 token 绑定的自定义角色是不是恶魔 ----
+//     · 绑定自定义恶魔（阵营 3）→ byDemon = 1：按「恶魔能力造成」记，报丧女妖 / 贤者 / 祖母
+//       这些现有恶魔击杀派生照常触发；
+//     · 非恶魔绑定 → byDemon = 0：夜间「夜间 · 其他」、白天「白天 · 非恶魔」，不触发恶魔击杀派生。
+//   保护（用户 2026-12-27 口径）：僧侣（9）/ 士兵（11）只挡「绑定自定义恶魔」这一次死亡；
+//     非恶魔 token 不被它们保护。其它免死 / 保护沿用 V4 口径：只给说书人提示，不硬拦。
+//   本版仍不接僵怖假死 / 恶魔传位 / 判胜：与 V4 原口径一致，一律旁路。
 void BOTC_CustomDeathTokApply (int q, int t) {
     int kind;
+    int by;
     int row;
     string blk;
     if (q < 2 || q > 13) {
         return;                           // 说书人自己那一格不参与生死（与内置死亡 token 入口同口径）
     }
-    // 【死亡标记互斥】同一格只保留这一枚死亡标记：内置死亡 token / 其它自定义死亡 token 一起撤掉。
-    BOTC_DeathTokClearOthers((g_teller * 14) + q, t, false);
+    if (!BOTC_TokGet(g_teller, q, t)) {
+        return;                           // 标记已经撤掉 / 已经转移到别人身上：这次落账作废
+    }
+    // 【死因归因】（用户 2026-12-27）：绑定的自定义角色是恶魔才算「恶魔能力造成」。
+    by = 0;
+    if (BOTC_CustomTokBoundDemon(t)) {
+        by = 1;
+    }
     kind = c_tokKindDeath;
     if (!g_isNight) {
-        kind = 2;                         // 白天记的那一份按「白天 · 非恶魔」落账
+        kind = 2;                         // 白天记的那一份按「白天」落账
     }
-    row = BOTC_DeathRowOf(kind, 0);
-    g_deadKind[q] = g_deathKind[row];
-    g_deadByDemon[q] = 0;                 // 自定义死亡没有真实来源角色，绝不算恶魔击杀
-    g_deadType[q] = row;
+    row = BOTC_DeathRowOf(kind, by);
+    // 【死亡标记互斥】同一格只保留这一枚死亡标记：内置死亡 token / 其它自定义死亡 token 一起撤掉。
+    BOTC_DeathTokClearOthers((g_teller * 14) + q, t, false);
+    // 【士兵（11）】（用户 2026-12-27 口径）：只有「绑定的自定义角色是恶魔」才免疫这次死亡。
+    if (by == 1 && BOTC_AbilityWorks(q, 11)) {
+        BOTC_TokSet(g_teller, q, t, false);   // 保护生效：这次死亡不成立，刚放上的标记一起撤掉
+        BOTC_PmStore(g_teller, "【自定义 token】" + BOTC_NameStr(q) + " 是士兵，免疫恶魔的「" + g_tokName[t] + "」→ 这次死亡不生效。");
+        BOTC_GrimRender(g_teller);
+        return;
+    }
+    // 【僧侣（9）】（用户 2026-12-27 口径）：BOTC_DeathBlocker 里的僧侣分支只认 byDemon == 1，
+    //   所以非恶魔 token 天然不会被它挡；命中时这次死亡直接不成立。
+    blk = BOTC_DeathBlocker(q, kind, by, false);
+    if (blk == "保护（僧侣）") {
+        BOTC_TokSet(g_teller, q, t, false);
+        BOTC_PmStore(g_teller, "【自定义 token】" + BOTC_NameStr(q) + " 带着【保护（僧侣）】→ 这次死亡不生效。");
+        BOTC_GrimRender(g_teller);
+        return;
+    }
+    // 【其它免死 / 保护】（用户 2026-09-19 口径）：与内置死亡 token 一样只提示、不硬拦。
+    if (blk != "") {
+        BOTC_PmStore(g_teller, "【提示】" + BOTC_NameStr(q) + " 现在带着【" + blk + "】，按规则这次死亡不该生效 ---- 你仍可以照记。");
+    }
+    // 【镇长替死（12）】（用户 2026-12-27 口径）：与内置死亡 token 同一条通道 ---- 夜间死因先挂起，
+    //   说书人答【是】就点一个人替他死（标记原样转移），答【否】再重放这条自定义路径。
+    if (kind == 1 && BOTC_MayorTakeOver(q, row, by, -1, 0, false, -1)) {
+        g_mayorAskCTok = t;
+        BOTC_GrimRender(g_teller);
+        return;
+    }
+    g_deadKind[q] = kind;
+    g_deadByDemon[q] = by;                // 归因以这枚 token 为准（表里没有「自定义恶魔」那一行）
+    // 【固定不落内置死因行】（用户 2026-12-27 硬约束）：g_deadType 保持 -1，
+    //   BOTC_DemonGoneCheck 那条 g_deathImp[g_deadType] 闸门就永远不会为这一格打开（不传位）。
+    g_deadType[q] = -1;
     if (g_deadKind[q] == 1) {
         g_deadNightNum[q] = g_nightNum;
         g_deadDay[q] = 0;
@@ -50087,12 +50154,12 @@ void BOTC_CustomDeathTokApply (int q, int t) {
         g_deadDay[q] = g_dayNum;
     }
     g_deadByCTok[q] = true;               // 死亡记录来源：自定义死亡 token（撤标 / 释放时据此清死）
-    // 【保护 / 免死提示】（用户 2026-09-19 口径）：与内置死亡 token 一样只提示、不硬拦。
-    blk = BOTC_DeathBlocker(q, g_deadKind[q], 0, false);
-    if (blk != "") {
-        BOTC_PmStore(g_teller, "【提示】" + BOTC_NameStr(q) + " 现在带着【" + blk + "】，按规则这次死亡不该生效 ---- 你仍可以照记。");
-    }
     BOTC_DeathTokTail(q, -1);             // 夜间 pending / 白天立即公开，与内置死亡 token 同一段收尾
+    // 【恶魔击杀派生 · 祖母（22）】（用户 2026-12-27 口径）：按恶魔能力归因时与真实夜刀同权，
+    //   孙子被杀 → 祖母一起死（BOTC_NanaLinkCheck 内部按毒醉 / 已死自行收口）。
+    if (by == 1) {
+        BOTC_NanaLinkCheck(q);
+    }
 }
 
 // 撤标：清掉这一格的自定义死亡标记；如果死亡记录就是它记下的，连记录一起清（= 复活）。
@@ -50829,14 +50896,16 @@ void BOTC_SyncDeathFromTokCore (int q, int t) {
         }
     }
     // 【落账收尾】（2026-12-26 V4）：农夫待处理 / 夜间待公布或白天当场公开 / 帽匠 / 报丧女妖 /
-    //   唱诗男孩 / 酒保 / 莽夫这一整段抽成 BOTC_DeathTokTail()，自定义死亡 token 走同一段，口径完全一致。
+    //   唱诗男孩 / 酒保 / 莽夫这一整段抽成 BOTC_DeathTokTail()，自定义死亡 token 走同一段；
+    //   唯一差别是唱诗男孩：内置按 token 查表，自定义（t < 0）按这一格记下的死因大类 / 归因判断。
     g_deadByCTok[q] = false;           // 记录已经由内置死亡 token 写，不再是自定义 token 记下的
     BOTC_DeathTokTail(q, t);
 }
 
 // 【死亡落账收尾】（2026-12-26 V4）：内置死亡 token 与自定义死亡 token 共用。
-//   t >= 0 = 内置死亡 token 槽（唱诗男孩「国王被恶魔杀」按这一格查表）；t < 0 = 自定义死亡 token，
-//   死亡类型表里没有对应条目，唱诗男孩那一段自然不会命中，不会误触发依赖恶魔击杀的链路。
+//   t >= 0 = 内置死亡 token 槽（唱诗男孩「国王被恶魔杀」按这一格查表）；
+//   t < 0 = 自定义死亡 token，死亡类型表里没有对应条目，改看这一格记下的死因大类 / 归因
+//   （2026-12-27 口径：绑定自定义恶魔 → byDemon = 1，唱诗男孩照常提醒；非恶魔绑定不触发）。
 void BOTC_DeathTokTail (int q, int t) {
     int k;
     // 【农夫（80）】：夜间死亡先记待处理，到农夫自己的夜序节点再弹选人面板。
@@ -50858,11 +50927,19 @@ void BOTC_DeathTokTail (int q, int t) {
     BOTC_BansheeAnnounce(q);
     // 【唱诗男孩（108）】（用户 2026-10-10）：这一格是国王、而且刚打的正是「夜间 · 恶魔杀」→ 提醒说书人
     if (BOTC_HasAbility(q, 104)) {
-        for (k = 0; k < g_deathN; k += 1) {
-            if (g_deathTok[k] != t) { continue; }
-            if (g_deathKind[k] != 1) { continue; }
-            if (g_deathByDemon[k] != 1) { continue; }
-            BOTC_ChoirboyCheck(q);
+        if (t < 0) {
+            // 【自定义死亡 token】（用户 2026-12-27）：没有内置死因行可查，按这一格记下的死因判断。
+            if (g_deadKind[q] == 1 && g_deadByDemon[q] == 1) {
+                BOTC_ChoirboyCheck(q);
+            }
+        }
+        else {
+            for (k = 0; k < g_deathN; k += 1) {
+                if (g_deathTok[k] != t) { continue; }
+                if (g_deathKind[k] != 1) { continue; }
+                if (g_deathByDemon[k] != 1) { continue; }
+                BOTC_ChoirboyCheck(q);
+            }
         }
     }
     BOTC_BartenderSync();          // 【酒保】非处决死亡 → 立即撤掉「醉酒（酒保）」196（用户 2026-11-11）
@@ -52984,6 +53061,8 @@ bool BOTC_DemonGoneCheck () {
         // 【只认小恶魔那一刀】（用户 2026-09-19）：以前写的是「kind == 1 && byDemon == 1」，
         //   那样普卡的毒杀（同属 死亡[夜间/恶魔]）也会弹传位面板 ---- 现在改成查 g_deathImp：
         //   只有打着「死亡（小恶魔）」那一条 token 死的，才走传位。
+        // 【自定义死亡 token 不放行】（用户 2026-12-27 硬约束）：传位是小恶魔自身的能力，
+        //   自定义角色默认没有这项能力，所以哪怕归因为「恶魔能力造成」也不走传位。
         if (g_deadType[demonSeat] >= 0 && g_deadType[demonSeat] < g_deathN && g_deathImp[g_deadType[demonSeat]] == 1) {
             // 自刀：场上只要有「能顶」的红唇女郎（活着 / 没中毒酒鬼 / 恶魔死后活人 ≥4）
             //   就必须是她顶上，不给说书人挑（用户 2026-09-19 改）；没有她才走传位
@@ -94083,6 +94162,7 @@ void BOTC_MayorClear () {
     g_mayorAskByDemon = 0;
     g_mayorUseTokPath = false;
     g_mayorAskTok = 0;
+    g_mayorAskCTok = 0;
     if (g_mayorDlg > 0) {
         DialogSetVisible(g_mayorDlg, PlayerGroupAll(), false);
     }
@@ -94097,7 +94177,12 @@ void BOTC_MayorResolveSelf () {
         return;
     }
     g_mayorBusy = true;
-    if (g_mayorUseTokPath) {
+    if (g_mayorAskCTok >= c_tokCustomMin) {
+        // 【自定义死亡 token】（用户 2026-12-27）：镇长自己死 → 重放这一枚自定义 token 的落账。
+        //   g_mayorBusy 已经是 true，BOTC_MayorCanAsk 会拒绝再次挂起，不会递归弹窗。
+        BOTC_CustomDeathTokApply(q, g_mayorAskCTok);
+    }
+    else if (g_mayorUseTokPath) {
         BOTC_SyncDeathFromTok(q, g_mayorAskTok);
     }
     else {
@@ -94150,14 +94235,32 @@ void BOTC_MayorVictimAt (int v) {
     }
     // 【镇长选择无法死亡的玩家 = 不建议】（用户 2026-12-11）：替死目标必须真的会死。
     //   原来的死亡是恶魔刀（byDemon），这里按同一口径预检；免死目标（士兵 / 僧侣 / 旅店老板 / 水手等）换一个人。
-    if (!BOTC_NightDeathSure(v, true)) {
-        BOTC_Notice(g_teller, "这个人今晚不会死，换一个能替他死的人。");
-        return;
+    //   【自定义死亡 token】（用户 2026-12-27）：僧侣 / 士兵只在「绑定自定义恶魔」时才保护，
+    //   自定义死亡按这次真正的归因预检；内置死亡那一支口径不变。
+    if (g_mayorAskCTok >= c_tokCustomMin) {
+        if (!BOTC_NightDeathSure(v, g_mayorAskByDemon == 1)) {
+            BOTC_Notice(g_teller, "这个人今晚不会死，换一个能替他死的人。");
+            return;
+        }
+    }
+    else {
+        if (!BOTC_NightDeathSure(v, true)) {
+            BOTC_Notice(g_teller, "这个人今晚不会死，换一个能替他死的人。");
+            return;
+        }
     }
     g_mayorPick = false;
     BOTC_BigHintHide(g_teller);
     g_mayorBusy = true;
-    BOTC_MarkDeathRowTok(v, g_mayorAskRow, g_mayorAskTok, false);   // 替死：把**同一个**死亡 token 原样转移过去
+    if (g_mayorAskCTok >= c_tokCustomMin) {
+        // 【自定义死亡 token】（用户 2026-12-27）：把这一枚标记原样转移到替死者，再按自定义死亡落账。
+        BOTC_TokSet(g_teller, q, g_mayorAskCTok, false);
+        BOTC_TokSet(g_teller, v, g_mayorAskCTok, true);
+        BOTC_CustomDeathTokApply(v, g_mayorAskCTok);
+    }
+    else {
+        BOTC_MarkDeathRowTok(v, g_mayorAskRow, g_mayorAskTok, false);   // 替死：把**同一个**死亡 token 原样转移过去
+    }
     if (BOTC_SeatDead(v) && g_goonChosenBy[v] != 0) {
         BOTC_GoonRelease(v);          // 【莽夫死亡】醉酒（莽夫）61 随之消失（用户 2026-11-13）
     }

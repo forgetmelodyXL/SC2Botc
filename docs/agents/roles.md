@@ -150,9 +150,15 @@
 - 自定义 token 死亡自动化（2026-12-26 V4，只接 kind 1）：放置后与内置死亡 token 同权 ——
   夜间放置只登记待公布（`g_deadPending`），天亮进入死亡队列统一公开一次（红叉 + 死讯 + 记录）；
   白天放置当场公开；当夜不再被【唤醒下一个】列出（`act == 4` 的死亡触发能力仍唤醒）。
-  死因口径固定 `byDemon = 0`：夜间「夜间 · 其他」、白天「白天 · 非恶魔」，
-  不写 `g_deathTok` / `g_deathN` / `g_roleDeathTok`，也不写「死于今日（僵怖 / 教父）」标记，
-  所以小恶魔自刀传位（`g_deathImp`）、教父、唱诗男孩这些依赖恶魔击杀的链路不会误触发。
+  死因归因（2026-12-27 口径）看 token 绑定的自定义角色（`BOTC_CustomTokBoundDemon()`）：
+  绑定角色阵营 = 恶魔（3）→ `byDemon = 1`，按「恶魔能力造成」记，报丧女妖 / 贤者 / 唱诗男孩 / 祖母
+  这些现有恶魔击杀派生照常触发；非恶魔绑定 → `byDemon = 0`，它们一律不触发。
+  `g_deadType` 固定 `-1`，不写 `g_deathTok` / `g_deathN` / `g_roleDeathTok`，也不写「死于今日（僵怖 / 教父）」标记，
+  所以内置「小恶魔那一刀」闸门（`g_deathImp[g_deadType]`）永远不会为自定义死亡打开。
+  【硬约束】自定义角色没有「小恶魔传位」和「僵怖假死」能力：即使 `byDemon = 1` 也不传位、不进假死，
+  本路径不调 `BOTC_ZombuulFake()` / `BOTC_DemonGoneCheck()`。
+  保护只放行僧侣（9）与士兵（11），且只在 `byDemon = 1` 时生效（挡住即撤标、不落死亡）；
+  镇长（12）替死走 `BOTC_MayorTakeOver()`，挂起状态存 `g_mayorAskCTok`，答【是】把同一枚标记转移给替死者。
   入口统一走 `BOTC_TokCustomToggle()` → `BOTC_CustomTokApply()`（按 `BOTC_TokKindOf` 分派），
   落账 `BOTC_CustomDeathTokApply()`，清死 `BOTC_CustomDeathTokClear()`；判定收口在
   `BOTC_SeatHasCustomDeathTok()`（`BOTC_SeatDead()` 末尾 + 天亮队列 ③ 兜底扫描），

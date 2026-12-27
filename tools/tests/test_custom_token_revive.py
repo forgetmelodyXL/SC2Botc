@@ -271,6 +271,7 @@ class ReviveHarness:
             self.scope[name] = Array(14, name)
         for seat in range(14):
             self.scope["g_who"].set(seat, seat)
+        self.scope["g_mayorAskCTok"] = 0          # 【V4 派生】释放时清掉挂起中的自定义死亡
         self.scope["g_mark"] = Array(196, "g_mark")
         self.scope["g_roleAct"] = Array(200, "g_roleAct")
         self.scope["g_roleAct"].set(0, 1)          # 默认角色：夜晚主动
@@ -294,6 +295,10 @@ class ReviveHarness:
             "BOTC_LivingCorpseCountsAlive": lambda q: False,
             "BOTC_DeathRowOf": self.death_row_of,
             "BOTC_DeathBlocker": lambda q, kind, by, ig: "",
+            # 本文件只测「死亡 / 复活两档互不干扰」：绑定角色一律按非恶魔，不触发恶魔击杀派生。
+            "BOTC_CustomTokBoundDemon": lambda t: False,
+            "BOTC_MayorTakeOver": lambda q, row, by, sr, src, tp, tok: False,
+            "BOTC_NanaLinkCheck": lambda q: None,
             "BOTC_PublicDead": lambda q: bool(self.scope["g_deadShown"].get(q)),
             "BOTC_PublishDeathNow": self.publish,
             "BOTC_ClearDeath": self.clear_death,

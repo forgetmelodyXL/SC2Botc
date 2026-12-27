@@ -1,14 +1,18 @@
-"""自定义 token 方案 V4：死亡能力自动化（2026-12-26）。
+"""自定义 token 方案 V4：死亡能力自动化（2026-12-26，2026-12-27 派生口径修订）。
 
-V4 只接「死亡」这一档（kind 1），口径与内置死亡 token 完全一致：
+V4 只接「死亡」这一档（kind 1），口径与内置死亡 token / 真实死亡一致：
   1. 夜间放置：当夜不再被【唤醒下一个】列出（act == 4 的死亡触发能力仍唤醒），
      天亮进入死亡队列只公开一次（红叉 + 死讯 + 记录）。
   2. 白天放置：当场公开死亡；重复落账不会重复播报。
   3. 与内置死亡 token 互斥：两种放置顺序都只保留一枚，两边一起清。
-  4. 死因口径（方案 D1）：一律 byDemon = 0 —— 夜间「夜间 · 其他」、白天「白天 · 非恶魔」，
-     小恶魔自刀传位 / 教父「外来者死于今日」/ 唱诗男孩「国王被恶魔杀」都不会误触发。
-  5. 撤销 / 分配释放：连死亡记录一起清掉（等于复活），不留「没有标记支撑的死讯」。
-  6. kind 0 / 2 / 3 本版仍然只写标记（复活留 V5、醉酒中毒留 V6）。
+  4. 死因归因（用户 2026-12-27 口径）：按 token 绑定的自定义角色判 ----
+     绑定自定义恶魔（阵营 3）→ byDemon = 1，走恶魔击杀派生；否则 byDemon = 0，
+     夜间「夜间 · 其他」、白天「白天 · 非恶魔」，不触发恶魔击杀派生。
+  5. 保护与派生（用户 2026-12-27 口径）：落账统一走真实死亡入口 BOTC_MarkDeathQuietSrc，
+     僵怖假死 / 镇长替死 / 僧侣（仅恶魔绑定）/ 士兵（仅恶魔绑定）都会生效；
+     落账后再跑 BOTC_DeathTokTail 与 BOTC_DemonGoneCheck（受害者死亡派生）。
+  6. 撤销 / 分配释放：连死亡记录一起清掉（等于复活），不留「没有标记支撑的死讯」。
+  7. kind 0 / 2 / 3 本版仍然只写标记（复活留 V5、醉酒中毒留 V6）。
 
 行为用例在 galaxy_lite 里执行脚本的真实函数体；接线用结构断言锁定。
 """
@@ -67,6 +71,7 @@ REAL = (
     "BOTC_SettledDead",
     "BOTC_CanWakeAt",
     "BOTC_CustomTokApply",
+    "BOTC_CustomTokBoundDemon",
     "BOTC_CustomDeathTokApply",
     "BOTC_CustomDeathTokClear",
     "BOTC_DeathTokTail",
@@ -266,6 +271,18 @@ class DeathHarness:
         self.scope["g_mark"] = Array(196, "g_mark")
         self.scope["g_roleAct"] = Array(200, "g_roleAct")
         self.scope["g_roleAct"].set(0, 1)          # 默认角色：夜晚主动
+        # 【V4 派生口径】绑定角色的阵营表（3 = 恶魔）、保护与镇长替死的可控替身
+        self.scope["g_roleTeam"] = int_array(1001, "g_roleTeam", 0)
+        self.scope["g_mayorHold"] = False
+        self.scope["g_mayorAskQ"] = 0
+        self.scope["g_mayorAskCTok"] = 0
+        self.soldier_seats: set[int] = set()       # BOTC_AbilityWorks(q, 11) 为真的座位
+        self.monk_seats: set[int] = set()          # 带着「保护（僧侣）」的座位
+        self.blocker_other = ""                    # 其它免死：只提示、不硬拦
+        self.mayor_seat = 0                        # 会挂起镇长替死的座位
+        self.mayor_calls: list[tuple[int, int, int]] = []
+        self.abilities: set[tuple[int, int]] = set()   # BOTC_HasAbility(q, r) 为真的组合
+        self.nana_calls: list[int] = []
         self.scope["g_exoBlock"] = 0
         self.scope["g_exoNight"] = 0
         self.scope["g_summonerDone"] = False
@@ -286,11 +303,20 @@ class DeathHarness:
             "BOTC_LivingCorpseCountsAlive": lambda q: False,
             "BOTC_PendingRevive": lambda q: False,
             "BOTC_DeathRowOf": self.death_row_of,
-            "BOTC_DeathBlocker": lambda q, kind, by, ig: "",
+            "BOTC_DeathBlocker": self.death_blocker,
+            "BOTC_TokBindRoleOf": lambda t: int(self.scope["g_tokBindRole"].get(t)),
+            "BOTC_RoleTeam": self.role_team,
+            "BOTC_AbilityWorks": self.ability_works,
+            "BOTC_MayorTakeOver": self.mayor_takeover,
+            # 【硬约束】自定义死亡不得走内置角色的传位 / 判胜：真被调用就直接让用例失败。
+            "BOTC_DemonGoneCheck": self.forbidden_demon_gone,
+            "BOTC_CheckWin": self.forbidden_check_win,
+            "BOTC_ZombuulFake": self.forbidden_zombuul_fake,
+            "BOTC_NanaLinkCheck": lambda q: self.nana_calls.append(q),
             "BOTC_PublicDead": lambda q: bool(self.scope["g_deadShown"].get(q)),
             "BOTC_PublishDeathNow": self.publish,
             "BOTC_ClearDeath": self.clear_death,
-            "BOTC_HasAbility": lambda q, r: False,
+            "BOTC_HasAbility": lambda q, r: (q, r) in self.abilities,
             "BOTC_KeepsAbilityAlive": lambda q: False,
             "BOTC_IsLunatic": lambda q: False,
             "BOTC_SomeoneDiedToday": lambda: False,
@@ -377,6 +403,36 @@ class DeathHarness:
                 return row
         return 0
 
+    # ── 保护 / 镇长替死 / 硬约束闸门的替身 ─────────────────────
+    def role_team(self, r: int) -> int:
+        if r < 0 or r >= 1001:
+            return -1
+        return int(self.scope["g_roleTeam"].get(r))
+
+    def ability_works(self, q: int, r: int) -> bool:
+        """只模拟士兵（11）：本元素用例里其余能力一律按不生效。"""
+        return r == 11 and q in self.soldier_seats
+
+    def death_blocker(self, q: int, kind: int, by: int, ignore: bool) -> str:
+        """与脚本同口径的最小实现：僧侣只在 byDemon == 1 时挡，其余免死走可配置项。"""
+        if by == 1 and q in self.monk_seats:
+            return "保护（僧侣）"
+        return self.blocker_other
+
+    def mayor_takeover(self, q: int, row: int, by: int, src_role: int, src: int,
+                       tok_path: bool, tok: int) -> bool:
+        self.mayor_calls.append((q, row, by))
+        return q == self.mayor_seat
+
+    def forbidden_demon_gone(self):
+        raise AssertionError("自定义死亡不得走 BOTC_DemonGoneCheck（内置传位闸门）")
+
+    def forbidden_check_win(self) -> None:
+        raise AssertionError("自定义死亡不得在 V4 路径里判胜负")
+
+    def forbidden_zombuul_fake(self, q: int) -> bool:
+        raise AssertionError("自定义死亡不得走 BOTC_ZombuulFake（僵怖假死是内置角色能力）")
+
     def _make(self, name: str):
         def call(*args):
             interp = Interpreter(self.scope, self.funcs, lenient=False)
@@ -390,17 +446,21 @@ class DeathHarness:
         return self.funcs[name](*args)
 
     # ── 场景准备 ───────────────────────────────────────────────
-    def assign(self, kinds) -> None:
-        """按顺序分配自定义 token（下标 0 起 = 256 起），kinds = 每枚的能力档。"""
+    def assign(self, kinds, bind_role=301) -> None:
+        """按顺序分配自定义 token（下标 0 起 = 256 起），kinds = 每枚的能力档。
+
+        bind_role 可以是单个角色 ID，也可以是与 kinds 等长的列表（用来区分恶魔 / 非恶魔绑定）。
+        """
         for index, kind in enumerate(kinds):
             token = CUSTOM + index
+            role = bind_role if isinstance(bind_role, int) else bind_role[index]
             self.scope["g_tokName"].set(token, f"自定义{index}")
             self.scope["g_tokShort"].set(token, f"自{index}")
             self.scope["g_tokIcon"].set(token, "botc_role301.dds")
-            self.scope["g_tokRole"].set(token, 301)
-            self.scope["g_tokBindRole"].set(token, 301)
+            self.scope["g_tokRole"].set(token, role)
+            self.scope["g_tokBindRole"].set(token, role)
             self.scope["g_tokKind"].set(token, kind)
-            self.scope["g_cTokAlloc"].set(index, 301)
+            self.scope["g_cTokAlloc"].set(index, role)
         self.scope["g_cTokN"] = len(kinds)
 
     def toggle(self, seat: int, token: int) -> None:
@@ -531,7 +591,7 @@ class WakeAndStatusTests(unittest.TestCase):
 
 
 class AttributionTests(unittest.TestCase):
-    """③ 死因归因：byDemon 恒 0，不误触发依赖恶魔击杀的链路。"""
+    """③ 死因归因：非恶魔绑定一律 byDemon = 0，不误触发依赖恶魔击杀的链路。"""
 
     def setUp(self) -> None:
         self.h = DeathHarness()
@@ -541,10 +601,9 @@ class AttributionTests(unittest.TestCase):
         self.h.scope["g_isNight"] = True
         self.h.toggle(SEAT, CUSTOM)
         self.assertEqual(int(self.h.scope["g_deadByDemon"].get(SEAT)), 0)
-        row = int(self.h.scope["g_deadType"].get(SEAT))
-        self.assertEqual(DEATH_KINDS[row], 1)                  # 夜间
-        self.assertNotEqual(DEATH_BY_DEMON[row], 1)            # 不是恶魔那一行
-        self.assertEqual(DEATH_IMP[row], 0)                    # 小恶魔自刀传位的条件不成立
+        self.assertEqual(int(self.h.scope["g_deadKind"].get(SEAT)), 1)   # 夜间
+        # 自定义死亡不落内置死因行：传位闸门读的就是 g_deadType，-1 永远不匹配
+        self.assertEqual(int(self.h.scope["g_deadType"].get(SEAT)), -1)
         self.assertEqual(self.h.choirboy, [])                  # 唱诗男孩不触发
         self.assertEqual(self.h.builtin_tokens_on(SEAT), [])   # 不写任何内置死亡标记
 
@@ -552,8 +611,8 @@ class AttributionTests(unittest.TestCase):
         self.h.scope["g_isNight"] = False
         self.h.toggle(SEAT, CUSTOM)
         self.assertEqual(int(self.h.scope["g_deadByDemon"].get(SEAT)), 0)
-        row = int(self.h.scope["g_deadType"].get(SEAT))
-        self.assertEqual(DEATH_KINDS[row], 2)                  # 白天 · 非恶魔
+        self.assertEqual(int(self.h.scope["g_deadKind"].get(SEAT)), 2)   # 白天
+        self.assertEqual(int(self.h.scope["g_deadType"].get(SEAT)), -1)
         self.assertEqual(self.h.choirboy, [])
         # 不写「死于今日」57 / 「死于今日（教父）」56，也不写处决 / 恶魔那一格
         self.assertEqual(self.h.builtin_tokens_on(SEAT), [])
@@ -699,24 +758,229 @@ class WiringTests(unittest.TestCase):
         self.assertNotIn("c_tokKindRevive", apply_body)
         self.assertNotIn("c_tokKindImpair", apply_body)
 
-    def test_custom_death_apply_uses_generic_rows_only(self) -> None:
+    def test_custom_death_apply_keeps_only_the_three_derivatives(self) -> None:
         body = masked_body("BOTC_CustomDeathTokApply")
-        self.assertIn("BOTC_DeathRowOf(kind, 0)", body)
-        self.assertIn("g_deadByDemon[q] = 0;", body)
+        # ① 归因看绑定的自定义角色（恶魔 → byDemon = 1），不再写死 0
+        self.assertIn("BOTC_CustomTokBoundDemon(t)", body)
+        self.assertIn("by = 1;", body)
+        # ② 镇长替死与内置死亡 token 同一条通道
+        self.assertIn("BOTC_MayorTakeOver(q, row, by, -1, 0, false, -1)", body)
+        # ③ 僧侣 / 士兵：士兵显式判，僧侣走 BOTC_DeathBlocker（只认 byDemon == 1）
+        self.assertIn("if (by == 1 && BOTC_AbilityWorks(q, 11))", body)
+        self.assertIn("BOTC_DeathBlocker(q, kind, by, false)", body)
+        self.assertIn('if (blk == "保护（僧侣）")', code_body("BOTC_CustomDeathTokApply"))
         self.assertIn("g_deadByCTok[q] = true;", body)
         self.assertIn("BOTC_DeathTokTail(q, -1);", body)
-        # 只读死亡类型表取大类，不写 g_deathTok / g_deathN / g_roleDeathTok（不新增死因大类）
-        self.assertIn("g_deadKind[q] = g_deathKind[row];", body)
-        for forbidden in ("g_deathTok", "g_deathN", "g_roleDeathTok", "g_deathKind[row] ="):
+        # 恶魔击杀派生：祖母联动只在恶魔归因时跑
+        self.assertIn("if (by == 1) {", body)
+        self.assertIn("BOTC_NanaLinkCheck(q);", body)
+        # 不新增死因大类：只读死亡表取大类，不写 g_deathTok / g_deathN / g_roleDeathTok
+        for forbidden in ("g_deathTok", "g_deathN", "g_roleDeathTok"):
             with self.subTest(symbol=forbidden):
                 self.assertNotIn(forbidden, body)
+        # 硬约束：不碰内置角色的传位 / 僵怖假死 / 判胜
+        for forbidden in ("BOTC_ZombuulFake", "BOTC_DemonGoneCheck", "BOTC_CheckWin",
+                          "BOTC_MarkDeathQuietSrc", "BOTC_MarkDeathRowTok"):
+            with self.subTest(symbol=forbidden):
+                self.assertNotIn(forbidden, body)
+
+    def test_protection_marks_are_reverted_when_death_blocked(self) -> None:
+        body = masked_body("BOTC_CustomDeathTokApply")
+        # 士兵 / 僧侣挡住时要把刚放上的标记撤掉，否则 BOTC_SeatDead 会靠标记判成死
+        soldier = body[body.index("BOTC_AbilityWorks(q, 11)") : body.index("BOTC_DeathBlocker(q, kind, by, false)")]
+        self.assertIn("BOTC_TokSet(g_teller, q, t, false);", soldier)
+        raw = code_body("BOTC_CustomDeathTokApply")
+        monk = raw[raw.index('if (blk == "保护（僧侣）")') : raw.index('if (blk != "")')]
+        self.assertIn("BOTC_TokSet(g_teller, q, t, false);", monk)
 
     def test_tail_is_shared_with_builtin_path(self) -> None:
         body = masked_body("BOTC_DeathTokTail")
         self.assertIn("g_deadPending[q] = true;", body)
         self.assertIn("BOTC_PublishDeathNow(q);", body)
         self.assertIn("&& g_deadKind[q] == 1", body)          # 农夫仍只认夜间死亡
-        self.assertIn("if (g_deathTok[k] != t) { continue; }", body)   # 唱诗男孩按 token 匹配，t < 0 不会命中
+        self.assertIn("if (g_deathTok[k] != t) { continue; }", body)   # 内置死亡 token 仍按 token 查表
+        # 自定义死亡（t < 0）没有内置死因行：唱诗男孩改按这一格记下的死因大类 / 归因判断
+        self.assertIn("if (t < 0) {", body)
+        self.assertIn("g_deadKind[q] == 1 && g_deadByDemon[q] == 1", body)
+
+
+# 绑定角色：401 = 自定义恶魔（阵营 3），400 = 自定义非恶魔（阵营 0）
+DEMON_ROLE = 401
+PLAIN_ROLE = 400
+
+
+class DemonAttributionTests(unittest.TestCase):
+    """⑦ 归因：只有「绑定自定义恶魔」才按恶魔能力造成，才触发恶魔击杀派生。"""
+
+    def setUp(self) -> None:
+        self.h = DeathHarness()
+        self.h.assign([1, 1], bind_role=[DEMON_ROLE, PLAIN_ROLE])
+        self.h.scope["g_roleTeam"].set(DEMON_ROLE, 3)
+        self.h.scope["g_roleTeam"].set(PLAIN_ROLE, 0)
+        self.h.scope["g_isNight"] = True
+
+    def test_demon_bound_token_is_demon_kill(self) -> None:
+        self.h.toggle(SEAT, CUSTOM)
+        self.assertEqual(int(self.h.scope["g_deadByDemon"].get(SEAT)), 1)
+        self.assertEqual(int(self.h.scope["g_deadKind"].get(SEAT)), 1)
+        # 贤者（59）醒来要的两条前提：被恶魔杀 + 死亡夜 = 今晚
+        self.assertEqual(int(self.h.scope["g_deadNightNum"].get(SEAT)), int(self.h.scope["g_nightNum"]))
+        self.assertTrue(self.h.seat_dead(SEAT))
+        self.assertEqual(self.h.nana_calls, [SEAT])          # 恶魔击杀派生（祖母联动）照常触发
+
+    def test_plain_bound_token_is_not_demon_kill(self) -> None:
+        self.h.toggle(OTHER_SEAT, CUSTOM + 1)
+        self.assertEqual(int(self.h.scope["g_deadByDemon"].get(OTHER_SEAT)), 0)
+        self.assertEqual(self.h.nana_calls, [])              # 不触发恶魔击杀派生
+        self.assertTrue(self.h.seat_dead(OTHER_SEAT))        # 但死亡本身照常成立
+
+    def test_day_death_keeps_attribution(self) -> None:
+        self.h.scope["g_isNight"] = False
+        self.h.toggle(SEAT, CUSTOM)
+        self.assertEqual(int(self.h.scope["g_deadKind"].get(SEAT)), 2)     # 白天
+        self.assertEqual(int(self.h.scope["g_deadByDemon"].get(SEAT)), 1)  # 仍是恶魔能力造成
+        self.assertEqual(int(self.h.scope["g_deadDay"].get(SEAT)), int(self.h.scope["g_dayNum"]))
+
+    def test_soldier_immune_only_for_demon_binding(self) -> None:
+        self.h.soldier_seats.add(SEAT)
+        self.h.soldier_seats.add(OTHER_SEAT)
+        self.h.toggle(SEAT, CUSTOM)                     # 恶魔绑定 → 士兵免疫
+        self.assertFalse(self.h.seat_dead(SEAT))
+        self.assertEqual(self.h.custom_marks_on(SEAT), [])                 # 保护生效：标记撤掉
+        self.assertTrue(any("士兵" in text for _, text in self.h.pms))
+        self.h.toggle(OTHER_SEAT, CUSTOM + 1)           # 非恶魔绑定 → 士兵不免疫
+        self.assertTrue(self.h.seat_dead(OTHER_SEAT))
+
+    def test_monk_protection_only_for_demon_binding(self) -> None:
+        self.h.monk_seats.add(SEAT)
+        self.h.monk_seats.add(OTHER_SEAT)
+        self.h.toggle(OTHER_SEAT, CUSTOM + 1)           # 非恶魔绑定：僧侣不挡
+        self.assertTrue(self.h.seat_dead(OTHER_SEAT))
+        self.h.toggle(SEAT, CUSTOM)                     # 恶魔绑定：僧侣挡住
+        self.assertFalse(self.h.seat_dead(SEAT))
+        self.assertEqual(self.h.custom_marks_on(SEAT), [])
+        self.assertFalse(bool(self.h.scope["g_deadByCTok"].get(SEAT)))
+
+    def test_choirboy_only_for_demon_binding(self) -> None:
+        self.h.abilities.add((SEAT, 104))          # 唱诗男孩（108）在场上
+        self.h.abilities.add((OTHER_SEAT, 104))
+        self.h.toggle(SEAT, CUSTOM)                # 恶魔绑定 → 国王被恶魔杀，提醒说书人
+        self.assertEqual(self.h.choirboy, [SEAT])
+        self.h.toggle(OTHER_SEAT, CUSTOM + 1)      # 非恶魔绑定 → 不提醒
+        self.assertEqual(self.h.choirboy, [SEAT])
+
+    def test_other_immunity_is_only_a_notice(self) -> None:
+        self.h.blocker_other = "不会死亡（水手）"
+        self.h.toggle(SEAT, CUSTOM)
+        self.assertTrue(self.h.seat_dead(SEAT))         # 沿用 V4 口径：只提示，不硬拦
+        self.assertTrue(any("不会死亡（水手）" in text for _, text in self.h.pms))
+        self.assertFalse(any("不生效" in text for _, text in self.h.pms))
+
+
+class NoBuiltinAbilityLeakTests(unittest.TestCase):
+    """⑧ 硬约束：自定义角色自身没有「小恶魔传位」和「僵怖假死」能力，V4 路径不得放行。"""
+
+    def setUp(self) -> None:
+        self.h = DeathHarness()
+        self.h.assign([1], bind_role=DEMON_ROLE)
+        self.h.scope["g_roleTeam"].set(DEMON_ROLE, 3)
+        self.h.scope["g_isNight"] = True
+
+    def test_custom_death_never_records_builtin_death_row(self) -> None:
+        # 座位真身是小恶魔（21），归因也是恶魔，但 g_deadType 必须保持 -1：
+        #   BOTC_DemonGoneCheck 的传位闸门读的就是这一格，-1 永远不匹配。
+        self.h.scope["g_mark"].set((TELLER * 14) + SEAT, 22)
+        self.h.toggle(SEAT, CUSTOM)
+        self.assertTrue(self.h.seat_dead(SEAT))
+        self.assertEqual(int(self.h.scope["g_deadByDemon"].get(SEAT)), 1)
+        self.assertEqual(int(self.h.scope["g_deadType"].get(SEAT)), -1)
+
+    def test_zombuul_seat_dies_without_fake(self) -> None:
+        # 座位真身是僵怖（43）：自定义死亡直接落账，不消耗假死、不写待公布假死
+        self.h.scope["g_mark"].set((TELLER * 14) + SEAT, 44)
+        self.h.toggle(SEAT, CUSTOM)
+        self.assertTrue(self.h.seat_dead(SEAT))
+        self.assertFalse(bool(self.h.scope["g_zombFake"].get(SEAT)))
+        self.assertFalse(any("假死" in text for _, text in self.h.pms))
+
+    def test_succession_gate_is_untouched(self) -> None:
+        body = masked_body("BOTC_DemonGoneCheck")
+        self.assertIn("g_deathImp[g_deadType[demonSeat]] == 1", body)   # 内置闸门原样
+        self.assertNotIn("g_deadByCTok", body)
+        self.assertNotIn("BOTC_DeathImpBlade", body)
+
+    def test_custom_apply_never_calls_builtin_ability_hooks(self) -> None:
+        body = masked_body("BOTC_CustomDeathTokApply")
+        self.assertIn("g_deadType[q] = -1;", body)
+        for forbidden in ("BOTC_ZombuulFake", "BOTC_DemonGoneCheck", "BOTC_CheckWin"):
+            with self.subTest(symbol=forbidden):
+                self.assertNotIn(forbidden, body)
+
+
+class MayorAndProtectionTests(unittest.TestCase):
+    """⑨ 镇长替死：与内置死亡 token 同一条通道；标记与死亡记录的关系保持一致。"""
+
+    def setUp(self) -> None:
+        self.h = DeathHarness()
+        self.h.assign([1])
+        self.h.scope["g_isNight"] = True
+
+    def test_mayor_hold_keeps_mark_until_answer(self) -> None:
+        self.h.mayor_seat = SEAT
+        self.h.toggle(SEAT, CUSTOM)
+        self.assertEqual(int(self.h.scope["g_mayorAskCTok"]), CUSTOM)   # 记住是哪一枚自定义 token
+        self.assertTrue(self.h.marked(SEAT, CUSTOM))                   # 标记留着等回答
+        self.assertFalse(bool(self.h.scope["g_deadByCTok"].get(SEAT)))  # 还没落账
+        self.assertEqual(int(self.h.scope["g_deadType"].get(SEAT)), -1)
+        # 说书人答「否」：镇长自己死 → 重放自定义落账
+        self.h.mayor_seat = 0
+        self.h.call("BOTC_CustomDeathTokApply", SEAT, CUSTOM)
+        self.assertTrue(bool(self.h.scope["g_deadByCTok"].get(SEAT)))
+        self.assertTrue(self.h.seat_dead(SEAT))
+
+    def test_day_death_does_not_ask_mayor(self) -> None:
+        self.h.scope["g_isNight"] = False
+        self.h.mayor_seat = SEAT
+        self.h.toggle(SEAT, CUSTOM)
+        self.assertEqual(self.h.mayor_calls, [])         # 镇长只挡夜间死亡
+        self.assertTrue(self.h.seat_dead(SEAT))
+
+    def test_mayor_wiring_replays_custom_path(self) -> None:
+        victim = masked_body("BOTC_MayorVictimAt")
+        self.assertIn("BOTC_TokSet(g_teller, q, g_mayorAskCTok, false);", victim)
+        self.assertIn("BOTC_TokSet(g_teller, v, g_mayorAskCTok, true);", victim)
+        self.assertIn("BOTC_CustomDeathTokApply(v, g_mayorAskCTok);", victim)
+        resolve = masked_body("BOTC_MayorResolveSelf")
+        self.assertIn("g_mayorAskCTok >= c_tokCustomMin", resolve)
+        self.assertIn("BOTC_CustomDeathTokApply(q, g_mayorAskCTok);", resolve)
+        self.assertIn("g_mayorAskCTok = 0;", masked_body("BOTC_MayorClear"))
+        self.assertIn("g_mayorAskCTok = 0;", masked_body("BOTC_CustomTokRelease"))
+
+
+class DemonRevokeCleanupTests(unittest.TestCase):
+    """⑩ 撤标 / 换局：恶魔绑定那一份也要把死亡记录与挂起状态清干净。"""
+
+    def setUp(self) -> None:
+        self.h = DeathHarness()
+        self.h.assign([1], bind_role=DEMON_ROLE)
+        self.h.scope["g_roleTeam"].set(DEMON_ROLE, 3)
+        self.h.scope["g_isNight"] = True
+
+    def test_revoke_demon_death(self) -> None:
+        self.h.toggle(SEAT, CUSTOM)
+        self.assertTrue(self.h.seat_dead(SEAT))
+        self.h.toggle(SEAT, CUSTOM)
+        self.assertFalse(self.h.seat_dead(SEAT))
+        self.assertFalse(bool(self.h.scope["g_deadByCTok"].get(SEAT)))
+        self.assertEqual(int(self.h.scope["g_deadByDemon"].get(SEAT)), 0)
+
+    def test_release_clears_demon_death(self) -> None:
+        self.h.toggle(SEAT, CUSTOM)
+        self.h.call("BOTC_CustomTokRelease")
+        self.assertEqual(int(self.h.scope["g_cTokN"]), 0)
+        self.assertFalse(self.h.seat_dead(SEAT))
+        self.assertIn(SEAT, self.h.clear_calls)
+        self.assertEqual(int(self.h.scope["g_mayorAskCTok"]), 0)
 
 
 if __name__ == "__main__":
