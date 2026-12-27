@@ -46104,9 +46104,18 @@ void BOTC_QueueWakeInsert (int q, int refOrd, int newOrd) {
 }
 
 // 【全员追忆】：玩家只看四类占位身份，真实身份始终只在说书人那一行。
+//   ⚠ 遮罩边界（用户 2026-12-27 报「全员追忆配板期间发戏法师，玩家侧直接显示戏法师」）：
+//   旧守卫写成 `roleIdx >= 143` 就原样返回，把 147 以后的真实角色（149 戏法师、174 隐士、
+//   179..183、301+ 自定义角色，以及传奇 / 奇遇）整段漏出遮罩 —— 只有 143..146 这四张
+//   占位身份本身才该原样返回，其余角色一律按阵营映射；传奇 / 奇遇 / 未登记阵营不是
+//   玩家可玩角色，统一给「失忆的镇民」，绝不让玩家看到真实角色名。
 int BOTC_AmnesiaMaskRole (int roleIdx) {
     int team;
-    if (g_board != 13 || roleIdx < 0 || roleIdx >= 143) {
+    if (g_board != 13 || roleIdx < 0) {
+        return roleIdx;
+    }
+    // 占位身份本身就是玩家眼前那张卡，原样返回，不做二次映射。
+    if (roleIdx >= 143 && roleIdx <= 146) {
         return roleIdx;
     }
     // 认知覆盖按「他以为的身份」所属类别发占位卡，不能按真身类别。
@@ -46119,7 +46128,7 @@ int BOTC_AmnesiaMaskRole (int roleIdx) {
     if (team == 1) { return 144; }
     if (team == 2) { return 145; }
     if (team == 3) { return 146; }
-    return roleIdx;
+    return 143;                                           // 传奇 / 奇遇 / 未登记阵营：不给玩家看真实角色
 }
 
 // 【全员追忆】正式开始前（g_nightNum == 0）玩家自己那份魔典一律按阵营映射为四类占位身份；
