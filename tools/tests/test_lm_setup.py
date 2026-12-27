@@ -180,8 +180,10 @@ class LmSetupBehaviourTests(unittest.TestCase):
     def test_start_check_uses_setup_rule(self) -> None:
         body = function_body(self.clean, self.clean, "BOTC_StartCompCheck")
         self.assertIn("lmOn = BOTC_LmSetupOk();", body)
-        # 自定义剧本（板 7）与普通配板两条路径都走同一套判定 / 提示。
-        self.assertEqual(body.count("s = BOTC_LmStartErr();"), 2)
+        # 自定义剧本（板 7）与普通配板两条路径都走同一套判定 / 提示：
+        #   板 7 直接返回 BOTC_LmStartErr()，普通配板并入 err。
+        self.assertEqual(body.count("s = BOTC_LmStartErr();"), 1)
+        self.assertIn("return BOTC_LmStartErr();", body)
 
     def test_start_error_messages_are_readable(self) -> None:
         body = function_body(self.text, self.clean, "BOTC_LmStartErr")

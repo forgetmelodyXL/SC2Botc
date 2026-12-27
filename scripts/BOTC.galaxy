@@ -23157,14 +23157,16 @@ bool BOTC_OutsiderAllowMatch (int oc, int real, int maxOut, bool gf, bool bal, b
     return BOTC_OutsiderSetupMatch(oc - 1, real, maxOut, gf, bal, sent, huntsman);
 }
 
-// 【开局配板统一检测】（用户 2026-11-14）：点【游戏正式开始】时先验配比与特殊规则。
+// 【开局配板统一检测】（用户 2026-11-14）：验配比与特殊规则，只算结果、不发提示。
 //   身份一律读真值行的真身（BOTC_SeatRealRole）；认知偏差读魔典上显示的那张牌。
-//   任何一条不满足都只私聊 + 弹窗提醒说书人，不进入倒计时。
+//   返回空串 = 配板合规；否则返回说书人可读的全部原因（各项检测与文案不变）。
 //   【2026-12-16 修订】：四类认知偏差标记的放置检测改由 BOTC_CogTokenPlaceErr() 统一计算，
-//   随机配板阶段不再校验；本函数是唯一调用点，保证同一个问题只弹一次。
+//   随机配板阶段不再校验；本函数是唯一调用点，保证同一个问题只算一次。
 //   【2026-12-26 修订】：配板 / 摆位阶段对这五类（含「是隐士」179）完全不做合法性拦截，
 //   统一由 BOTC_CogTokenPlaceErr() 在本函数里校验并提示。
-bool BOTC_StartCompCheck () {
+//   【2026-12-27 修订】：本函数不再自己发提示、也不再拦截开局；改由 BOTC_StartCompRemind()
+//   在点【确认下发身份】之后调用一次，把结果作为一条私聊提醒发给说书人。
+string BOTC_StartCompCheck () {
     int i;
     int q;
     int r;
@@ -23198,23 +23200,18 @@ bool BOTC_StartCompCheck () {
     bool outOk;
     bool hermitOn;
 
-    // 【毕业考试（18）· 取消全部配板检测】（用户 2026-12-24）：本板任何配板组合都直接允许开局 ——
+    // 【毕业考试（18）· 取消全部配板检测】（用户 2026-12-24）：本板任何配板组合都不算问题 ——
     //   配比 / 外来者数量 / 恶魔与爪牙数量 / 重复角色 / 认知偏差 / 提线木偶 / 堤丰之首 / 卡扎力 /
-    //   召唤师×恶魔 / 小怪宝等校验一律不拦；其它剧本（含板 7 的小怪宝放行）仍走下面的原分支。
+    //   召唤师×恶魔 / 小怪宝等校验一律不报；其它剧本（含板 7 的小怪宝放行）仍走下面的原分支。
     if (BOTC_BoardManualOnly()) {
-        return true;
+        return "";
     }
     // 【自定义剧本解除配板校验】（用户 2026-12-04）：自定义剧本（板子 7）本来就是说书人自由拼装，
-    //   配比 / 互斥 / 认知偏差等校验一律不拦，直接放行正式开始。
+    //   配比 / 互斥 / 认知偏差等校验一律不报。
     //   【小怪宝局判定】（用户 2026-12-17）：唯一例外是「场上没有恶魔」——
     //   只有剧本含小怪宝且爪牙角色正好 = 基础爪牙 +1 时才放行，否则给出说书人可读的原因。
     if (g_board == 7) {
-        s = BOTC_LmStartErr();
-        if (s != "") {
-            BOTC_NoticeKeep(g_teller, "【配板检测】无法开始游戏：" + s);
-            return false;
-        }
-        return true;
+        return BOTC_LmStartErr();
     }
     n = g_seatN;
     err = "";
@@ -23523,11 +23520,41 @@ bool BOTC_StartCompCheck () {
         }
     }
 
-    if (err != "") {
-        BOTC_NoticeKeep(g_teller, "【配板检测】无法开始游戏：" + err);
-        return false;
+    return err;
+}
+
+// 【开局配板提醒】（用户 2026-12-27）：配板检测不再拦截【游戏正式开始】，改到说书人点
+//   【确认下发身份】（BOTC_ConfirmDeal）之后统一跑一次，把检测结果作为一条提醒私聊说书人。
+//   说书人可以无视本提醒，直接点【游戏正式开始】进入第一夜；同一个问题只在这次确认里说一次。
+//   座位还没发满时不提醒：正式开始那头仍会用「还有座位没发牌」拦下，这里不重复报配板问题。
+void BOTC_StartCompRemind () {
+    int i;
+    string err;
+
+    for (i = 0; i < g_seatN; i += 1) {
+        if (g_mark[(g_teller * 14) + g_seatList[i]] <= 0) {
+            return;
+        }
     }
-    return true;
+    err = BOTC_StartCompCheck();
+    // 【克星互斥】原来写在 BOTC_GameStart() 步骤二、不通过就不倒计时；现在同样只并入这条提醒。
+    //   【毕业考试（18）· 取消全部配板检测】（用户 2026-12-24）：本板连克星互斥也不报。
+    if (!BOTC_BoardManualOnly()) {
+        if (BOTC_RoleInPlay(100) && BOTC_RoleInPlay(101)) {
+            err = err + "【克星互斥】异端分子和痢蛭互为克星，同时只能在场一个；";
+        }
+        if (BOTC_RoleInPlay(101) && (BOTC_RoleInPlay(20) || BOTC_RoleInPlay(67) || BOTC_RoleInPlay(39) || BOTC_RoleInPlay(18) || BOTC_RoleInPlay(75))) {
+            err = err + "【克星互斥】异端分子不能与男爵 / 麻脸巫婆 / 教父 / 间谍 / 寡妇同时在场；";
+        }
+        // 戏子（改）的互斥适用于所有板子（含自定义剧本）。
+        if (BOTC_RoleInPlay(169) && BOTC_ActorJinxConflict(169, 0)) {
+            err = err + "【克星互斥】戏子（改）不能与间谍 / 镜像双子 / 寡妇 / 召唤师 / 蛊雕 / 亡魂同时在场；";
+        }
+    }
+    if (err == "") {
+        return;
+    }
+    BOTC_NoticeKeep(g_teller, "【配板检测】配板提醒（不拦截开局，可无视本提醒直接点【游戏正式开始】）：" + err);
 }
 
 // 游戏正式开始：进入第一夜，身份锁死（说书人之后只能改 token）
@@ -23553,32 +23580,10 @@ void BOTC_GameStart () {
             return;
         }
     }
-    // 步骤一之二（用户 2026-11-14）：配板合法性统一检测（外来者配比 / 巡山人 × 落难少女 /
-    //   无神论与邪恶互斥 / 重复角色 / 认知偏差类型与唯一性 / 提线木偶邻座 / 堤丰之首 / 卡扎力）。
-    if (!BOTC_StartCompCheck()) {
-        return;
-    }
-    // 步骤二（用户 2026-11-13）：互为克星的角色不能同时在场 —— 异端分子（101）× 痢蛭（100）。
-    //   不符合就只私聊提醒说书人，不正式开始游戏（玩家那边看不到任何提示）。
-    //   【2026-12-14 修订】：自定义剧本也正常校验，不再跳过。
-    //   【毕业考试（18）· 取消全部配板检测】（用户 2026-12-24）：本板连克星互斥也不拦。
-    if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(100) && BOTC_RoleInPlay(101)) {
-        BOTC_NoticeKeep(g_teller, "【克星互斥】异端分子和痢蛭互为克星，同时只能在场一个，请换掉一个再点【游戏正式开始】。");
-        return;
-    }
-    // 异端分子（101）× 男爵20 / 麻脸巫婆67 / 教父39 / 间谍18 / 寡妇75：互为克星不能同时在场。
-    //   【2026-12-14 修订】：自定义剧本也正常校验，不再跳过。
-    if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(101) && (BOTC_RoleInPlay(20) || BOTC_RoleInPlay(67) || BOTC_RoleInPlay(39) || BOTC_RoleInPlay(18) || BOTC_RoleInPlay(75))) {
-        BOTC_NoticeKeep(g_teller, "【克星互斥】异端分子不能与男爵 / 麻脸巫婆 / 教父 / 间谍 / 寡妇同时在场。请换掉其中一个，再开始游戏。");
-        return;
-    }
-    // 戏子（改）的互斥适用于所有板子（含自定义剧本），不能沿用上面的 board == 7 跳过。
-    //   【毕业考试（18）】：本板不做克星互斥校验。
-    if (!BOTC_BoardManualOnly() && BOTC_RoleInPlay(169) && BOTC_ActorJinxConflict(169, 0)) {
-        BOTC_NoticeKeep(g_teller, "【克星互斥】戏子（改）不能与间谍 / 镜像双子 / 寡妇 / 召唤师 / 蛊雕 / 亡魂同时在场，请换掉一个再开始游戏。");
-        return;
-    }
-    // 步骤三：必须由说书人点过【确认发放】---- 不然玩家自己那份魔典里不会有身份，
+    // 【配板检测不在这里拦】（用户 2026-12-27）：配板 / 克星互斥的检测已挪到点【确认下发身份】
+    //   之后的 BOTC_StartCompRemind()，只提醒不拦截；本函数只保留「每个座位都要有身份」与
+    //   「必须先点【确认发放】」两条必要步骤。
+    // 步骤二：必须由说书人点过【确认发放】---- 不然玩家自己那份魔典里不会有身份，
     //   却不能正式开始，这是之前漏掉的校验（原来这里会自动确认一次）。
     if (!g_dealConfirmed) {
         BOTC_Notice(g_teller, "还没【确认发放】：先点魔典下面的【确认发放】（让每位玩家在自己魔典里看到身份），再点【游戏正式开始】。");
@@ -128709,6 +128714,9 @@ void BOTC_ConfirmDeal () {
     BOTC_GrimShareRender();        // 确认发放后立即刷新说书人的测试发送按钮
     // 【按钮变成取消下发】（用户 2026-11-10）：再点一次 = 收回所有玩家的身份标记
     libNtve_gf_SetDialogItemText(g_grimConfirm, StringToText("取消下发"), PlayerGroupSingle(g_teller));
+    // 【配板检测挪到这一刻】（用户 2026-12-27）：身份发下去之后跑一次配板检测，结果只私聊提醒
+    //   说书人，不拦截之后的【游戏正式开始】；正式开始那头不再重复检测，同一个问题只说一次。
+    BOTC_StartCompRemind();
 }
 
 // 【取消下发】（用户 2026-11-10）：把每位玩家自己那份魔典里的身份 / token 全部收回，

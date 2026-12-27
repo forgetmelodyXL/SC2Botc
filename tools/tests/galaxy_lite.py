@@ -149,6 +149,13 @@ class Parser:
             return ("block", self.parse_block())
         if value in ("int", "bool", "string", "bank"):
             self.next()
+            if value == "int" and self.accept("["):
+                # 定长局部数组：int[175] seen;
+                size = self.parse_expression()
+                self.expect("]")
+                name = self.expect_name()
+                self.expect(";")
+                return ("decl_array", name, size)
             name = self.expect_name()
             if value == "bool":
                 literal_kind = "bool"
@@ -405,6 +412,9 @@ class Interpreter:
             else:
                 default = 0
             self.frame.vars[name] = default if init is None else self.eval(init)
+        elif kind == "decl_array":
+            _, name, size = node
+            self.frame.vars[name] = Array(self.eval(size), name)
         elif kind == "assign":
             _, op, target, expr = node
             value = self.eval(expr)

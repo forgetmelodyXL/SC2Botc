@@ -2068,7 +2068,7 @@ class SetupCompositionTests(unittest.TestCase):
         self.assertIn("BOTC_RangerEnsure();", setup)
         self.assertIn("BOTC_SetupAdjustRun(oc);", deal)
 
-        comp_start = source.index("bool BOTC_StartCompCheck () {")
+        comp_start = source.index("string BOTC_StartCompCheck () {")
         comp_end = source.index("void BOTC_GameStart () {", comp_start)
         comp_check = source[comp_start:comp_end]
         self.assertIn("BOTC_SeatOfRole(69)", comp_check)
@@ -2122,7 +2122,7 @@ class SetupCompositionTests(unittest.TestCase):
             encoding="utf-8-sig"
         )
         helper_start = source.index("bool BOTC_OutsiderSetupMatch (")
-        helper_end = source.index("bool BOTC_StartCompCheck", helper_start)
+        helper_end = source.index("string BOTC_StartCompCheck", helper_start)
         helper = " ".join(source[helper_start:helper_end].split())
         self.assertIn("if (gf) { gfN = 2; gfV[0] = -1; gfV[1] = 1; }", helper)
         self.assertIn("if (bal) { balN = 2; balV[1] = 1; }", helper)
@@ -2196,25 +2196,27 @@ class SetupCompositionTests(unittest.TestCase):
             with self.subTest(message=message):
                 self.assertIn(message, helper)
 
-        comp_start = source.index("bool BOTC_StartCompCheck () {")
+        comp_start = source.index("string BOTC_StartCompCheck () {")
         comp_end = source.index("void BOTC_GameStart () {", comp_start)
         comp_check = source[comp_start:comp_end]
-        # 唯一触发点：正式开始检测里调用一次，旧的内联实现不能残留
+        # 唯一触发点：配板检测里调用一次，旧的内联实现不能残留
         self.assertEqual(comp_check.count("BOTC_CogTokenPlaceErr();"), 1)
         self.assertIn("err = err + BOTC_CogTokenPlaceErr();", comp_check)
         self.assertNotIn('"「是酒鬼」标记有 "', comp_check)
 
-        # 随机配板 / 手动配板 / 确认发放都不能再触发这一点检测
+        # 随机配板 / 手动配板都不能触发这一点检测；确认发放只通过 BOTC_StartCompRemind 走检测
         for signature in (
             "void BOTC_Deal () {",
             "void BOTC_RsApply (int p) {",
             "void BOTC_RsRandom (int p) {",
-            "void BOTC_ConfirmDeal () {",
         ):
             with self.subTest(deal_path=signature):
                 body = function_body(signature)
                 self.assertNotIn("BOTC_StartCompCheck", body)
                 self.assertNotIn("+ BOTC_CogTokenPlaceErr();", body)
+        confirm = function_body("void BOTC_ConfirmDeal () {")
+        self.assertNotIn("+ BOTC_CogTokenPlaceErr();", confirm)
+        self.assertIn("BOTC_StartCompRemind();", confirm)
 
     def test_base_zero_roll_is_shared_by_direct_and_manual_random(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
@@ -2283,7 +2285,7 @@ class SetupCompositionTests(unittest.TestCase):
             encoding="utf-8-sig"
         )
         helper_start = source.index("bool BOTC_OutsiderSetupMatch (")
-        helper_end = source.index("bool BOTC_StartCompCheck", helper_start)
+        helper_end = source.index("string BOTC_StartCompCheck", helper_start)
         helper = " ".join(source[helper_start:helper_end].split())
         self.assertIn(
             "v = base + gfV[a] + balV[b] + sentV[c] + huntsmanV[d];",

@@ -3,7 +3,8 @@
 用户口径：
   · 配板 / 摆位阶段不再拦截「是酒鬼」8 /「是疯子」49 /「是提线木偶」118 /
     「是悟道者」140 /「是隐士」179 的放置；
-  · 统一由 BOTC_StartCompCheck() → BOTC_CogTokenPlaceErr() 在进入首夜前校验并提示；
+  · 统一由 BOTC_StartCompCheck() → BOTC_CogTokenPlaceErr() 校验；2026-12-27 起该检测
+    只在点【确认下发身份】后的 BOTC_StartCompRemind() 里跑，结果作提醒、不拦截开局；
   · 其它角色、其它既有校验不放宽。
 
 用例分两层：
@@ -226,8 +227,8 @@ class PreStartNoInterceptionTests(unittest.TestCase):
         self.assertIn("t != 14 && t != 15", body)
 
     def test_start_check_is_the_only_trigger(self) -> None:
-        comp_start = self.text.index("bool BOTC_StartCompCheck () {")
-        comp_end = self.text.index("void BOTC_GameStart () {", comp_start)
+        comp_start = self.text.index("string BOTC_StartCompCheck () {")
+        comp_end = self.text.index("void BOTC_StartCompRemind () {", comp_start)
         comp_check = self.text[comp_start:comp_end]
         self.assertEqual(comp_check.count("BOTC_CogTokenPlaceErr();"), 1)
         self.assertIn("err = err + BOTC_CogTokenPlaceErr();", comp_check)
