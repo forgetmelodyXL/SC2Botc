@@ -218,6 +218,7 @@ class ImpairHarness:
             self.scope["g_seatOn"].set(seat, True)
         for name in ("g_deadShown", "g_liveCorpse", "g_deadByCTok", "g_philoRoleBy", "g_philoDrunkChosen"):
             self.scope[name] = Array(14, name)
+        self.scope["g_mayorAskCTok"] = 0          # 【V4 派生】释放时清掉挂起中的自定义死亡
         self.scope["g_athImmuneEval"] = 0
         self.scope["g_athImpairNight"] = -1
         self.scope["g_athImpairSeat"] = 0
