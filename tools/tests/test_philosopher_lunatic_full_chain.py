@@ -434,9 +434,13 @@ class HelperTurnOnTests(unittest.TestCase):
 
 
 class RealPlusPhilosopherTests(unittest.TestCase):
-    """真疯子 + 哲学家同场：两人各一套，互不覆盖；爪牙收到两份身份。"""
+    """真疯子 + 哲学家同场：两人各一套，互不覆盖；爪牙收到两份身份。
 
-    def build(self) -> ChainHarness:
+    注意：哲学家选的就是「疯子」，所以 `BOTC_PhiloDrunkTargetFor()` 会把这个角色的真正持有者
+    （真疯子）判成醉酒，`BOTC_PhiloDrunkSync()` 会给他打上「醉酒（哲学家）」90 —— 这是本场景的默认状态。
+    """
+
+    def build(self, real_clear: bool = False) -> ChainHarness:
         h = ChainHarness()
         h.seat(4, LUNATIC)                     # 真疯子
         h.philo_lunatic(7)                     # 哲学家借来的疯子
@@ -444,6 +448,9 @@ class RealPlusPhilosopherTests(unittest.TestCase):
         h.seat(6, POISONER)
         h.seat(11, MARIONETTE)
         h.helper(True)
+        if not real_clear:
+            # 哲学家借到疯子 ⇒ 真疯子被醉酒（说书人手动接管醉酒 / 哲学家中毒这两种边界才会是醒的）
+            h.impaired.add(4)
         return h
 
     def test_scan_marks_both_seats(self) -> None:
@@ -496,8 +503,30 @@ class RealPlusPhilosopherTests(unittest.TestCase):
         )
         self.assertEqual(h.seat_messages(9), [])
 
-    def test_demon_learns_both_lunatic_seats(self) -> None:
+    def test_same_board_with_drunk_real_lunatic_sends_only_one_line(self) -> None:
+        """同场且真疯子被醉酒（哲学家借疯子的默认后果）→ 恶魔只收到哲学家那一条。"""
         h = self.build()
+        # 因果链：哲学家身上的「是疯子」49 代表他选的角色就是疯子 → 真实链路里
+        # BOTC_PhiloDrunkTargetFor() 指向这个角色的真正持有者（真疯子座位 4）→
+        # BOTC_PhiloDrunkSync() 给他打「醉酒（哲学家）」90。
+        self.assertTrue(h.scope["g_tokOn"].get(((TELLER * 14) + 7) * 256 + TOK_LUNATIC))
+        self.assertTrue(h.call1("BOTC_SeatImpaired", 4))
+        h.call("BOTC_NotifyDemonsLunatic")
+        self.assertEqual(h.seat_messages(9), ["【信息】你得知座位7是疯子。"])
+        line = h.seat_messages(9)[0]
+        self.assertNotIn("座位4", line)                # 醉酒的真疯子不报座位号
+        self.assertNotIn("哲学家", line)               # 文案只写「疯子」
+        self.assertNotIn("56", line)
+
+    def test_demon_notice_is_sent_once(self) -> None:
+        h = self.build()
+        h.call("BOTC_NotifyDemonsLunatic")
+        h.call("BOTC_NotifyDemonsLunatic")
+        self.assertEqual(h.seat_messages(9), ["【信息】你得知座位7是疯子。"])
+
+    def test_both_lines_only_when_the_real_lunatic_is_not_drunk(self) -> None:
+        """真疯子没被醉酒（说书人手动接管醉酒 / 哲学家中毒）时两条都发，顺序按座位。"""
+        h = self.build(real_clear=True)
         h.call("BOTC_NotifyDemonsLunatic")
         self.assertEqual(
             h.seat_messages(9),
@@ -507,21 +536,8 @@ class RealPlusPhilosopherTests(unittest.TestCase):
             self.assertNotIn("哲学家", text)
             self.assertNotIn("56", text)
 
-    def test_demon_notice_is_sent_once(self) -> None:
-        h = self.build()
-        h.call("BOTC_NotifyDemonsLunatic")
-        h.call("BOTC_NotifyDemonsLunatic")
-        self.assertEqual(len(h.seat_messages(9)), 2)
-        self.assertTrue(h.scope["g_lunaticIdentitySent"])
-
-    def test_drunk_real_lunatic_is_skipped_but_the_philosopher_is_announced(self) -> None:
-        h = self.build()
-        h.impaired.add(4)                      # 哲学家能力让真疯子醉酒
-        h.call("BOTC_NotifyDemonsLunatic")
-        self.assertEqual(h.seat_messages(9), ["【信息】你得知座位7是疯子。"])
-
     def test_philosopher_never_receives_his_own_notice(self) -> None:
-        h = self.build()
+        h = self.build(real_clear=True)
         h.call("BOTC_NotifyDemonsLunatic")
         self.assertEqual(h.seat_messages(7), ["【信息】你得知座位4是疯子。"])
 
