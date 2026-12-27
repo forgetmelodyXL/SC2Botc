@@ -39,7 +39,7 @@
     {
       "kind": "custom",
       "id": "lun_identity_to_minions",
-      "notes": "第一步（2026-12-26，2026-12-27 改为按座位逐条）：疯子首夜那一步开始时，BOTC_LunaticInfo() 先调用 BOTC_LunIdentityToMinions()，遍历每个「实际发动疯子能力的座位」（BOTC_LunBiasSeatOk() + BOTC_IsLunatic()：真疯子 / 哲学家 / 食人族借来的各算一个，绝不用说书人填的假疯子座位），用它自己的座位分别私聊给全场真爪牙（team=2，排除提线木偶与疯子本人）。文案与恶魔在正常夜序收到的「你得知X是疯子」逐字一致，一局一次（g_lunIdentityToMinions，换局清零）；军团支线也补调同一个函数，不另写一条。"
+      "notes": "第一步（2026-12-26，2026-12-27 收紧为「首夜就在场」）：疯子首夜那一步开始时，BOTC_LunaticInfo() 先调用 BOTC_LunIdentityToMinions()，遍历每个首夜就在场的疯子座位（BOTC_LunBiasSeatOk() + BOTC_IsLunatic()：真疯子 / 首夜就借到疯子的哲学家各算一个；食人族与之后某一夜才借到疯子的座位不算，绝不用说书人填的假疯子座位），用它自己的座位分别私聊给全场真爪牙（team=2，排除提线木偶与疯子本人）。文案与恶魔在正常夜序收到的「你得知X是疯子」逐字一致，一局一次（g_lunIdentityToMinions，换局清零）；军团支线也补调同一个函数，不另写一条。"
     },
     {
       "kind": "custom",

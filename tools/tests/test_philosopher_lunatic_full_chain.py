@@ -177,6 +177,10 @@ REAL_FUNCS = (
     "BOTC_LunaticActingSeat",
     "BOTC_LunaticPickNotify",
     "BOTC_LegionLunatic",
+    "BOTC_LunBiasPedantNext",
+    "BOTC_LunBiasPedantStart",
+    "BOTC_LunBiasKingNext",
+    "BOTC_LunBiasKingStart",
     "BOTC_BluffSendToAllLunatics",
 )
 
@@ -191,6 +195,7 @@ class ChainHarness:
             "g_mark": Array(14 * 14, "g_mark"),
             "g_tokOn": Array(14 * 14 * 256, "g_tokOn"),
             "g_cannLun": Array(14, "g_cannLun"),
+            "g_seatFirstNight": Array(14, "g_seatFirstNight"),
             "g_legacyOn": Array(ROLE_MAX + 1, "g_legacyOn"),
             "g_lunMin": Array(56, "g_lunMin"),
             "g_lunFake": Array(14, "g_lunFake"),
@@ -198,6 +203,9 @@ class ChainHarness:
             "g_lunBiasSeat": Array(14, "g_lunBiasSeat"),
             "g_lunBiasFakeIdx": 0,
             "g_lunBiasMiIdx": 0,
+            "g_lunBiasPdIdx": 0,
+            "g_lunBiasKgIdx": 0,
+            "g_pedantKnown": Array(14, "g_pedantKnown"),
             "g_lunInfoLine": Array(8, "g_lunInfoLine"),
             "g_lunInfoN": 0,
             "g_lunInfoTo": 0,
@@ -214,6 +222,7 @@ class ChainHarness:
         self.impaired: set[int] = set()         # 中毒 / 醉酒
         self.dead: set[int] = set()
         self.board_roles: set[int] = set()      # 剧本角色池（BOTC_RoleOnBoard）
+        self.pedant_in_play = False
         self.popups: list[tuple[int, int]] = []
         self.messages: list[tuple[int, str, str]] = []   # (座位, 文案, 通道)
         self.teller: list[str] = []
@@ -227,6 +236,8 @@ class ChainHarness:
         self.funcs["BOTC_SeatDead"] = lambda q: q in self.dead
         self.funcs["BOTC_SeatImpaired"] = lambda q: q in self.impaired
         self.funcs["BOTC_IsMarionette"] = lambda q: self.roles.get(q) == MARIONETTE
+        self.funcs["BOTC_PedantInPlay"] = lambda: self.pedant_in_play
+        self.funcs["BOTC_SeatOfRole"] = self.seat_of_role
         self.funcs["BOTC_NightOrderOf"] = lambda q: 20
         self.funcs["BOTC_RoleIdValid"] = lambda r: 0 <= r <= ROLE_MAX
         self.funcs["BOTC_RoleTeam"] = lambda r: TEAM_OF.get(r, -1)
@@ -265,6 +276,12 @@ class ChainHarness:
         raw = str(s).encode("utf-8")
         return raw[max(0, start - 1):end].decode("utf-8", "ignore")
 
+    def seat_of_role(self, role):
+        for q in sorted(self.roles):
+            if self.roles[q] == role:
+                return q
+        return 0
+
     def open_seats(self, seat, title, kind):
         self.popups.append((seat, kind))
 
@@ -284,12 +301,19 @@ class ChainHarness:
             self.scope["g_tokOn"].set(((TELLER * 14) + q) * 256 + tok, True)
         return self
 
-    def philo_lunatic(self, q: int, believes: int = DEMON) -> "ChainHarness":
-        """哲学家借到疯子能力：真值行是「他以为的那只恶魔」+ 是哲学家 / 是疯子两枚 token。"""
-        return self.seat(q, believes, tokens=(TOK_PHILO, TOK_LUNATIC), shown=believes)
+    def philo_lunatic(self, q: int, believes: int = DEMON,
+                      first_night: int = 1) -> "ChainHarness":
+        """哲学家借到疯子能力：真值行是「他以为的那只恶魔」+ 是哲学家 / 是疯子两枚 token。
+
+        first_night = 拿到这份能力的夜号（`BOTC_PhiloBelieve()` 记在 `g_seatFirstNight`）：
+        只有第 1 夜就拿到的哲学家才参与首夜的假爪牙 / 不在场身份 / 假提线木偶。
+        """
+        self.seat(q, believes, tokens=(TOK_PHILO, TOK_LUNATIC), shown=believes)
+        self.scope["g_seatFirstNight"].set(q, first_night)
+        return self
 
     def cannibal_lunatic(self, q: int, believes: int = DEMON) -> "ChainHarness":
-        """食人族吃到疯子：真身仍是食人族，认知状态 g_cannLun 打开。"""
+        """食人族吃到疯子：真身仍是食人族，认知状态 g_cannLun 打开（首夜不可能有，不参与首夜三件套）。"""
         self.seat(q, CANNIBAL, tokens=(TOK_CANNIBAL,), shown=believes)
         self.scope["g_cannLun"].set(q, True)
         return self
@@ -541,6 +565,17 @@ class RealPlusPhilosopherTests(unittest.TestCase):
         h.call("BOTC_NotifyDemonsLunatic")
         self.assertEqual(h.seat_messages(7), ["【信息】你得知座位4是疯子。"])
 
+    def test_fake_pedant_and_king_are_asked_per_seat(self) -> None:
+        h = self.build()
+        h.call("BOTC_LunBiasPedantStart")
+        self.assertEqual(h.popups, [(4, 16)])
+        h.call("BOTC_LunBiasPedantNext")
+        self.assertEqual(h.popups, [(4, 16), (7, 16)])
+        h.call("BOTC_LunBiasKingStart")
+        self.assertEqual(h.popup_seats(21), [4])
+        h.call("BOTC_LunBiasKingNext")
+        self.assertEqual(h.popup_seats(21), [4, 7])
+
 
 class HermitCogTests(unittest.TestCase):
     """同一套座位口径不能把「以为自己是恶魔」的隐士挤掉，也不能当成疯子去通知恶魔。"""
@@ -568,30 +603,176 @@ class HermitCogTests(unittest.TestCase):
 
 
 class CannibalBorrowTests(unittest.TestCase):
-    """食人族吃到疯子：与哲学家共用同一套座位口径与链路。"""
+    """食人族吃到疯子：首夜三件套不执行，夜间疯子行动与目标私聊照旧。"""
 
-    def build(self) -> ChainHarness:
+    def build(self, helper: bool = False) -> ChainHarness:
         h = ChainHarness()
         h.cannibal_lunatic(8)
         h.seat(9, DEMON)
         h.seat(6, POISONER)
-        h.helper(False)
+        h.board(LUNATIC, PHILOSOPHER, MARIONETTE)
+        h.helper(helper)
         return h
 
-    def test_cannibal_runs_the_full_chain(self) -> None:
+    def test_cannibal_is_not_a_first_night_seat(self) -> None:
         h = self.build()
-        self.assertTrue(h.call1("BOTC_LunBiasSeatOk", 8))
+        self.assertTrue(h.call1("BOTC_IsLunatic", 8))
+        self.assertFalse(h.call1("BOTC_LunBiasSeatOk", 8))
+        self.assertFalse(h.call1("BOTC_LunCogSeatOk", 8))
+        self.assertFalse(h.call("BOTC_LunBiasAnySeat"))
+        self.assertEqual(h.call("BOTC_LunBiasScan"), 0)
+        self.assertEqual(h.call("BOTC_LunBiasActSeat"), 0)
+
+    def test_no_first_night_panels(self) -> None:
+        h = self.build()
         h.call("BOTC_LunaticInfo")
-        self.assertEqual(h.popups, [(8, 23)])
-        self.assertTrue(h.call1("BOTC_LunaticMinionAsk", 8))
+        h.call("BOTC_SendFirstNightMarionetteInfo")
+        self.assertEqual(h.popups, [])
+        self.assertFalse(h.call1("BOTC_LunaticFakeAsk", 8))
+        self.assertFalse(h.call1("BOTC_LunaticMinionAsk", 8))
+        self.assertFalse(h.call1("BOTC_LunaticMarionetteAsk", 8))
+
+    def test_no_fake_minion_info_even_when_called(self) -> None:
+        h = self.build(helper=True)
         h.funcs["BOTC_LunInfoAddFake"](8, "座位6 是爪牙")
-        self.assertEqual(h.seat_messages(8), ["【信息】你得知座位6 是爪牙。"])
+        self.assertEqual(h.seat_messages(8), [])
         self.assertEqual(h.seat_messages(6), [])
 
-    def test_cannibal_seat_is_announced_to_the_demon(self) -> None:
-        h = self.build()
+    def test_no_first_night_identity_line_to_demon_or_minions(self) -> None:
+        h = self.build(helper=True)
         h.call("BOTC_NotifyDemonsLunatic")
-        self.assertEqual(h.seat_messages(9), ["【信息】你得知座位8是疯子。"])
+        h.call("BOTC_LunIdentityToMinions")
+        self.assertEqual(h.seat_messages(9), [])
+        self.assertEqual(h.seat_messages(6), [])
+        self.assertFalse(h.scope["g_lunaticIdentitySent"])
+        self.assertFalse(h.scope["g_lunIdentityToMinions"])
+
+    def test_no_bluffs(self) -> None:
+        h = self.build()
+        h.call("BOTC_BluffSendToAllLunatics")
+        self.assertEqual(h.bluffs, [])
+
+    def test_no_fake_pedant_or_king(self) -> None:
+        h = self.build()
+        h.call("BOTC_LunBiasPedantStart")
+        h.call("BOTC_LunBiasKingStart")
+        self.assertEqual(h.popups, [])
+
+    def test_nightly_target_is_still_reported_to_the_demon(self) -> None:
+        h = self.build()
+        h.call1("BOTC_LunaticPickNotify", 10)
+        self.assertEqual([lu for _, lu, _ in h.picks], [8])
+        self.assertEqual([body for body, _, _ in h.picks], ["座位10"])
+
+
+class PhilosopherFirstNightOnlyTests(unittest.TestCase):
+    """首夜三件套只给「首个夜晚就拿到疯子能力」的哲学家。"""
+
+    def build(self, first_night: int) -> ChainHarness:
+        h = ChainHarness()
+        h.philo_lunatic(7, first_night=first_night)
+        h.seat(9, DEMON)
+        h.seat(6, POISONER)
+        h.board(LUNATIC, PHILOSOPHER, MARIONETTE)
+        h.helper(True)
+        return h
+
+    def test_first_night_philosopher_runs_the_chain(self) -> None:
+        h = self.build(1)
+        self.assertTrue(h.call1("BOTC_LunBiasSeatOk", 7))
+        self.assertEqual(h.call("BOTC_LunBiasScan"), 1)
+        h.call("BOTC_LunaticInfo")
+        self.assertEqual(h.popups, [(7, 23)])
+        h.funcs["BOTC_LunInfoAddFake"](7, "座位6 是爪牙")
+        self.assertEqual(h.seat_messages(7), ["【信息】你得知座位6 是爪牙。"])
+        h.call("BOTC_SendFirstNightMarionetteInfo")
+        self.assertEqual(h.popup_seats(15), [7])
+        h.call("BOTC_NotifyDemonsLunatic")
+        self.assertEqual(h.seat_messages(9), ["【信息】你得知座位7是疯子。"])
+
+    def test_first_night_philosopher_gets_fake_pedant_and_king(self) -> None:
+        h = self.build(1)
+        h.call("BOTC_LunBiasPedantStart")
+        self.assertEqual(h.popups, [(7, 16)])
+        h.call("BOTC_LunBiasPedantStart")
+        self.assertEqual(h.popups, [(7, 16)], "书生按座位只问一次")
+        h.call("BOTC_LunBiasKingStart")
+        self.assertEqual(h.popups[-1], (7, 21))
+
+    def test_first_night_philosopher_gets_no_bluffs(self) -> None:
+        """不在场身份只发给真身份是疯子的玩家（用户 2026-12-27 最后一版口径）。"""
+        h = self.build(1)
+        h.call("BOTC_BluffSendToAllLunatics")
+        self.assertEqual(h.bluffs, [])
+
+    def test_later_night_philosopher_runs_nothing(self) -> None:
+        h = self.build(2)
+        self.assertTrue(h.call1("BOTC_IsLunatic", 7))
+        self.assertFalse(h.call1("BOTC_LunBiasSeatOk", 7))
+        self.assertFalse(h.call("BOTC_LunBiasAnySeat"))
+        self.assertEqual(h.call("BOTC_LunBiasActSeat"), 0)
+        h.call("BOTC_LunaticInfo")
+        h.call("BOTC_SendFirstNightMarionetteInfo")
+        self.assertEqual(h.popups, [])
+        h.funcs["BOTC_LunInfoAddFake"](7, "座位6 是爪牙")
+        self.assertEqual(h.seat_messages(7), [])
+        self.assertEqual(h.seat_messages(6), [])
+        h.call("BOTC_LunBiasPedantStart")
+        h.call("BOTC_LunBiasKingStart")
+        self.assertEqual(h.popups, [])
+        h.call("BOTC_BluffSendToAllLunatics")
+        self.assertEqual(h.bluffs, [])
+        h.call("BOTC_NotifyDemonsLunatic")
+        h.call("BOTC_LunIdentityToMinions")
+        self.assertEqual(h.seat_messages(9), [])
+        self.assertFalse(h.scope["g_lunaticIdentitySent"])
+
+    def test_later_night_philosopher_keeps_the_nightly_action(self) -> None:
+        h = self.build(2)
+        h.call1("BOTC_LunaticPickNotify", 11)
+        self.assertEqual([lu for _, lu, _ in h.picks], [7])
+        self.assertEqual([body for body, _, _ in h.picks], ["座位11"])
+
+
+class PhilosopherPlusCannibalTests(unittest.TestCase):
+    """哲学家 + 食人族同场：只有哲学家那一条首夜链，食人族不占、不串。"""
+
+    def build(self) -> ChainHarness:
+        h = ChainHarness()
+        h.philo_lunatic(7)
+        h.cannibal_lunatic(8)
+        h.seat(9, DEMON)
+        h.seat(6, POISONER)
+        h.board(LUNATIC, PHILOSOPHER, MARIONETTE)
+        h.helper(True)
+        return h
+
+    def test_only_the_philosopher_is_scanned(self) -> None:
+        h = self.build()
+        self.assertEqual(h.call("BOTC_LunBiasScan"), 1)
+        self.assertTrue(h.scope["g_lunBiasSeat"].get(7))
+        self.assertFalse(h.scope["g_lunBiasSeat"].get(8))
+        self.assertEqual(h.call("BOTC_LunBiasActSeat"), 7)
+
+    def test_only_the_philosopher_gets_panels_and_records(self) -> None:
+        h = self.build()
+        h.call("BOTC_LunaticInfo")
+        self.assertEqual(h.popups, [(7, 23)])
+        self.assertFalse(h.call1("BOTC_LunaticFakeAsk", 8))
+        h.funcs["BOTC_LunInfoAddFake"](8, "座位6 是爪牙")
+        self.assertEqual(h.seat_messages(8), [])
+
+    def test_demon_and_minions_only_hear_the_philosopher(self) -> None:
+        h = self.build()
+        h.call("BOTC_LunaticInfo")
+        h.call("BOTC_NotifyDemonsLunatic")
+        self.assertEqual(h.seat_messages(9), ["【信息】你得知座位7是疯子。"])
+        self.assertEqual(h.seat_messages(6), ["【信息】你得知座位7是疯子。"])
+
+    def test_bluffs_skip_borrowed_lunatics(self) -> None:
+        h = self.build()
+        h.call("BOTC_BluffSendToAllLunatics")
+        self.assertEqual(h.bluffs, [])
 
 
 class RealLunaticRegressionTests(unittest.TestCase):
@@ -618,6 +799,12 @@ class RealLunaticRegressionTests(unittest.TestCase):
         h = self.build()
         h.call("BOTC_NotifyDemonsLunatic")
         self.assertEqual(h.seat_messages(9), ["【信息】你得知座位4是疯子。"])
+
+    def test_real_lunatic_gets_fake_pedant_and_king(self) -> None:
+        h = self.build()
+        h.call("BOTC_LunBiasPedantStart")
+        h.call("BOTC_LunBiasKingStart")
+        self.assertEqual(h.popups, [(4, 16), (4, 21)])
 
     def test_drunk_real_lunatic_is_not_announced(self) -> None:
         h = self.build()
@@ -707,15 +894,16 @@ class NightlyTargetTests(unittest.TestCase):
 
 
 class BluffPanelTests(unittest.TestCase):
-    """不在场身份面板：真疯子与哲学家各自收到一份。"""
+    """不在场身份面板：只发真身份是疯子的玩家，借来的疯子一个都不发。"""
 
-    def test_both_lunatics_receive_bluffs(self) -> None:
+    def test_only_the_true_lunatic_receives_bluffs(self) -> None:
         h = ChainHarness()
         h.seat(4, LUNATIC)
         h.philo_lunatic(7)
+        h.cannibal_lunatic(8)
         h.seat(9, DEMON)
         h.call("BOTC_BluffSendToAllLunatics")
-        self.assertEqual(h.bluffs, [4, 7])
+        self.assertEqual(h.bluffs, [4])
 
 
 class LegionPathTests(unittest.TestCase):
@@ -760,11 +948,13 @@ class WiringTests(unittest.TestCase):
         body = function_body("BOTC_LunCogSeatOk")
         self.assertIn("return BOTC_LunBiasSeatOk(seat);", body)
 
-    def test_bias_gate_accepts_every_lunatic_ability_source(self) -> None:
+    def test_bias_gate_only_takes_first_night_sources(self) -> None:
         body = function_body("BOTC_LunBiasSeatOk")
         self.assertIn("BOTC_IsLunatic(seat)", body)
-        self.assertNotIn("BOTC_LunaticRealSeat", body)
-        self.assertIn("BOTC_LunHermitDemonSeat(seat)", body)
+        self.assertIn("BOTC_LunaticRealSeat(seat)", body)     # 真疯子：开局就在场
+        self.assertIn("if (g_cannLun[seat]) {", body)         # 食人族：首夜拿不到
+        self.assertIn("g_seatFirstNight[seat] <= 1", body)    # 借来的：必须首夜拿到
+        self.assertIn("BOTC_LunHermitDemonSeat(seat)", body)  # 认知偏差隐士：口径不变
 
     def test_any_seat_shares_the_gate(self) -> None:
         body = function_body("BOTC_LunBiasAnySeat")
@@ -808,7 +998,30 @@ class WiringTests(unittest.TestCase):
 
     def test_bluff_panel_uses_every_lunatic_seat(self) -> None:
         body = function_body("BOTC_BluffSendToAllLunatics")
-        self.assertIn("BOTC_IsLunatic(q)", body)
+        self.assertIn("BOTC_LunaticRealSeat(q)", body)
+        self.assertNotIn("BOTC_IsLunatic(q)", body)
+
+    def test_fake_minion_sender_rechecks_the_seat(self) -> None:
+        body = function_body("BOTC_LunInfoAddFake")
+        self.assertIn("if (!BOTC_LunCogSeatOk(seat)) {", body)
+
+    def test_fake_pedant_and_king_use_the_per_seat_chain(self) -> None:
+        for name in ("BOTC_PedantDealInfo", "BOTC_FakePedantAsk"):
+            self.assertIn("BOTC_LunBiasPedantStart();", function_body(name), name)
+        for name in ("BOTC_FakeKingAsk", "BOTC_KingAnnounce"):
+            self.assertIn("BOTC_LunBiasKingStart();", function_body(name), name)
+        for name in ("BOTC_LunBiasPedantNext", "BOTC_LunBiasKingNext"):
+            body = function_body(name)
+            self.assertIn("BOTC_LunCogSeatOk(i)", body)
+            self.assertNotIn("BOTC_RealLunaticSeat", body)
+
+    def test_minion_identity_step_rechecks_the_seat(self) -> None:
+        body = function_body("BOTC_LunIdentityToMinions")
+        self.assertIn("if (!BOTC_LunBiasSeatOk(lu)) {", body)
+
+    def test_demon_notice_rechecks_the_seat(self) -> None:
+        body = function_body("BOTC_NotifyDemonsLunatic")
+        self.assertIn("if (!BOTC_LunBiasSeatOk(lu)) {", body)
 
 
 if __name__ == "__main__":
