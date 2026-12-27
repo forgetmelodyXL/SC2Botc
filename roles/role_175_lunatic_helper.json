@@ -39,12 +39,12 @@
     {
       "kind": "custom",
       "id": "lun_identity_to_minions",
-      "notes": "第一步（2026-12-26）：疯子首夜那一步开始时，BOTC_LunaticInfo() 先调用 BOTC_LunIdentityToMinions()，把「疯子本人的真实座位」（BOTC_RealLunaticSeat()，绝不用说书人填的假疯子座位）单独私聊给全场真爪牙（team=2，排除提线木偶与疯子本人）。文案与恶魔在正常夜序收到的「你得知X是疯子」逐字一致，一局一次（g_lunIdentityToMinions，换局清零）。"
+      "notes": "第一步（2026-12-26，2026-12-27 改为按座位逐条）：疯子首夜那一步开始时，BOTC_LunaticInfo() 先调用 BOTC_LunIdentityToMinions()，遍历每个「实际发动疯子能力的座位」（BOTC_LunBiasSeatOk() + BOTC_IsLunatic()：真疯子 / 哲学家 / 食人族借来的各算一个，绝不用说书人填的假疯子座位），用它自己的座位分别私聊给全场真爪牙（team=2，排除提线木偶与疯子本人）。文案与恶魔在正常夜序收到的「你得知X是疯子」逐字一致，一局一次（g_lunIdentityToMinions，换局清零）；军团支线也补调同一个函数，不另写一条。"
     },
     {
       "kind": "custom",
       "id": "lun_fake_minions_to_minions",
-      "notes": "第二步（2026-12-26）：假爪牙（kind=0）与假提线木偶（kind=15）确认后走 BOTC_LunInfoAddFake()，在 g_legacyOn[175] 为真时调用 BOTC_LunInfoShareToMinions()，只发给真爪牙（BOTC_LunInfoMinionSeat()：team=2、非提线木偶、非疯子 / 认知偏差隐士）。恶魔不再收这类假爪牙座位；它的「疯子是谁」仍由 BOTC_NotifyDemonsLunatic() 在正常夜序里发，本功能不改。转发文案由 BOTC_LunInfoShareText() 生成，按 UTF-8 字节长度识别「【信息】你得知」/「【信息】」前缀并去掉句末句号，只输出一层「【信息】疯子得知「…」。」（Galaxy 的 StringLength / StringSub 按字节算，不能用字符数切口）。"
+      "notes": "第二步（2026-12-26，2026-12-27 按座位分开）：假爪牙（kind=0）与假提线木偶（kind=15）确认后走 BOTC_LunInfoAddFake()，在 g_legacyOn[175] 为真时调用 BOTC_LunInfoShareToMinions()，只发给真爪牙（BOTC_LunInfoMinionSeat()：team=2、非提线木偶、非疯子 / 认知偏差隐士）；真疯子与哲学家 / 食人族借来的疯子各发自己那一套，互不覆盖。恶魔不再收这类假爪牙座位；它的「疯子是谁」由 BOTC_NotifyDemonsLunatic() 在正常夜序里按座位逐条发（借来的那个走 BOTC_LunInfoDemonsExcept() 排掉本人）。转发文案由 BOTC_LunInfoShareText() 生成，按 UTF-8 字节长度识别「【信息】你得知」/「【信息】」前缀并去掉句末句号，只输出一层「【信息】疯子得知「…」。」（Galaxy 的 StringLength / StringSub 按字节算，不能用字符数切口）。"
     },
     {
       "kind": "custom",

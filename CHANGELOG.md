@@ -2,6 +2,13 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-27
+
+### 修复
+- 【哲学家（56）借疯子（38）· 首夜整条链走不起来】说书人唤醒后点下去没有任何面板，假疯子 / 假爪牙 / 假提线木偶全都不发。根因是闸门与弹窗用了两套座位口径：`BOTC_LunBiasSeatOk()` 只认 `BOTC_LunaticRealSeat()`（真疯子，哲学家身上的「是哲学家」70 被排除），而弹窗侧的 `BOTC_LunCogSeatOk()` 仍按 `BOTC_IsLunatic()` 认他，于是 `BOTC_LunBiasScan()` 扫不到人、`BOTC_LunaticInfo()` 一进门就 `return`，后面那条分支永远走不到。现在两个判定统一成同一套「实际发动疯子能力的座位」，并且按用户口径改成**每个座位各自独立一整套**：真疯子有自己的一套，哲学家 / 食人族借来的也各有一套，互不占用、互不覆盖，不再拿「本局有没有真疯子」当别人的闸门。`BOTC_LunBiasSeatOk()` 改为 `BOTC_IsLunatic()` 或认知偏差隐士，`BOTC_LunCogSeatOk()` 直接转调它，`BOTC_LunBiasAnySeat()` 改为遍历同一判定。首夜第 15 位（`BOTC_AutoWakeEvilStep` 的 `g_evilStep == 2`）与军团判定 / 军团假信息弹窗改取新增的 `BOTC_LunBiasActSeat()`（真疯子优先，其次借来的）当代表座位，第 19 位 `BOTC_SendFirstNightMarionetteInfo()` 改成扫描命中就逐座位问假提线木偶、扫描没命中才用同一代表座位兜底。假爪牙框数继续走 `BOTC_LunaticMinionMax()`（默认 2，堤丰之首 111 / 魔术师 136 各 +1），不看板号，板 7 自定义与板 18 毕业考试同一口径；`BOTC_LunaticInfo()` 不再静默返回，没有座位时给说书人一条说明。新增 `tools/tests/test_philosopher_lunatic_full_chain.py`（47 条：入口 / 整链 / 175 开关 / 真疯子 + 哲学家同场 / 食人族 / 隐士不被挤掉 / 板号与框数 / 每晚目标 / 不在场身份 / 军团 / 接线守卫）。本轮未 build、未实机。
+- 【疯子助手（175）· 哲学家借来的疯子只转发半套，军团支线座位串成哲学家】`BOTC_LunIdentityToMinions()` 原来只取 `BOTC_RealLunaticSeat()`，哲学家借疯子时它回退到哲学家座位，只给真爪牙发一条「X 是疯子」，随后又没有假爪牙信息，形成半套转发；军团支线同样只发这一条。现在改成遍历每个疯子座位（`BOTC_LunBiasSeatOk()` + `BOTC_IsLunatic()`），真疯子与哲学家 / 食人族各发自己的座位号，文案与恶魔在正常夜序收到的那句逐字一致，`g_lunIdentityToMinions` 仍保证一局一次；军团支线走同一个函数、同一套座位口径，不再另写一条。假爪牙 / 假提线木偶仍只发给 `BOTC_LunInfoMinionSeat()` 认的真爪牙（排除恶魔、提线木偶、本人、认知偏差隐士），175 关闭时只发本人。
+- 【恶魔得知「谁是疯子」· 改为按座位逐条，且哲学家不再被当成真疯子】`BOTC_NotifyDemonsLunatic()` 原来只发 `BOTC_RealLunaticSeat()` 一个座位、并用一局一次的开关收口，哲学家借到疯子能力后恶魔永远收不到他。现在遍历每个疯子座位各发一条「【信息】你得知 X 是疯子。」，文案只写「疯子」，不出现「哲学家」/ 56；借来的疯子真身是「他以为的那只恶魔」（team 3），群发会把自己也发进去，因此这一条改走新增的 `BOTC_LunInfoDemonsExcept()` 按座位排掉本人。醉酒 / 中毒口径不变（用户 2026-09-21 定下、2026-12-27 再次确认）：真疯子被哲学家弄醉时恶魔仍收不到他的座位号与每晚目标，同场哲学家的身份与每晚目标照发 —— 每晚目标继续走 `BOTC_LunPickQueue()`（文案「【信息】疯子选择了X。」）与 `BOTC_LunaticPickNotify()` 的醉酒闸门，本次未改结算。接口说明：恶魔永远不收任何假爪牙 / 假提线木偶座位；「不在场身份」面板 `BOTC_BluffSendToAllLunatics()` 仍按 `BOTC_IsLunatic()` 逐个座位各发一份，真疯子与哲学家都能收到。
+
 ## 2026-12-26
 
 ### 新功能
