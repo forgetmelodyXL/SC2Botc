@@ -192,9 +192,9 @@ class MainPanelWiringTests(unittest.TestCase):
         guard = "if (role == 3 || role == 4 || role == 47 || role == 50 || role == 53)"
         self.assertIn(guard, self.body)
         self.assertIn("BOTC_NumCountText(s)", self.body)
-        # 严格校验必须在旧的「越界改 9」兜底之前。
-        self.assertLess(self.body.index(guard), self.body.index("n = 9;"))
-        self.assertLess(self.body.index("BOTC_NumCountText(s)"), self.body.index("n = 9;"))
+        # 「越界静默改成 9」的兜底必须彻底移除，改成留在面板提示重填。
+        self.assertNotIn("n = 9;", self.body)
+        self.assertIn("if (n < 0 || n > 12) {", self.body)
 
     def test_count_prompt_mentions_zero_to_twelve(self) -> None:
         self.assertIn("请填写 0~12 的整数", self.raw)

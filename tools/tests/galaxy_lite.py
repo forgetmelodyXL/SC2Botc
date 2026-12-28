@@ -149,8 +149,8 @@ class Parser:
             return ("block", self.parse_block())
         if value in ("int", "bool", "string", "bank"):
             self.next()
-            if value == "int" and self.accept("["):
-                # 定长局部数组：int[175] seen;
+            if self.accept("["):
+                # 定长局部数组：int[175] seen; / bool[14] seen;
                 size = self.parse_expression()
                 self.expect("]")
                 name = self.expect_name()
