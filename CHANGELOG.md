@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-28
+
+### 修复
+- 【传位 · 读不到恶魔记录不再默认小恶魔】`BOTC_PromoteTo()` 原来在 `g_demonKind` 不是合法恶魔时静默改成 `21`（小恶魔），红唇女郎接位 / 说书人传位在死亡记录缺失的边界会凭空造出小恶魔。现在改为：记录合法（含 `301..500` / `501..1000` 自定义与 DLC 恶魔）时原样继承，路径不变；读不到记录时由新增的 `BOTC_PromoteDemonAsk()` 打开说书人专用选择面板（身份网格模式 66，`g_pickTeam = 3` 且 `BOTC_PickModeRoleAllowed()` 只列当前剧本 `BOTC_RoleInScript()` 的合法恶魔），选中后写回 `g_demonKind` 并继续调用 `BOTC_PromoteTo()`，角色标记、能力与夜序仍由 `BOTC_SetSeatRole()` / `BOTC_SeatStateSync()` 统一重算。点【取消】走 `BOTC_PromoteDemonCancel()`：不默认 `21`，保留 `g_promDemonAsk` / `g_promDemonSeat` 并重新打开传位面板便于重试；当前剧本没有任何合法恶魔时同样只私聊说书人明确提示并保持待处理。红唇女郎接位的「是恶魔」token 13 / 炼金借用清理也推迟到选择完成后由 `BOTC_ScarletPromoteTail()` 补做，取消时不会提前打标。`BOTC_PromoteTo()` 改为返回 bool，传位面板与【魔典】改成小恶魔两条入口只在真正完成时收起面板 / 播报「已传位」，避免待处理时误报成功。新增 `tools/tests/test_promote_demon_choice.py`（19 条：有效记录不弹选择、无效记录弹选择、选择后角色 / 能力 / 夜序、取消不默认 21、无合法恶魔提示、模式 66 / 取消 / 红唇收尾接线），并同步 `tools/tests/test_custom_role_scope.py` 的旧「回退 21」断言。同步 `docs/agents/game-flow.md`、`docs/agents/role-index.md`、`docs/agents/function-navigation.md` 与 AGENTS.md 统计行。本轮未 build、未实机。
+
 ## 2026-12-27
 
 ### 修复

@@ -12,7 +12,7 @@ from asset_guard import read_asset  # noqa: E402 - 需要先补 sys.path
 SCRIPT = PROJECT_ROOT / "scripts" / "BOTC.galaxy"
 DDS = PROJECT_ROOT / "assets" / "game" / "botc_board_xili.dds"
 
-# 读当前板子 g_boardRole 角色池的 12 条路径
+# 读当前板子 g_boardRole 角色池的 13 条路径
 ROLE_POOL_FUNCS = (
     "BOTC_NightOrderRender",
     "BOTC_KeyInPlay",
@@ -26,6 +26,7 @@ ROLE_POOL_FUNCS = (
     "BOTC_BoardHasRole",
     "BOTC_BluffRoll",
     "BOTC_BoardHasCustomRole",
+    "BOTC_PromoteDemonAsk",
 )
 
 
@@ -189,7 +190,7 @@ class BoardNumberingTests(unittest.TestCase):
         self.assertIn("51..100 / 101..150", self.text)
 
     def test_role_pool_paths_use_board_valid(self) -> None:
-        # 12 条角色池路径 + BOTC_LegacyApply 的传奇 / 奇遇初始化 + 角色池越界审计
+        # 13 条角色池路径 + BOTC_LegacyApply 的传奇 / 奇遇初始化 + 角色池越界审计
         # + BOTC_BoardLegacyHas 的传奇候选剧本边界
         self.assertEqual(self.text.count("if (!BOTC_BoardValid(b)) {"), len(ROLE_POOL_FUNCS) + 3)
         self.assertIn("if (!BOTC_BoardValid(b)) {", _function_body(self.text, "BOTC_BoardPoolAudit"))
