@@ -305,6 +305,11 @@
   并撤掉其 112「选择死」；相克 · 主谋仍按原文「三人都选择存活」判。覆盖 `tools/tests/test_hades_post_resolution_alive.py`。
 - 圣洁之魂（89）：初始邪恶基线 = `g_mcTab[g_seatN] + 1`（5～9 人 2、10～12 人 3），再加赏金猎人 / 堤丰之首；
   配板检测 ⑯ 的上限同步为「基线 + 1」，不得再写死 3。覆盖 `tools/tests/test_holy_soul_base_evil.py`。
+- 圣洁之魂（89）· 手动改阵营不拦（2026-12-28）：局内说书人把多个座位改成邪恶必须全部生效——
+  身份面板「邪恶」勾选（`BOTC_PickAlignToggle`）、选角后写回 15（`BOTC_PickApplyAlign`）、
+  手动打「邪恶(15)」（`BOTC_TokToggleAt`）三条入口都不再调 `BOTC_HolySoulBlocks()`；
+  同局验证灵言师 / 狐媚娘 / 召唤师 / 赏金猎人 / 逆臣 / 方古 / 革命者共同转邪在名额满时仍被挡下，
+  107「禁止邪恶」标记与配板检测 ⑯ 照旧。覆盖 `tools/tests/test_holy_soul_base_evil.py`。
 
 ### 邪恶茶会（173）
 

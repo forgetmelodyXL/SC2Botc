@@ -359,5 +359,49 @@ class HolySoulBaseEvilStructureTests(unittest.TestCase):
         self.assertIn("g_seatList[i]", body)
 
 
+class ManualStorytellerEditTests(unittest.TestCase):
+    """说书人手动改阵营不再受名额限制（用户 2026-12-28）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+
+    def body(self, name: str) -> str:
+        return function_body(self.text, name)
+
+    def test_identity_panel_toggle_has_no_guard(self) -> None:
+        body = self.body("BOTC_PickAlignToggle")
+        self.assertNotIn("BOTC_HolySoulBlocks", body)
+        self.assertIn("g_pickForceAlign = 1;", body)
+
+    def test_identity_panel_apply_has_no_guard(self) -> None:
+        body = self.body("BOTC_PickApplyAlign")
+        self.assertNotIn("BOTC_HolySoulBlocks", body)
+        self.assertIn("g_tokOn[base + 15] = true;", body)
+
+    def test_manual_evil_token_has_no_guard(self) -> None:
+        # 手动打「邪恶(15)」不再判定名额，认知偏差 / 无神论者等其它校验仍在。
+        body = self.body("BOTC_TokToggleAt")
+        self.assertNotIn("BOTC_HolySoulBlocks", body)
+        self.assertIn("BOTC_PickCogKindOfTok(t)", body)
+
+    def test_ability_paths_keep_the_guard(self) -> None:
+        # 圣洁之魂的「阻止邪恶」只保留在角色能力的自动转邪上。
+        for name in (
+            "BOTC_MezeResolve",
+            "BOTC_VixenNightStep",
+            "BOTC_GoonTouch",
+            "BOTC_SummonerSummon",
+            "BOTC_OgreResolve",
+            "BOTC_OgreFriendSync",
+            "BOTC_MdAskConfirm",
+            "BOTC_ManualDeathConfirm",
+            "BOTC_CultChoiceAnswer",
+            "BOTC_TurncoatApply",
+            "BOTC_FangGuResolve",
+        ):
+            self.assertIn("BOTC_HolySoulBlocks", self.body(name), name)
+
+
 if __name__ == "__main__":
     unittest.main()
