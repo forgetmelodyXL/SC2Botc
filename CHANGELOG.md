@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-28
+
+### 行为变更
+- 【圣洁之魂（89）· 不再拦说书人手动改邪恶身份】局内带圣洁之魂时，说书人把多个座位改成邪恶会被「邪恶玩家已达上限」挡下。现在取消这三条手动入口的名额判定：身份面板的「邪恶」勾选（`BOTC_PickAlignToggle`）、选角 / 勾选后写回「邪恶(15)」（`BOTC_PickApplyAlign`）、魔典上手动打「邪恶(15)」token（`BOTC_TokToggleAt`），说书人可以把任意多个座位自由改成邪恶，不再弹「【圣洁之魂】邪恶玩家已达上限，不能再把玩家转为邪恶。」。`BOTC_HolySoulBlocks()` 本身保留，只留给角色能力的自动转邪：灵言师（85）、狐媚娘、莽夫、召唤师（150）、食人魔、赏金猎人（90）、异教领袖、逆臣、方古，以及革命者（178）共同转邪；107「禁止邪恶」标记自动发放（`BOTC_HolySoulMarkSync`）、初始邪恶基线（`BOTC_HolySoulBaseEvil`）与配板检测 ⑯（`BOTC_CompEvilCap` / `BOTC_CompEvilNow`）一行未改。新增 `tools/tests/test_holy_soul_base_evil.py` 的 `ManualStorytellerEditTests`（4 条：三条手动入口不再调用守卫、十一个角色能力入口仍保留守卫），同步 `docs/agents/game-flow.md`、`docs/agents/regression.md` 与 `roles/role_089_spirit_of_ivory.json`。本轮未 build、未实机。
+
 ## 2026-12-27
 
 ### 修复
