@@ -141,8 +141,6 @@ def detection_funcs(roles: dict, leftover_notice: list | None = None) -> dict:
         "BOTC_RingNext": lambda seat, step: 0,
         "BOTC_CompEvilCap": lambda n: 2,
         "BOTC_CompEvilNow": lambda demon_minion: demon_minion,
-        "BOTC_BountyEvilSeat": lambda: 0,
-        "BOTC_BountyTargetExists": lambda: False,
         "BOTC_AlchemistStageHas": lambda role: False,
         "BOTC_OutsiderAllowMatch": lambda oc, k, max_out, gf, bal, sent, huntsman, hermit: k == 0,
         "IntToString": lambda value: str(value),
@@ -166,7 +164,6 @@ class DetectionKeepsItemsTests(unittest.TestCase):
             "召唤师在场时开局不能有恶魔（",
             "小怪宝局不能有其他恶魔（",
             "唱诗男孩在场时必须同时有国王；",
-            "赏金猎人必须在场时有一名镇民已标记为「邪恶」（",
             "邪恶角色人数超出配比（最多 ",
         ):
             with self.subTest(reason=reason):

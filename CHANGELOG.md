@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-28
+
+### 行为变更
+- 【赏金猎人（90）· 配板不再自动转，改到首夜黄昏由说书人选】配板收尾不再自动随机把一名镇民转为邪恶：`BOTC_SetupAdjustRun()` 不再调用 `BOTC_BountySetupEvil()`，随机加权挑人函数 `BOTC_BountyPickEvilSeat()` 与自动转化函数一并删除；`BOTC_StartCompCheck()` 第 ⑰ 条也不再要求开局前已有「邪恶」15，避免每局赏金猎人都误报。游戏正式开始后的首个夜晚黄昏，在革命者（178）/ 天使（177）这些传奇角色行动之后，由 `BOTC_FirstNightDuskBegin()` / `BOTC_AutoWakeNext()` 调用新增的 `BOTC_BountyFirstDuskBegin()`：赏金猎人在场且尚未转化、不是卡扎力 / 无神论局、且至少有一名其他存活镇民时，用 `BOTC_ManualDeathOpen(赏金猎人座位, 90)` 打开单目标面板，由说书人点选；确认后 `BOTC_MdAskConfirm()` 挂「邪恶」15、清「善良」14，`BOTC_TellAlignChange()` 当场私聊告知本人，说书人侧写「来源：赏金猎人」并追加 `BOTC_PeriodRecord()`。点【取消】由 `BOTC_MdAskCancel()` 收口；取消 / 没有合法目标 / 非赏金局 / 相克 / 无神论都只给明确提示，不自动随机。只触发一次（`g_bountyDuskDone`），面板开着时【唤醒下一个】被 `g_mdAsk` 拦住；换局由 `BOTC_ResetGameVars()` / `BOTC_GrimInitData()` 复位。失忆者 / 哲学家借到赏金猎人能力时改为确认后当场私聊（不再依赖首夜提醒步骤）。新增 `tools/tests/test_bounty_first_dusk.py`（15 条），并同步 `test_amnesiac_actor_bounty.py`、`test_deal_comp_consistency.py`、`test_deal_hint_residue.py`、`test_fanyun_fuyu_board.py`、`test_wraith_180.py`、`test_start_comp_remind.py`、`test_tools.py` 与 `roles/role_090_bounty_hunter.json`、`docs/agents/game-flow.md`、`docs/agents/regression.md`、`AGENTS.md` 统计行。本轮未 build、未实机。
+
 ## 2026-12-27
 
 ### 修复

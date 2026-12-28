@@ -133,6 +133,7 @@ def run_bounty_apply(text: str, seat: int, pick: int, allowed: bool = True):
     tok.set(((1 * 14) + pick) * 256 + TOKEN_GOOD, True)
     cleared = []
     pm = []
+    told = []
     run_function_body(
         code_body(text, "BOTC_BountyEvilApply"),
         {"g_teller": 1, "g_tokOn": tok, "g_bountyAskSeat": seat},
@@ -142,11 +143,13 @@ def run_bounty_apply(text: str, seat: int, pick: int, allowed: bool = True):
             "BOTC_GrimRender": lambda who: None,
             "BOTC_NameStr": lambda q: f"座位{q}",
             "BOTC_PmStore": lambda who, msg: pm.append(msg),
+            # 2026-12-28：确认后当场私聊告知本人，不再依赖首夜的提醒步骤。
+            "BOTC_TellAlignChange": lambda q, a: told.append((q, a)),
         },
         params=["seat", "pick"],
         args=[seat, pick],
     )
-    return tok, cleared, pm
+    return tok, cleared, pm, told
 
 
 def run_bounty_cancel(text: str, seat: int):
@@ -343,23 +346,25 @@ class BountyTokenApplyTests(unittest.TestCase):
         return run_bounty_apply(self.text, seat, pick, allowed)
 
     def test_confirm_places_evil_token(self) -> None:
-        tok, cleared, pm = self.run_apply(2, 5)
+        tok, cleared, pm, told = self.run_apply(2, 5)
         self.assertTrue(tok.get(((1 * 14) + 5) * 256 + TOKEN_EVIL))
         self.assertFalse(tok.get(((1 * 14) + 5) * 256 + TOKEN_GOOD))
         self.assertEqual(cleared, [5])
         self.assertEqual(len(pm), 1)
+        self.assertEqual(told, [(5, 1)])
 
     def test_confirm_does_not_touch_other_seats(self) -> None:
-        tok, _, _ = self.run_apply(2, 5)
+        tok, _, _, _ = self.run_apply(2, 5)
         for seat in (2, 3, 4, 6):
             with self.subTest(seat=seat):
                 self.assertFalse(tok.get(((1 * 14) + seat) * 256 + TOKEN_EVIL))
 
     def test_invalid_target_places_nothing(self) -> None:
-        tok, cleared, pm = self.run_apply(2, 5, allowed=False)
+        tok, cleared, pm, told = self.run_apply(2, 5, allowed=False)
         self.assertFalse(tok.get(((1 * 14) + 5) * 256 + TOKEN_EVIL))
         self.assertEqual(cleared, [])
         self.assertEqual(pm, [])
+        self.assertEqual(told, [])
 
     def test_cancel_places_nothing(self) -> None:
         tok, pm = run_bounty_cancel(self.text, 3)
@@ -392,11 +397,12 @@ class PhilosopherBountyTests(unittest.TestCase):
         cls.text = load_script()
 
     def test_philosopher_confirm_places_evil_token(self) -> None:
-        tok, cleared, pm = run_bounty_apply(self.text, 4, 7)
+        tok, cleared, pm, told = run_bounty_apply(self.text, 4, 7)
         self.assertTrue(tok.get(((1 * 14) + 7) * 256 + TOKEN_EVIL))
         self.assertFalse(tok.get(((1 * 14) + 7) * 256 + TOKEN_GOOD))
         self.assertEqual(cleared, [7])
         self.assertEqual(len(pm), 1)
+        self.assertEqual(told, [(7, 1)])
 
     def test_philosopher_cancel_places_nothing(self) -> None:
         tok, pm = run_bounty_cancel(self.text, 4)

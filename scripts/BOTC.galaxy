@@ -1900,8 +1900,9 @@ int         g_lunAskRole;        // 66 = 洗脑师；153 = 狐媚娘
 int         g_lunAskTarget;      // 这次选中的目标座位
 int         g_lunAskPick;        // 洗脑师同一次选的角色（0 = 不适用）
 int         g_lunAskPass;        // 说书人已同意的座位，重入结算时跳过确认（一次性）
-// 【赏金猎人 · 首夜设置调整】（用户 2026-11-01）：每个座位上「先提醒调阵营」这一步做过没有
-bool[14]    g_bountySetupDone;
+// 【赏金猎人 · 首夜黄昏转化】（用户 2026-12-28）：配板阶段不再自动转，改到首夜黄昏传奇角色行动后由说书人选
+bool        g_bountyDuskDone;      // 首夜黄昏这一步已处理过（转化 / 取消 / 无目标 / 非赏金局）
+int         g_bountyDuskSeat;      // 正在转化时赏金猎人的逻辑座位（0 = 不是首夜黄昏弹窗）
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_hdPick;          // 0 = 没选，1 = 活着，2 = 死亡
 int         g_hdNow;           // 正在问第几个（0..2）
@@ -3978,7 +3979,7 @@ void   BOTC_RangerEnsure ();
 void   BOTC_ChoirboyEnsure ();
 void   BOTC_DealAbort (string why);
 void   BOTC_SetupAdjustRun (int ocTarget);
-bool   BOTC_BountyTargetExists ();
+bool   BOTC_BountyTargetExists (int except);
 int    BOTC_KazOutsiderRoll (int maxN, int dem);
 int    BOTC_RsPickedCount (int team);
 void   BOTC_BigHintShow (int p, string s);
@@ -5004,9 +5005,10 @@ void   BOTC_LmCarryApply (int t);           // 【小怪宝】确认携带者：
 void   BOTC_LmCarryNotice (int seat);       // 【小怪宝】私聊新照看者：开局前只记账，进局后才发
 void   BOTC_LmPartyDissolve ();             // 【小怪宝 / 帽匠】唤醒下一个时自动解散今晚的茶会频道（用户 2026-11-24）
 void   BOTC_LmMarionetteOnce ();            // 【小怪宝 × 提线木偶】首夜带宝者确认后对齐一次 + 补发「谁是提线木偶」（只做一次）
-// 【赏金猎人 · 配板阶段转邪恶】（用户 2026-12-14）：只在随机配板时自动转一次，之后不再补放
+// 【赏金猎人 · 首夜黄昏转邪恶】（用户 2026-12-28）：配板阶段不再自动转，改到首夜黄昏传奇角色行动后
+//   由说书人点选一名镇民加入邪恶阵营；只触发一次，取消 / 无目标都不自动随机。
 int    BOTC_BountyEvilSeat ();
-void   BOTC_BountySetupEvil ();
+void   BOTC_BountyFirstDuskBegin ();
 void   BOTC_BountyEvilAsk (int seat);           // 【失忆者 / 哲学家 × 赏金猎人】弹窗让说书人亲手选一名镇民转邪恶（可取消）
 bool   BOTC_BountyEvilSeatAllowed (int seat, int pick);   // 【失忆者 / 哲学家 × 赏金猎人】弹窗候选校验：在场镇民且不是借能力者本人
 void   BOTC_BountyEvilApply (int seat, int pick);         // 【失忆者 / 哲学家 × 赏金猎人】确认后挂「邪恶」token 并清「善良」
@@ -23437,14 +23439,9 @@ string BOTC_StartCompCheck () {
             err = err + "邪恶角色人数超出配比（最多 " + IntToString(k) + " 名，当前 " + IntToString(totalEvil) + " 名）；";
         }
     }
-    // ⑰ 赏金猎人（90）：必须已经有一名镇民被标成「邪恶」（token 15）。
-    //   【2026-12-14 修订】「邪恶」token 只在随机配板时自动放置一次，之后确认发放 / 正式开始
-    //   都不再自动补放；缺 token 时拦下正式开始（只提示，不自动补放），由说书人手动放好再开始。
-    //   【2026-12-24 口径收口】场上确实没有任何可转邪恶的镇民（例如全是革命者同伴）时，
-    //   BOTC_BountySetupEvil 只能放弃；这时不再要求「邪恶」token，否则配板阶段无法避免地卡死。
-    if (BOTC_SeatOfRole(90) >= 2 && BOTC_BountyEvilSeat() < 2 && BOTC_BountyTargetExists()) {
-        err = err + "赏金猎人必须在场时有一名镇民已标记为「邪恶」（系统只在随机配板时自动放一次，之后不再自动补放，请手动放好后再开始）；";
-    }
+    // ⑰ 赏金猎人（90）：配板阶段不再要求预先有一名镇民被标成「邪恶」（token 15）。
+    //   【2026-12-28 口径】转化改到首夜黄昏传奇角色行动之后，由说书人点选；正式开始前缺 token 属正常，
+    //   这里不再提示，避免每一局赏金猎人都误报。
     // ⑱ 场上必须有恶魔（用户 2026-12-17）：0 恶魔只允许出现在剧本含小怪宝且爪牙角色正好
     //   = 基础爪牙 +1 的小怪宝局，或召唤师 / 无神论局的规则内状态；其余一律拦下。
     s = BOTC_LmStartErr();
@@ -25036,6 +25033,8 @@ void BOTC_ResetGameVars () {
     // 【哲学家醉酒目标选择弹窗】（用户 2026-11-29）：新一局清空上下文
     g_philoDrunkPickSeat = 0;
     g_bountyAskSeat = 0;               // 【失忆者 / 哲学家 × 赏金猎人】新一局清空转阵营弹窗上下文
+    g_bountyDuskDone = false;          // 【赏金猎人 · 首夜黄昏】新一局重新允许触发一次
+    g_bountyDuskSeat = 0;
     // 【间谍 / 寡妇】（用户 2026-11-20）：新一局清空「伪造魔典看完接下毒」状态
     g_peekFakeWidow = 0;
     // 【店小二】（用户 2026-11-21）：新一局清空延迟生效的店小二座位与手动面板模式
@@ -37727,9 +37726,9 @@ g_roleAct[90] = 6;   // 赏金猎人：首夜报一名邪恶；之后「得知�
         g_poisonDayBy[i] = 0;
     }
     g_gblSeat = 0;                 // 【赌徒 · 判定面板】（用户 2026-11-01）：换局关掉
-    for (i = 0; i <= 13; i += 1) {
-        g_bountySetupDone[i] = false;   // 【赏金猎人 · 首夜设置调整】（用户 2026-11-01）：换局重来
-    }
+    // 【赏金猎人 · 首夜黄昏转化】（用户 2026-12-28）：换局重新允许触发一次，并清掉上次的面板上下文。
+    g_bountyDuskDone = false;
+    g_bountyDuskSeat = 0;
     g_spyP = 0;
     g_peekNoTok = 0;
     g_copyP = 0;                   // 【是否抄录魔典】（用户 2026-11-06）：换局清掉待答状态
@@ -78773,13 +78772,25 @@ void BOTC_MdAskConfirm () {
         BOTC_Notice(g_teller, "赏金猎人只能把善良阵营的玩家转为邪恶。");
         return;
     }
+    // 【首夜黄昏 · 赏金猎人】（用户 2026-12-28）：只能选其他存活镇民，不能是赏金猎人本人 / 革命者同伴。
+    if (g_mdRole == 90 && g_bountyDuskSeat >= 2 && !BOTC_BountyEvilSeatAllowed(g_bountyDuskSeat, q)) {
+        BOTC_Notice(g_teller, "首夜黄昏的赏金猎人只能选择其他存活镇民（不能是赏金猎人本人或革命者同伴）。");
+        return;
+    }
     old = g_mdRole;
     g_mdAsk = false;
     g_mdRole = 0;
     g_mdSrc = 0;
     if (old == 90) {
         if (BOTC_HolySoulBlocks(q)) {
-            BOTC_PmStore(g_teller, "【赏金猎人×圣洁之魂】邪恶玩家已达上限，" + BOTC_NameStr(q) + " 保持善良阵营。");
+            if (g_bountyDuskSeat >= 2) {
+                BOTC_PmStore(g_teller, "【赏金猎人×圣洁之魂】邪恶玩家已达上限（首夜黄昏），" + BOTC_NameStr(q) + " 保持善良阵营。");
+                g_bountyDuskDone = true;
+                g_bountyDuskSeat = 0;
+            }
+            else {
+                BOTC_PmStore(g_teller, "【赏金猎人×圣洁之魂】邪恶玩家已达上限，" + BOTC_NameStr(q) + " 保持善良阵营。");
+            }
             BOTC_GrimRender(g_teller);
             return;
         }
@@ -78787,7 +78798,15 @@ void BOTC_MdAskConfirm () {
         g_tokOn[(((g_teller * 14) + q) * 256) + 14] = false;
         BOTC_PairClearSeat(q);
         BOTC_TellAlignChange(q, 1);
-        BOTC_PmStore(g_teller, "【赏金猎人】设置调整：" + BOTC_NameStr(q) + " 已转为邪恶阵营。");
+        if (g_bountyDuskSeat >= 2) {
+            BOTC_PmStore(g_teller, "【赏金猎人】首夜黄昏：" + BOTC_NameStr(q) + " 已加入邪恶阵营（来源：赏金猎人）；已私聊告知本人。");
+            BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 因赏金猎人加入邪恶阵营 ----");
+            g_bountyDuskDone = true;
+            g_bountyDuskSeat = 0;
+        }
+        else {
+            BOTC_PmStore(g_teller, "【赏金猎人】设置调整：" + BOTC_NameStr(q) + " 已转为邪恶阵营。");
+        }
         BOTC_SeatStateSync();
         BOTC_GrimRender(g_teller);
         return;
@@ -78836,7 +78855,14 @@ void BOTC_MdAskCancel () {
     g_mdRole = 0;
     g_mdSrc = 0;
     if (old == 90) {
-        BOTC_PmStore(g_teller, "【赏金猎人】本次设置调整已取消，没有玩家转为邪恶。");
+        if (g_bountyDuskSeat >= 2) {
+            BOTC_PmStore(g_teller, "【赏金猎人】首夜黄昏：说书人取消了转化，本局不会有镇民加入邪恶阵营（不会自动随机）。");
+            g_bountyDuskDone = true;
+            g_bountyDuskSeat = 0;
+        }
+        else {
+            BOTC_PmStore(g_teller, "【赏金猎人】本次设置调整已取消，没有玩家转为邪恶。");
+        }
     }
     else if (old == 28) {
         BOTC_PmStore(g_teller, "【造谣者】本次没有选择死亡目标，无事发生。");
@@ -78875,7 +78901,12 @@ void BOTC_ManualDeathOpen (int src, int role) {
         DialogControlSetVisible(g_skillOk[1], PlayerGroupSingle(g_teller), true);
         DialogControlSetVisible(g_skillCancel[1], PlayerGroupSingle(g_teller), true);
         if (role == 90) {
-            BOTC_PmStore(g_teller, "【赏金猎人·设置调整】点一名存活且善良阵营的玩家，确认后把他转为邪恶；点【取消】本次不转。");
+            if (g_bountyDuskSeat >= 2) {
+                BOTC_PmStore(g_teller, "【赏金猎人·首夜黄昏】点一名其他存活镇民，确认后把他加入邪恶阵营；点【取消】本次不转。");
+            }
+            else {
+                BOTC_PmStore(g_teller, "【赏金猎人·设置调整】点一名存活且善良阵营的玩家，确认后把他转为邪恶；点【取消】本次不转。");
+            }
         }
         else {
             BOTC_PmStore(g_teller, "【" + g_roleName[role] + "】点一名存活玩家，确认后打上「死亡（" + g_roleName[role] + "）」；点【取消】则本次无人死亡。");
@@ -79920,20 +79951,25 @@ void BOTC_RevFirstNightBegin () {
 
 // 首夜黄昏是入夜后的第一个行动时段，先于爪牙 / 恶魔信息和普通角色夜序。
 // 革命者在第一次点击【自动唤醒下一个】时开始；其流程结束后，同阶段的天使才打开庇护候选面板。
+// 【赏金猎人】（用户 2026-12-28）：传奇角色都走完后，最后才由说书人处理镇民转邪恶。
 void BOTC_FirstNightDuskBegin () {
-    if (g_nightNum != 1 || (!g_legacyOn[177] && !g_legacyOn[178])) {
+    if (g_nightNum != 1) {
         return;
     }
-    BOTC_PmStore(g_teller, "【首夜黄昏】传奇角色与奇遇角色的首夜行动阶段。");
-    if (g_legacyOn[178]) {
-        BOTC_RevFirstNightBegin();
-        if (g_revFirstNightPending) {
+    if (g_legacyOn[177] || g_legacyOn[178]) {
+        BOTC_PmStore(g_teller, "【首夜黄昏】传奇角色与奇遇角色的首夜行动阶段。");
+        if (g_legacyOn[178]) {
+            BOTC_RevFirstNightBegin();
+            if (g_revFirstNightPending) {
+                return;
+            }
+        }
+        if (g_legacyOn[177] && !g_angelFirstNightDone) {
+            BOTC_AngelFirstNightStep();
             return;
         }
     }
-    if (g_legacyOn[177] && !g_angelFirstNightDone) {
-        BOTC_AngelFirstNightStep();
-    }
+    BOTC_BountyFirstDuskBegin();
 }
 
 void BOTC_RevOpenSeatPick (int mode) {
@@ -81656,7 +81692,6 @@ void BOTC_AutoWakeNext () {
     int hatOrd2;
     bool hatWake;
     int poppyOrd2;
-    int bs;
     int twinB;
     int hagOrd2;
     if (!g_isNight) {
@@ -81775,6 +81810,15 @@ void BOTC_AutoWakeNext () {
         BOTC_WakeRender();
         return;
     }
+    // 【赏金猎人 · 首夜黄昏转化】（用户 2026-12-28）：革命者 / 天使都走完后，由说书人点选一名镇民转邪恶。
+    //   只触发一次；面板开着时由上面的 g_mdAsk 分支拦住，不能越过这一步继续唤醒。
+    if (g_nightNum == 1 && !g_bountyDuskDone) {
+        BOTC_BountyFirstDuskBegin();
+        if (g_bountyDuskSeat >= 2) {
+            BOTC_WakeRender();
+            return;
+        }
+    }
     // 【手动唤醒排队】（用户 2026-11-08）：刚才有人醒着时点的手动唤醒，收掉上一位后优先执行。
     if (g_manualWakeQueue >= 2 && g_manualWakeQueue <= 13) {
         q = g_manualWakeQueue;
@@ -81809,27 +81853,9 @@ void BOTC_AutoWakeNext () {
         BOTC_WakeRender();
         return;
     }
-    // 【赏金猎人（90）· 首夜提醒】（用户 2026-11-14）：转邪恶已在配板阶段完成，
-    //   首夜最早这一步不再弹窗让说书人选人，只私聊提醒被转的玩家他现在属于邪恶阵营。
-    //   夜序第 71 位仍正常唤醒赏金猎人并告知一名邪恶玩家的座位（BOTC_WakeApply 的 r == 90）。
-    //   酒鬼 / 提线木偶的「假赏金」不占这一步（BOTC_SeatOfRole 读的是真实身份）。
-    if ((!BOTC_WraithBeforeOrd(0)) && g_nightNum == 1 && !g_bountySetupDone[0]) {
-        bs = BOTC_SeatOfRole(90);
-        if (bs >= 2 && bs <= 13) {
-            g_bountySetupDone[0] = true;
-            g_bountySetupDone[bs] = true;
-            q = BOTC_BountyEvilSeat();
-            if (q >= 2) {
-                // 与其他阵营转变（手册 / token 14·15 改动）使用同一条通用通知文案
-                BOTC_TellAlignChange(q, 1);
-            }
-            else {
-                BOTC_PmStore(g_teller, "【赏金猎人】配板阶段没有镇民转为邪恶（场上没有可选镇民），本局不产生转阵营。");
-            }
-            BOTC_WakeRender();
-            return;
-        }
-    }
+    // 【赏金猎人（90）· 首夜提醒已移除】（用户 2026-12-28）：配板阶段不再自动转邪恶，
+    //   被选中的玩家在首夜黄昏的转化面板确认时当场私聊告知；夜序第 71 位仍正常唤醒赏金猎人
+    //   并告知一名邪恶玩家的座位（BOTC_WakeApply 的 r == 90）。
     // 【科学怪人（132）】首夜先按正常唤醒流程唤醒他并选择赐予恶魔的能力
     //   【亡魂（180）让位】（2026-12-22 缺陷修复）：科学怪人首夜第 4 位，亡魂第 3 位先判定。
     if ((!BOTC_WraithBeforeOrd(BOTC_NightOrder(132))) && BOTC_BoffinFirstWakeStep()) {
@@ -84208,6 +84234,11 @@ void BOTC_SkillPickSeat (int p, int q) {
         }
         if (g_mdRole == 90 && BOTC_SeatAlign(q) != 0) {
             BOTC_Notice(g_teller, "赏金猎人只能把善良阵营的玩家转为邪恶。");
+            return;
+        }
+        // 【首夜黄昏 · 赏金猎人】（用户 2026-12-28）：只能点其他存活镇民，不能点赏金猎人本人。
+        if (g_mdRole == 90 && g_bountyDuskSeat >= 2 && !BOTC_BountyEvilSeatAllowed(g_bountyDuskSeat, q)) {
+            BOTC_Notice(g_teller, "首夜黄昏的赏金猎人只能选择其他存活镇民（不能是赏金猎人本人或革命者同伴）。");
             return;
         }
     }
@@ -89261,6 +89292,7 @@ void BOTC_NightSkillReset () {
     g_mdOpen = false;
     g_mdRole = 0;
     g_mdSrc = 0;
+    g_bountyDuskSeat = 0;              // 【赏金猎人 · 首夜黄昏】面板被跨夜收掉时不再保留弹窗上下文
     for (i = 0; i <= 13; i += 1) {
         g_mdPick[i] = false;
         // 【非唤醒夜序节点】「本夜已提示过」只算本夜，跨夜必须重新放开，
@@ -125847,19 +125879,15 @@ void BOTC_SetupAdjustRun (int ocTarget) {
         BOTC_HfTyphonSetup();
     }
     BOTC_MarionetteSync();
-    // 赏金猎人：配板收尾自动转一名镇民为邪恶（无神论局保持 0 邪恶）。
-    if (!BOTC_AtheistOn()) {
-        BOTC_BountySetupEvil();
-    }
 }
 
-// 【赏金猎人 · 当前是否有可转邪恶的镇民】（用户 2026-12-24）：与 BOTC_BountyPickEvilSeat 同口径，
-//   避免「没有可转目标」时开局校验仍然要求「邪恶」token。
-bool BOTC_BountyTargetExists () {
+// 【赏金猎人 · 当前是否有可转邪恶的镇民】（用户 2026-12-28）：首夜黄昏选目标前的合法候选判定，
+//   与 BOTC_BountyEvilSeatAllowed 同口径：在场、存活、镇民、不是 except（赏金猎人本人）、不是革命者同伴。
+bool BOTC_BountyTargetExists (int except) {
     int i;
 
     for (i = 2; i <= 13; i += 1) {
-        if (!g_seatOn[i]) {
+        if (!g_seatOn[i] || i == except || BOTC_SeatDead(i)) {
             continue;
         }
         if (BOTC_RoleTeam(BOTC_SeatTrueRole(i)) != 0) {
@@ -128438,106 +128466,7 @@ void BOTC_Deal () {
     }
 }
 
-// 【赏金猎人 · 镇民转邪恶目标】（用户 2026-11-29）：先按非空候选组加权抽档，再在组内等概率抽人。
-//   60% = 主动能力者 + 无主动能力者；30% = 一次性技能 + 一次性信息位；10% = 持续信息位。
-//   空组权重按比例分给其余非空组；三组都没有候选时，退回全体其他镇民等概率兜底。
-int BOTC_BountyPickEvilSeat (int except) {
-    int i;
-    int r;
-    int cls;
-    int total;
-    int roll;
-    int want;
-    int n;
-    int pick;
-    int[3] bCnt;
-    int[3] weight;
-    int[14] seatTier;
-
-    bCnt[0] = 0;
-    bCnt[1] = 0;
-    bCnt[2] = 0;
-    weight[0] = 60;
-    weight[1] = 30;
-    weight[2] = 10;
-    for (i = 2; i <= 13; i += 1) {
-        seatTier[i] = -1;
-        if (!g_seatOn[i] || i == except || BOTC_SeatTeam(i) != 0 || BOTC_RevIsPair(i)) {
-            continue;
-        }
-        r = BOTC_SeatTrueRole(i);
-        if (r < 0 || r > 166) {
-            continue;
-        }
-        cls = g_roleInfoClass[r];
-        if (cls == 3 || cls == 6) {
-            seatTier[i] = 0;                             // 主动能力者 + 无主动能力者
-        }
-        else if (cls == 8 || cls == 1) {
-            seatTier[i] = 1;                             // 一次性技能 + 一次性信息位
-        }
-        else if (cls == 2) {
-            seatTier[i] = 2;                             // 持续信息位
-        }
-        if (seatTier[i] >= 0) {
-            bCnt[seatTier[i]] = bCnt[seatTier[i]] + 1;
-        }
-    }
-
-    total = 0;
-    for (i = 0; i < 3; i += 1) {
-        if (bCnt[i] > 0) {
-            total = total + weight[i];
-        }
-    }
-    want = -1;
-    if (total > 0) {
-        roll = RandomInt(1, total);
-        for (i = 0; i < 3; i += 1) {
-            if (bCnt[i] <= 0) {
-                continue;
-            }
-            roll = roll - weight[i];
-            if (roll <= 0) {
-                want = i;
-                break;
-            }
-        }
-    }
-
-    pick = -1;
-    if (want >= 0) {
-        n = 0;
-        for (i = 2; i <= 13; i += 1) {
-            if (seatTier[i] != want) {
-                continue;
-            }
-            n = n + 1;
-            if (RandomInt(1, n) == 1) {
-                pick = i;
-            }
-        }
-        if (pick >= 2) {
-            return pick;
-        }
-    }
-
-    // 三个加权组都为空：保留原有全体镇民兜底，避免有能力可转时却不产生目标。
-    n = 0;
-    for (i = 2; i <= 13; i += 1) {
-        if (!g_seatOn[i] || i == except || BOTC_SeatTeam(i) != 0 || BOTC_RevIsPair(i)) {
-            continue;
-        }
-        n = n + 1;
-        if (RandomInt(1, n) == 1) {
-            pick = i;
-        }
-    }
-    return pick;
-}
-
-// 【赏金猎人 · 配板阶段转邪恶】（用户 2026-12-14）：只在随机配板收尾自动把一名镇民转为邪恶。
-//   之后（确认发放 / 游戏正式开始）一律不再自动补放；首夜只负责私聊提醒被转的玩家他属于邪恶阵营。
+// 【赏金猎人 · 已转为邪恶的镇民】（用户 2026-12-28）：身上带「邪恶」token 15、真身为镇民的座位（0 = 没有）。
 int BOTC_BountyEvilSeat () {
     int q;
     for (q = 2; q <= 13; q += 1) {
@@ -128546,32 +128475,6 @@ int BOTC_BountyEvilSeat () {
         if (BOTC_RoleTeam(BOTC_SeatTrueRole(q)) == 0) { return q; }
     }
     return 0;
-}
-
-void BOTC_BountySetupEvil () {
-    int bs;
-    int pick;
-    bs = BOTC_SeatOfRole(90);
-    if (bs < 2 || bs > 13) {
-        return;
-    }
-    // 【相克 · 赏金猎人 × 卡扎力】（INDEX 005）：卡扎力把赏金猎人变成爪牙时，不产生邪恶镇民。
-    if (BOTC_RoleInPlay(135)) {
-        BOTC_PmStore(g_teller, "【赏金猎人×卡扎力】卡扎力在场 → 赏金猎人不会带来邪恶的镇民。");
-        return;
-    }
-    if (BOTC_BountyEvilSeat() >= 2) {
-        return;
-    }
-    pick = BOTC_BountyPickEvilSeat(bs);
-    if (pick < 2) {
-        BOTC_PmStore(g_teller, "【赏金猎人】配板阶段没有可转为邪恶的镇民，本局不产生转阵营。");
-        return;
-    }
-    g_tokOn[(((g_teller * 14) + pick) * 256) + 15] = true;
-    g_tokOn[(((g_teller * 14) + pick) * 256) + 14] = false;
-    BOTC_PairClearSeat(pick);
-    BOTC_PmStore(g_teller, "【赏金猎人】配板阶段：" + BOTC_NameStr(pick) + " 已转为邪恶阵营；首夜会自动私聊提醒他。");
 }
 
 // 【失忆者 / 哲学家 × 赏金猎人 · 相克】（用户 2026-12-23 / 2026-12-24）：借到赏金猎人的能力后，
@@ -128606,8 +128509,7 @@ bool BOTC_BountyEvilSeatAllowed (int seat, int pick) {
     return true;
 }
 
-// 【失忆者 / 哲学家 × 赏金猎人】说书人确认目标：挂「邪恶」token、清「善良」token，
-//   与随机配板时的转阵营结算保持一致（首夜会自动私聊提醒他）。
+// 【失忆者 / 哲学家 × 赏金猎人】说书人确认目标：挂「邪恶」token、清「善良」token，并当场私聊告知本人。
 void BOTC_BountyEvilApply (int seat, int pick) {
     if (!BOTC_BountyEvilSeatAllowed(seat, pick)) {
         return;
@@ -128616,8 +128518,9 @@ void BOTC_BountyEvilApply (int seat, int pick) {
     g_tokOn[(((g_teller * 14) + pick) * 256) + 15] = true;
     g_tokOn[(((g_teller * 14) + pick) * 256) + 14] = false;
     BOTC_PairClearSeat(pick);
+    BOTC_TellAlignChange(pick, 1);
     BOTC_GrimRender(g_teller);
-    BOTC_PmStore(g_teller, "【赏金猎人】相克：" + BOTC_NameStr(seat) + " 获得了赏金猎人能力，" + BOTC_NameStr(pick) + " 已转为邪恶阵营；首夜会自动私聊提醒他。");
+    BOTC_PmStore(g_teller, "【赏金猎人】相克：" + BOTC_NameStr(seat) + " 获得了赏金猎人能力，" + BOTC_NameStr(pick) + " 已转为邪恶阵营（来源：赏金猎人）；已私聊告知本人。");
 }
 
 // 【失忆者 / 哲学家 × 赏金猎人】说书人点取消 / X / 收回唤醒：不挂 token，也不做任何转阵营结算。
@@ -128626,6 +128529,48 @@ void BOTC_BountyEvilCancel (int seat) {
     if (seat >= 2 && seat <= 13) {
         BOTC_PmStore(g_teller, "【赏金猎人】相克：" + BOTC_NameStr(seat) + " 获得了赏金猎人能力，说书人取消了转阵营，本次不挂任何 token。");
     }
+}
+
+// 【赏金猎人 · 首夜黄昏转化】（用户 2026-12-28）：配板阶段不再自动转一名镇民为邪恶。
+//   游戏正式开始后的首个夜晚黄昏，在传奇角色（革命者 / 天使）行动之后，如果赏金猎人在场且
+//   尚未转化，由说书人点选一名镇民加入邪恶阵营；被选玩家当场收到私聊，说书人侧记录来源。
+//   只触发一次：转化 / 取消 / 没有合法目标 / 非赏金局都会置 g_bountyDuskDone，绝不自动随机。
+void BOTC_BountyFirstDuskBegin () {
+    int bs;
+
+    if (g_nightNum != 1 || g_bountyDuskDone) {
+        return;
+    }
+    bs = BOTC_SeatOfRole(90);
+    if (bs < 2 || bs > 13) {
+        g_bountyDuskDone = true;             // 非赏金猎人局：不触发
+        return;
+    }
+    // 【相克 · 赏金猎人 × 卡扎力】（INDEX 005）：卡扎力把赏金猎人变成爪牙时，不产生邪恶镇民。
+    if (BOTC_RoleInPlay(135)) {
+        g_bountyDuskDone = true;
+        BOTC_PmStore(g_teller, "【赏金猎人×卡扎力】卡扎力在场 → 赏金猎人不会带来邪恶的镇民（首夜黄昏不转化）。");
+        return;
+    }
+    // 【无神论局】保持 0 邪恶：赏金猎人也一样不转。
+    if (BOTC_AtheistOn()) {
+        g_bountyDuskDone = true;
+        BOTC_PmStore(g_teller, "【赏金猎人×无神论者】本局为无神论局，保持 0 邪恶；首夜黄昏不转化镇民。");
+        return;
+    }
+    if (BOTC_BountyEvilSeat() >= 2) {
+        g_bountyDuskDone = true;
+        BOTC_PmStore(g_teller, "【赏金猎人】场上已有镇民属于邪恶阵营，首夜黄昏不再重复转化。");
+        return;
+    }
+    if (!BOTC_BountyTargetExists(bs)) {
+        g_bountyDuskDone = true;
+        BOTC_PmStore(g_teller, "【赏金猎人】首夜黄昏：没有可转为邪恶的存活镇民，本局不产生转阵营（不会自动随机）。");
+        return;
+    }
+    g_bountyDuskSeat = bs;
+    BOTC_PmStore(g_teller, "【赏金猎人】首夜黄昏：请点选一名要加入邪恶阵营的镇民（不能是赏金猎人本人或革命者同伴）；点【取消】= 本次不转。");
+    BOTC_ManualDeathOpen(bs, 90);
 }
 
 // 确认发放：其他玩家自己的魔典里，只会自动填上"自己座位"的身份（token 不发）

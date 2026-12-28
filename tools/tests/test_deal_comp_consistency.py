@@ -319,8 +319,7 @@ class SharedWiringTests(unittest.TestCase):
                      "BOTC_SummonerInitialSetup();",
                      "BOTC_RangerEnsure();",
                      "BOTC_ChoirboyEnsure();",
-                     "BOTC_MarionetteSync();",
-                     "BOTC_BountySetupEvil();"):
+                     "BOTC_MarionetteSync();"):
             with self.subTest(call=call):
                 self.assertIn(call, self.setup)
                 self.assertEqual(self.text.count(call), 1 if "ocTarget" in call else self.text.count(call))
@@ -406,8 +405,10 @@ class SharedWiringTests(unittest.TestCase):
         self.assertIn("本次发牌未完成", abort)
         self.assertEqual(self.deal.count("BOTC_DealAbort("), 6)
 
-    def test_bounty_check_skips_when_no_target_exists(self) -> None:
-        self.assertIn("BOTC_BountyEvilSeat() < 2 && BOTC_BountyTargetExists()", self.check)
+    def test_bounty_check_no_longer_requires_preplaced_token(self) -> None:
+        # 【2026-12-28】转化改到首夜黄昏：配板检测不再要求开局前就有「邪恶」token 15。
+        self.assertNotIn("BOTC_BountyEvilSeat", self.check)
+        self.assertNotIn("必须已经有一名镇民被标成", self.check)
 
     def test_final_actual_line_follows_real_seats(self) -> None:
         body = clean_body(function_body(self.text, "BOTC_CompFinalActual"))
@@ -448,13 +449,13 @@ class SharedWiringTests(unittest.TestCase):
 
 
 class BountyTargetTests(unittest.TestCase):
-    """BOTC_BountyTargetExists：与 BOTC_BountyPickEvilSeat 同口径的可转目标判定。"""
+    """BOTC_BountyTargetExists：首夜黄昏可转目标（存活镇民、排除赏金猎人本人 / 革命者同伴）。"""
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.body = clean_body(function_body(load_script(), "BOTC_BountyTargetExists"))
 
-    def run_target(self, seats, roles, teams):
+    def run_target(self, seats, roles, teams, except_seat=0):
         env = _Envelope()
         env.scope.add("g_seatOn", seats + [False] * (14 - len(seats)))
         marks = list(roles) + [0] * (14 - len(roles))
@@ -463,14 +464,18 @@ class BountyTargetTests(unittest.TestCase):
             "BOTC_SeatTrueRole": lambda q: marks[q],
             "BOTC_RoleTeam": lambda r: teams.get(r, -1),
             "BOTC_RevIsPair": lambda q: False,
+            "BOTC_SeatDead": lambda q: False,
         }
-        return run_function_body(self.body, env.scope, funcs)
+        return run_function_body(self.body, env.scope, funcs, params=["except"], args=[except_seat])
 
     def test_townsfolk_seat_counts_as_target(self) -> None:
         self.assertTrue(self.run_target([False, False, True], [0, 0, 5], {5: 0}))
 
     def test_only_evil_seats_means_no_target(self) -> None:
         self.assertFalse(self.run_target([False, False, True], [0, 0, 68], {68: 3}))
+
+    def test_bounty_hunter_self_is_not_a_target(self) -> None:
+        self.assertFalse(self.run_target([False, True, False], [0, 90, 0], {90: 0}, except_seat=2))
 
 
 if __name__ == "__main__":
