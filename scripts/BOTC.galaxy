@@ -2334,6 +2334,10 @@ int         g_monkA;          // 【僧侣×利维坦相克】上一夜保护的
 int         g_monkNight;      // 【僧侣×利维坦相克】上一夜保护记录对应的夜号
 bool        g_promoteOpen;    // 小恶魔自刀后临时解锁说书人的身份编辑（传位用）
 int         g_demonKind;      // 这一局死掉的那只恶魔是什么（红唇女郎 / 传位：接位的人变成**同一只**恶魔，用户 2026-09-21）
+// 【传位读不到恶魔记录】（用户 2026-12-28）：不再静默默认小恶魔（21），改成说书人从当前剧本的恶魔里选。
+bool        g_promDemonAsk;   // 正在等说书人选择「接位者变成哪只恶魔」
+int         g_promDemonSeat;  // 等选择的接位格（2..13，0 = 没有待处理）
+int         g_promDemonSrc;   // 1 = 红唇女郎接位（选择完成后补做接刀记账）
 // 【投毒者能力：按来源座位独立记账】（用户 2026-11-13）：投毒者、炼金术士借到投毒者等多个
 //   拥有投毒者能力的角色各自维护自己的一份毒，互不覆盖；某个来源离场只收回他自己那一份。
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
@@ -5223,7 +5227,11 @@ bool   BOTC_SeatIsMinion (int q);
 void   BOTC_NightSkillReset ();
 void   BOTC_DawnResolve ();
 bool   BOTC_ImpPromote ();
-void   BOTC_PromoteTo (int q);
+bool   BOTC_PromoteTo (int q);
+bool   BOTC_PromoteDemonValid (int r);
+bool   BOTC_PromoteDemonAsk (int q);
+void   BOTC_PromoteDemonCancel (int q);
+void   BOTC_ScarletPromoteTail (int sw);
 string BOTC_MinionListStr ();
 bool   BOTC_ScarletCheck ();
 bool   BOTC_ScarletPromote (int sw);
@@ -14340,10 +14348,12 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         if (c == g_promBtn[q]) {
             if (p == g_teller) {
                 if (g_promSeat[q] >= 2) {
-                    BOTC_PromoteTo(g_promSeat[q]);
-                    BOTC_PromoteHide();
-                    g_promoteOpen = false;
-                    BOTC_Notice(g_teller, "已传位：" + BOTC_NameStr(g_promSeat[q]) + " 变成了新的" + g_roleName[g_demonKind] + "。");
+                    g_promDemonSrc = 0;
+                    if (BOTC_PromoteTo(g_promSeat[q])) {
+                        BOTC_PromoteHide();
+                        g_promoteOpen = false;
+                        BOTC_Notice(g_teller, "已传位：" + BOTC_NameStr(g_promSeat[q]) + " 变成了新的" + g_roleName[g_demonKind] + "。");
+                    }
                 }
             }
             return true;
@@ -15901,6 +15911,11 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             return true;
         }
         if (c == g_pickClose) {
+            // 【传位 · 选择恶魔】（用户 2026-12-28）：取消 = 保持待处理，不默认小恶魔（21）。
+            if (p == g_teller && g_pickMode[p] == 66) {
+                BOTC_PromoteDemonCancel(g_promDemonSeat);
+                return true;
+            }
             // 【阴阳师】有「多重能力」父面板时返回，否则直接取消本次选择。
             if (g_pickMode[p] == 56) {
                 if (BOTC_TellerPickBack(p)) {
@@ -17176,6 +17191,11 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         return true;
     }
     if (c == g_pickClose) {
+        // 【传位 · 选择恶魔】（用户 2026-12-28）：取消 = 保持待处理，不默认小恶魔（21）。
+        if (p == g_teller && g_pickMode[p] == 66) {
+            BOTC_PromoteDemonCancel(g_promDemonSeat);
+            return true;
+        }
         // 【阴阳师】有「多重能力」父面板时返回，否则直接取消本次选择。
         if (g_pickMode[p] == 56) {
             if (BOTC_TellerPickBack(p)) {
@@ -36925,6 +36945,9 @@ g_tcTab[6] = 3;   g_ocTab[6] = 1;   g_mcTab[6] = 1;
     g_pacifistUsed = 0;       // 和平主义者（33）：换局重新从 30% 起算
     g_devAdvLast = 0;         // 魔鬼代言人（40）
     g_demonKind = 21;         // 默认小恶魔：记下死掉的那只恶魔是什么（用户 2026-09-21）
+    g_promDemonAsk = false;   // 【传位 · 选择恶魔】（用户 2026-12-28）：换局清掉待选择状态
+    g_promDemonSeat = 0;
+    g_promDemonSrc = 0;
     g_mmExtra = false;        // 主谋（42）
     g_mmArmed = false;
     g_mmDone = false;
@@ -37721,6 +37744,9 @@ g_roleAct[90] = 6;   // 赏金猎人：首夜报一名邪恶；之后「得知�
     g_evilDemonSent = false;
     BOTC_NightSkillReset();
     g_promoteOpen = false;
+    g_promDemonAsk = false;   // 【传位 · 选择恶魔】（用户 2026-12-28）：待选择状态不跨局
+    g_promDemonSeat = 0;
+    g_promDemonSrc = 0;
     for (i = 0; i <= 13; i += 1) {
         g_poisonAt[i] = 0;
         g_poisonDayBy[i] = 0;
@@ -44677,6 +44703,35 @@ void BOTC_PickChoose (int ob, int idx) {
     if (idx >= 0 && idx < 64) {
         idx = g_pickSlotRole[(ob * 64) + idx];
     }
+    // 【传位 · 读不到死掉的恶魔记录】（用户 2026-12-28）：模式 66，说书人从当前剧本的恶魔里选一只。
+    //   选中 = 写回 g_demonKind 后继续传位；取消 = 保持待处理，不默认小恶魔（21）。
+    if (ob == g_teller && g_pickMode[ob] == 66) {
+        q = g_promDemonSeat;
+        g_pickMode[ob] = 0;
+        g_pickWho[ob] = 0;
+        g_pickTeam = -1;
+        g_pickAlign = -1;
+        DialogSetVisible(g_pickDlg, PlayerGroupSingle(ob), false);
+        libNtve_gf_SetDialogItemText(g_pickClear, StringToText("清除身份"), PlayerGroupSingle(ob));
+        if (idx < 0 || !BOTC_PromoteDemonValid(idx)) {
+            BOTC_PromoteDemonCancel(q);
+            return;
+        }
+        g_demonKind = idx;
+        g_promDemonAsk = false;
+        g_promDemonSeat = 0;
+        BOTC_PmStore(g_teller, "【传位】读不到死掉的恶魔记录 → 说书人选择：" + BOTC_NameStr(q) + " 变成「" + g_roleName[idx] + "」。");
+        if (BOTC_PromoteTo(q)) {
+            g_promoteOpen = false;
+            // 【红唇女郎接位】选择前没提前打 token / 清借用，选完这里补做，取消则保持待处理。
+            if (g_promDemonSrc == 1) {
+                BOTC_ScarletPromoteTail(q);
+                BOTC_NoticeKeep(g_teller, "【红唇女郎】" + BOTC_NameStr(q) + " 已接刀，变成「" + g_roleName[idx] + "」。");
+            }
+        }
+        g_promDemonSrc = 0;
+        return;
+    }
     // 【手动改认知偏差】（用户 2026-12-04）：模式 62，说书人手动把座位改成酒鬼/疯子/悟道者/提线木偶/隐士后的二次选择。
     //   选角色 = 把座位魔典改成「他以为自己是」的角色 + 打对应认知 token；取消 = 回退到修改前的旧身份。
     //   隐士（174）· 认知偏差（用户 2026-12-04）：cogKind=4=隐士(酒鬼认知) / cogKind=5=隐士(疯子认知)，
@@ -45851,9 +45906,11 @@ void BOTC_PickChoose (int ob, int idx) {
     }
     // 小恶魔自刀后的传位：说书人把某个人改成【小恶魔】之后自动重新锁定身份编辑
     if (ob == g_teller && g_promoteOpen && idx == 21) {
-        BOTC_PromoteTo(g_pickWho[ob]);
-        g_promoteOpen = false;
-        BOTC_NoticeKeep(g_teller, "【天亮】小恶魔已传给 " + BOTC_NameStr(g_pickWho[ob]) + "，身份重新锁定。");
+        g_promDemonSrc = 0;
+        if (BOTC_PromoteTo(g_pickWho[ob])) {
+            g_promoteOpen = false;
+            BOTC_NoticeKeep(g_teller, "【天亮】小恶魔已传给 " + BOTC_NameStr(g_pickWho[ob]) + "，身份重新锁定。");
+        }
     }
 }
 
@@ -48877,6 +48934,7 @@ bool BOTC_MorticianExecTransform (int deadSeat) {
     demonRole = BOTC_SeatTrueRole(deadSeat);
     if (demonRole < 0 || BOTC_RoleTeam(demonRole) != 3) { return false; }
     g_demonKind = demonRole;
+    g_promDemonSrc = 0;
     BOTC_PromoteTo(mort);
     // 【相克 · 入殓师 × 红唇女郎】（INDEX 159）：即将出现两名存活恶魔（其中之一由红唇转变）→ 红唇不变恶魔。
     if (demonRole == 19) {
@@ -59295,6 +59353,10 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     //   不进板池的验收入口（如 181 暴乱）或其它手工塞进目录的角色一律不能混进这一面；
     //   剧本里选了但本局没发出去的角色仍算「当前剧本可用」，照旧可以标记。
     if (mode == 0 && !BOTC_RoleInScript(r)) {
+        return false;
+    }
+    // 【传位 · 选择恶魔】（用户 2026-12-28）：只列当前剧本的合法恶魔，取消 / 无合法恶魔都不默认小恶魔。
+    if (mode == 66 && (!BOTC_RoleInScript(r) || BOTC_RoleTeam(r) != 3)) {
         return false;
     }
     // 【赋予 / 获得能力类入口同样只认剧本内角色】（用户 2026-12-22）：统一走同一个剧本边界判定。
@@ -93925,21 +93987,106 @@ void BOTC_DuskResolve () {
     BOTC_GfRecluseSettle();
 }
 
+//==================================================================================================
+// 【传位 · 读不到死掉的恶魔记录】（用户 2026-12-28）
+//   旧口径：g_demonKind 不是合法恶魔 → 静默默认小恶魔（21）。
+//   新口径：说书人从当前剧本的合法恶魔里选一只；选中后写回 g_demonKind 继续传位。
+//   取消 / 当前剧本没有任何合法恶魔：不默认 21，只提示并保持待处理。
+//==================================================================================================
+bool BOTC_PromoteDemonValid (int r) {
+    return BOTC_RoleIdValid(r) && BOTC_RoleTeam(r) == 3 && BOTC_RoleInScript(r);
+}
+
+bool BOTC_PromoteDemonAsk (int q) {
+    int i;
+    int b;
+    int r;
+    int n;
+    string list;
+    if (q < 2 || q > 13) {
+        return false;
+    }
+    b = g_board;
+    if (!BOTC_BoardValid(b)) {
+        b = 1;
+    }
+    n = 0;
+    list = "";
+    for (i = 0; i < g_boardRoleN[b] && i < 256; i += 1) {
+        r = g_boardRole[(b * 256) + i];
+        if (!BOTC_PromoteDemonValid(r)) {
+            continue;
+        }
+        n = n + 1;
+        if (list != "") {
+            list = list + "、";
+        }
+        list = list + BOTC_RoleNameSafe(r);
+    }
+    g_promDemonSeat = q;
+    g_promDemonAsk = true;
+    if (n <= 0) {
+        // 当前剧本连一只合法恶魔都没有：不猜、不默认小恶魔，只提示并保持待处理。
+        g_promoteOpen = true;
+        BOTC_NoticeKeep(g_teller, "【传位】读不到死掉的恶魔记录，当前剧本《" + BOTC_BoardName(b) + "》里也没有可用的恶魔角色 → 不会默认变成小恶魔；" + BOTC_NameStr(q) + " 的传位保持待处理，请核对剧本或手动处理。");
+        if (g_started && !g_gameOver) {
+            BOTC_PromoteOpen();
+        }
+        return false;
+    }
+    BOTC_PromoteHide();
+    g_pickMode[g_teller] = 66;
+    g_pickWho[g_teller] = q;
+    g_pickCatSel[g_teller] = 3;
+    g_pickTeam = 3;
+    g_pickAlign = -1;
+    BOTC_PickFilter(g_teller, false);
+    libNtve_gf_SetDialogItemText(g_pickTitle, BOTC_NameSubstText(StringToText("传位：选择 " + BOTC_NameStr(q) + " 变成的恶魔")), PlayerGroupSingle(g_teller));
+    libNtve_gf_SetDialogItemText(g_pickClear, StringToText("取消"), PlayerGroupSingle(g_teller));
+    DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), true);
+    BOTC_NoticeKeep(g_teller, "【传位】读不到死掉的恶魔记录 → 请从当前剧本的恶魔角色里选择 " + BOTC_NameStr(q) + " 变成的恶魔（" + list + "）；取消则保持待处理，不会默认变成小恶魔。");
+    return true;
+}
+
+void BOTC_PromoteDemonCancel (int q) {
+    g_pickMode[g_teller] = 0;
+    g_pickWho[g_teller] = 0;
+    g_pickTeam = -1;
+    g_pickAlign = -1;
+    DialogSetVisible(g_pickDlg, PlayerGroupAll(), false);
+    libNtve_gf_SetDialogItemText(g_pickClear, StringToText("清除身份"), PlayerGroupSingle(g_teller));
+    g_promDemonSrc = 0;
+    if (q < 2 || q > 13) {
+        g_promDemonAsk = false;
+        g_promDemonSeat = 0;
+        return;
+    }
+    g_promDemonAsk = true;
+    g_promDemonSeat = q;
+    g_promoteOpen = true;
+    BOTC_NoticeKeep(g_teller, "【传位】已取消选择：不会默认变成小恶魔；" + BOTC_NameStr(q) + " 的传位仍待处理，请重新点传位面板里的接位者再选一次恶魔。");
+    if (g_started && !g_gameOver) {
+        BOTC_PromoteOpen();
+    }
+}
+
 // 传位：把某个座位改成「死掉的那只恶魔」（说书人那份和他自己那份魔典一起改），并告诉他
 // 【传位目标 q 是格子】（用户 2026-10-07）：给谁刷魔典要走 g_who[q]。
-void BOTC_PromoteTo (int q) {
+// 返回值：true = 已经完成传位；false = 读不到恶魔记录 / 参数无效，等说书人选择或已提示（保持待处理）。
+bool BOTC_PromoteTo (int q) {
     int i;
     int idx;
     string s;
     if (q < 2 || q > 13) {
-        return;
+        return false;
     }
     // 【变成同一只恶魔】（用户 2026-09-21）：以前固定改成小恶魔，现在看死掉的是哪一只
     // 【自定义恶魔放行】（用户 2026-12-16）：旧上限 172 会把自定义 / DLC 恶魔判成非法、
     //   回退成小恶魔（21）。改为按角色 ID 与 BOTC_RoleTeam 判定：玩家真值里记录的恶魔角色原样继承。
+    // 【不再静默默认小恶魔】（用户 2026-12-28）：读不到合法恶魔记录 → 让说书人从当前剧本里选。
     if (!BOTC_RoleIdValid(g_demonKind) || BOTC_RoleTeam(g_demonKind) != 3) {
-        // 兜底只在「没有记录到合法恶魔」时生效：默认小恶魔（21）。
-        g_demonKind = 21;
+        BOTC_PromoteDemonAsk(q);
+        return false;
     }
     BOTC_SetSeatRole(g_teller, q, g_demonKind);
     BOTC_SetSeatRole(g_who[q], q, g_demonKind);
@@ -93987,6 +94134,7 @@ void BOTC_PromoteTo (int q) {
     if (g_demonKind == 70) {
         BOTC_NoDashiiSync();
     }
+    return true;
 }
 
 // 真正活着的人数（按说书人那份的死亡记录算：token 记的隐蔽死亡也算死）
@@ -94028,6 +94176,22 @@ void BOTC_ScarletOpenPick (string candidates) {
     BOTC_GrimRender(g_teller);
 }
 
+// 【传位改为说书人选恶魔后的红唇收尾】（用户 2026-12-28）：选择完成后再补接刀记账，
+//   取消 / 无合法恶魔时不会提前打上「是恶魔」token 或清掉炼金借用。
+void BOTC_ScarletPromoteTail (int sw) {
+    if (sw < 2 || sw > 13) {
+        return;
+    }
+    if (g_isNight) {
+        g_wokeTonight[sw] = true;  // 红唇女郎当夜正常接刀成为新恶魔，侍女应计为已醒。
+    }
+    g_tokOn[(((g_teller * 14) + sw) * 256) + 123] = false;
+    g_alcBorrowBy[sw] = 0;
+    // 继位之后自动在她身上打上红唇女郎的提醒标记「是恶魔」（第 13 槽）
+    g_tokOn[(((g_teller * 14) + sw) * 256) + 13] = true;
+    BOTC_GrimRender(g_teller);
+}
+
 bool BOTC_ScarletPromote (int sw) {
     int i;
     int alive;
@@ -94049,14 +94213,13 @@ bool BOTC_ScarletPromote (int sw) {
         BOTC_PmStore(g_teller, "【红唇女郎】" + BOTC_NameStr(sw) + " 接刀，接手照看小怪宝。");
         return true;
     }
-    BOTC_PromoteTo(sw);
-    if (g_isNight) {
-        g_wokeTonight[sw] = true;  // 红唇女郎当夜正常接刀成为新恶魔，侍女应计为已醒。
+    g_promDemonSrc = 1;
+    if (!BOTC_PromoteTo(sw)) {
+        BOTC_GrimRender(g_teller);
+        return true;          // 已打开选择面板：等说书人选定恶魔后再补接刀记账
     }
-    g_tokOn[(((g_teller * 14) + sw) * 256) + 123] = false;
-    g_alcBorrowBy[sw] = 0;
-    g_tokOn[(((g_teller * 14) + sw) * 256) + 13] = true;
-    BOTC_GrimRender(g_teller);
+    g_promDemonSrc = 0;
+    BOTC_ScarletPromoteTail(sw);
     alive = BOTC_AliveCountTrue();
     BOTC_NoticeKeep(g_teller, "【红唇女郎】" + BOTC_NameStr(sw) + " 接刀；当前真实存活 " + IntToString(alive) + " 人。");
     return true;
@@ -94185,15 +94348,13 @@ bool BOTC_ScarletCheck () {
         BOTC_PmStore(g_teller, "【红唇女郎】照看小怪宝的人已经死了、场上还有 " + IntToString(alive) + " 人活着 → 改由 " + BOTC_NameStr(sw) + " 照看小怪宝（她身份不变，牌面仍是红唇女郎，只是「是恶魔」）。");
         return true;
     }
-    BOTC_PromoteTo(sw);
-    // 【借能力上位的人要把「借用」痕迹清掉】（用户 2026-10-13）：炼金术士(95) 靠 token 123 + 借用记录记账，
-    //   BOTC_SeatTrueRole 会按它读回 95（镇民）→ 胜负那边就看不到「活着的恶魔」了。
-    //   （哲学家 70 / 食人族 97 的两枚由 BOTC_SetSeatRole 的离场清理收掉，这里只管炼金那两笔。）
-    g_tokOn[(((g_teller * 14) + sw) * 256) + 123] = false;
-    g_alcBorrowBy[sw] = 0;
-    // 继位之后自动在她身上打上红唇女郎的提醒标记「是恶魔」（第 13 槽）
-    g_tokOn[(((g_teller * 14) + sw) * 256) + 13] = true;
-    BOTC_GrimRender(g_teller);
+    g_promDemonSrc = 1;
+    if (!BOTC_PromoteTo(sw)) {
+        BOTC_GrimRender(g_teller);
+        return true;          // 已打开选择面板：等说书人选定恶魔后再补接刀记账
+    }
+    g_promDemonSrc = 0;
+    BOTC_ScarletPromoteTail(sw);
     BOTC_Notice(g_teller, "红唇女郎规则：恶魔已死、场上还有 " + IntToString(alive) + " 人活着 ---- " + BOTC_NameStr(sw) + " 直接变成了新的恶魔。");
     return true;
 }
@@ -126174,6 +126335,9 @@ void BOTC_Deal () {
     BOTC_BrewerRecResetAll();
     BOTC_NightSkillReset();
     g_promoteOpen = false;
+    g_promDemonAsk = false;   // 【传位 · 选择恶魔】（用户 2026-12-28）：待选择状态不跨局
+    g_promDemonSeat = 0;
+    g_promDemonSrc = 0;
     for (i = 0; i <= 13; i += 1) {
         g_poisonAt[i] = 0;
         g_poisonDayBy[i] = 0;

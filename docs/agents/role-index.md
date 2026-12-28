@@ -151,7 +151,7 @@
 - `BOTC_RoleEffInPlay()`、`BOTC_RoleCogSeenInPlay()`：旧守卫 `> 174` / `> 173` 让自定义角色永远「不在场」，被动 token 与认知覆盖检查漏判；改用 `BOTC_RoleIdValid()`。
 - `BOTC_ChangeRoleMsg()`：旧守卫 `role > 174` 吞掉自定义角色的身份转变通知（红唇女郎继承自定义恶魔时当事人收不到提示）；改用 `BOTC_RoleIdValid()`。
 - `BOTC_NoFirstOf()` / `BOTC_NoOtherOf()` 的疯子自认恶魔分支、`BOTC_SetSeatRole()` 的中途换身份首夜补唤醒：都按 `BOTC_RoleIdValid()` 放行。
-- `g_demonKind` 三个死亡记录点（`BOTC_MarkDeadPlainCore()` / `BOTC_MarkDeathRowTokCore()` / `BOTC_DemonGoneCheck()`）与 `BOTC_PromoteTo()`：统一用 `BOTC_RoleIdValid() && BOTC_RoleTeam() == 3`，红唇女郎 / 传位原样继承 `301..500`、`501..1000` 的恶魔。
+- `g_demonKind` 三个死亡记录点（`BOTC_MarkDeadPlainCore()` / `BOTC_MarkDeathRowTokCore()` / `BOTC_DemonGoneCheck()`）与 `BOTC_PromoteTo()`：统一用 `BOTC_RoleIdValid() && BOTC_RoleTeam() == 3`，红唇女郎 / 传位原样继承 `301..500`、`501..1000` 的恶魔；读不到合法恶魔记录时由 `BOTC_PromoteDemonAsk()` 让说书人从当前剧本里选，不再默认 21（2026-12-28）。
 - `BOTC_TestSelfRole()`（说书人那一格试身份）与 `BOTC_TestHag()`（测试工具默认取板子第一只恶魔）不再把自定义角色当成非法值；`g_roleTargets` 读取前仍判 `<= 178`（目标数数据只定义在内置角色上）。
 - 暴风捕手保护对象：`BOTC_SpecStormPick()` 已经能选自定义角色，`BOTC_CustomBankApply()` 读 `storm` 键（旧 `1000..1199` → `301..500` 一并迁移）、`BOTC_CustomValidateReady()` 校验和开局同步三处改用 `BOTC_RoleIdValid()`，避免存得进、读不回。
 

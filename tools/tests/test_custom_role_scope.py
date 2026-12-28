@@ -3,7 +3,8 @@
 与 2026-12-16 的角色 ID 区间重构对齐（内置 0..300 / 自定义 301..500 / 原创 DLC 501..1000）：
 
 * 通用角色守卫统一走 ``BOTC_RoleIdValid()``（0..1000），不能再用 ``> 172`` / ``> 173`` / ``> 174``。
-* ``BOTC_PromoteTo()`` 的恶魔角色判定直接求值，验证内置 / 自定义 / DLC 恶魔的继承结果与非法值回退。
+* ``BOTC_PromoteTo()`` 的恶魔角色判定直接求值，验证内置 / 自定义 / DLC 恶魔的继承结果；
+  读不到合法恶魔记录时交给说书人选择，不再回退默认小恶魔（2026-12-28）。
 * ``g_demonKind`` 的死亡记录点都接受自定义恶魔，第二局重置回默认小恶魔（21）。
 * 暴风捕手保护对象读档、校验和开局同步都放行自定义角色，并把旧 ``1000..1199`` 迁移到 ``301..500``。
 
@@ -78,8 +79,8 @@ class PromoteGuardTest(unittest.TestCase):
     """直接对 BOTC_PromoteTo() 的守卫表达式求值。"""
 
     def setUp(self) -> None:
-        body = function_body("BOTC_PromoteTo")
-        match = re.search(r"if \((!BOTC_RoleIdValid\(g_demonKind\)[^\n]*?)\) \{", body)
+        self.body = function_body("BOTC_PromoteTo")
+        match = re.search(r"if \((!BOTC_RoleIdValid\(g_demonKind\)[^\n]*?)\) \{", self.body)
         if match is None:
             self.fail("BOTC_PromoteTo() 里找不到 g_demonKind 守卫")
         self.expr = match.group(1)
@@ -103,27 +104,23 @@ class PromoteGuardTest(unittest.TestCase):
         )
         return not invalid
 
-    def promoted_role(self, role: int) -> int:
-        """守卫不通过时回退 21，与 BOTC_PromoteTo() 的实际赋值一致。"""
-        return role if self.accepts(role) else 21
-
     def test_builtin_demon_inherited_as_is(self) -> None:
         for role in (21, 43, 70):
             with self.subTest(role=role):
                 self.assertTrue(self.accepts(role))
-                self.assertEqual(self.promoted_role(role), role)
 
     def test_custom_and_dlc_demon_inherited_as_is(self) -> None:
         for role in (301, 400, 500, 501, 1000):
             with self.subTest(role=role):
                 self.assertTrue(self.accepts(role))
-                self.assertEqual(self.promoted_role(role), role)
 
-    def test_non_demon_and_out_of_range_fall_back_to_imp(self) -> None:
+    def test_non_demon_and_out_of_range_are_deferred(self) -> None:
+        # 2026-12-28 起读不到合法恶魔记录不再回退 21，而是交给说书人选择。
         for role in (-1, 0, 5, 19, 1001):
             with self.subTest(role=role):
                 self.assertFalse(self.accepts(role))
-                self.assertEqual(self.promoted_role(role), 21)
+        self.assertNotIn("g_demonKind = 21", self.body)
+        self.assertIn("BOTC_PromoteDemonAsk(q)", self.body)
 
     def test_guard_has_no_old_builtin_upper_bound(self) -> None:
         self.assertNotIn("172", self.expr)
