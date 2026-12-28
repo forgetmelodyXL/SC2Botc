@@ -168,6 +168,9 @@ class Harness:
     def _install_leaf_stubs(self) -> None:
         self.funcs["BOTC_RoleIsCustom"] = lambda r: CUSTOM_MIN <= r <= CUSTOM_MAX
         self.funcs["BOTC_RoleIdValid"] = lambda r: 0 <= r <= ROLE_ID_MAX
+        # 【角色名显示访问器】声称文案本身不展开双色标签（展开规则由
+        # tools/tests/test_custom_role_gradient.py 覆盖），这里只要原样拿回名字。
+        self.funcs["BOTC_RoleNameStyled"] = lambda r: self.scope["g_roleName"].get(r)
         self.funcs["PlayerGroupSingle"] = lambda p: p
         self.funcs["StringToText"] = lambda s: s
         self.funcs["TextWithColor"] = lambda s, c: s

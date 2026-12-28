@@ -214,6 +214,9 @@ class KeywordHarness:
             "Color": lambda r, g, b: "%02X%02X%02X" % (r, g, b),
             "BOTC_TeamColor": lambda team: colors.get(team, colors[TEAM_TOWN]),
             "BOTC_PutWord": self.put_word,
+            # 【角色名显示缓存】关键词候选重建末尾会顺带重建双色渐变缓存；
+            #   这里只关心关键词表，缓存内容由 tools/tests/test_custom_role_gradient.py 覆盖。
+            "BOTC_RoleNameDispRebuild": lambda: None,
         }
         for name in RUNNABLE:
             self.funcs[name] = self.make_runner(name)

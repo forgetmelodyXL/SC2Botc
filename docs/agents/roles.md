@@ -261,3 +261,30 @@
 - 阵营转变只走 `BOTC_TellAlignChange()`；身份转变只走 `BOTC_ChangeRoleMsg()`。
 - 玩家文本不得出现中毒、醉酒等内部状态（如「（永久中毒）」），这些只写进说书人回执。
 - HTML 颜色使用 Galaxy 支持的 `<c val="RRGGBB">...</c>`。
+- 【自定义角色名 · 双色逐字渐变】（用户 2026-12-27）：自定义角色名允许写
+  `<c val="AAAAAA-BBBBBB">文字</c>`（两个 6 位十六进制色号，起始色 → 结束色），
+  这个写法**只对自定义角色名生效**，玩家名、商店介绍名、自定义 token 名的既有校验不动。
+  - 原始串照旧存 `g_roleName`，由 `BOTC_CRolesSaveBank()` 原样写进 Bank（键 `n{角色ID}`）；
+    编辑器用 `BOTC_CMgrEditRefresh()` 把 `g_roleName` 原文回填输入框，不得烘焙成展开后的标签。
+  - 显示统一走 `BOTC_RoleNameStyled(r)`（`BOTC_RoleNameStyledBuild()` 是纯函数）：
+    按 `BOTC_TextUnitEnd()` 逐字展开成 `<c val="RRGGBB">字</c>`，1 个字用起始色，
+    N 个字按 `i/(N-1)` 线性插值，末字正好是结束色；颜色串复用 `BOTC_IntroRgbHex()`。
+  - 只认「整串正好是一个双色标签」：不是两个 6 位 hex、缺 `</c>`、正文为空、
+    正文含 `<` / `>` / `@`、闭合后还有内容，一律**原样返回**，不静默截断、不猜半个标签。
+  - 原始名比较、Bank 键、`BOTC_CMgrNameDup()` 查重、关键词表 `g_kwName` /
+    `BOTC_KwMarkupSafe()` 的语义一行未改，仍只读 `g_roleName`。
+  - 展开结果缓存在 `g_roleNameDisp`，由 `BOTC_RoleNameDispRebuild()` 在
+    `BOTC_KwCustomRebuild()` 内同一批时机重建（改名 / 换阵营 / 角色库读档 / 新建 / 删除 / 重排）；
+    缓存未建好时访问器回退 `g_roleName`，渲染路径不拼字符串。
+  - 已替换的显示点：所有玩家可见文案与控件——角色介绍、能力总表、夜序面板与夜序预览、
+    选角网格、技能网格、魔典、声称标签与声称播报（`BOTC_CustomClaimLabel`）、
+    自定义剧本网格 / 编辑器列表、夜间唤醒与多重能力面板、夜间信息与结果行
+    （`BOTC_InfoRoleLine` / `BOTC_InfoSeatRoleLine` / `BOTC_InfoSeatBecameLine`）、
+    身份转变通报（`BOTC_TransitionRoleName` / `BOTC_ChangeRoleMsg`）、
+    私聊与说书人提示（`BOTC_PmStore` / `BOTC_Notice` 系）、公聊播报，
+    以及聊天与频道（`BOTC_RoleHtml`，外层队伍色只包一层，不要重复套样式）。
+  - 回归守卫：`tools/tests/test_custom_role_gradient_messages.py` 枚举玩家可见消息函数，
+    要求脚本里任何读取 `g_roleName[..]` 的行都命中内部逻辑白名单（赋值、比较、Bank、
+    关键词表、查重、编辑器回显、token 搜索、数据载荷、访问器自身）。新增代码再直接拼
+    原始角色名会直接失败。
+  - 回归脚本：`tools/tests/test_custom_role_gradient.py`。

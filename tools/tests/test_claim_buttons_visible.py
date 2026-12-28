@@ -134,7 +134,7 @@ class ClaimPanelDisplayTests(unittest.TestCase):
     def test_vizier_entry_opens_with_presence_only(self) -> None:
         text = body("BOTC_DeclareOpen")
         self.assertIn("if (amne || BOTC_BoardHasRole(141)) {", text)
-        self.assertIn("BOTC_DeclareSlot(p, 55, 141, k, g_roleName[141]);", text)
+        self.assertIn("BOTC_DeclareSlot(p, 55, 141, k, BOTC_RoleNameStyled(141));", text)
 
     def test_guess_entries_stay_after_use(self) -> None:
         text = body("BOTC_DeclareOpen")
