@@ -186,7 +186,8 @@ class AmnesiaSentRoleMaskTests(unittest.TestCase):
 
     def test_teller_seat_role_name_is_never_masked(self) -> None:
         body = function_body(self.text, "BOTC_SeatRoleStr", clean=True)
-        self.assertIn("g_roleName[r]", body)
+        # 说书人侧仍读真身角色，只经显示访问器展开双色标签，读者不会被遮罩
+        self.assertIn("BOTC_RoleNameStyled(r)", body)
         self.assertNotIn("AmnesiaMaskRole", body)
         self.assertNotIn("PlayerRoleView", body)
 

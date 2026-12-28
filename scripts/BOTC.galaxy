@@ -44906,13 +44906,13 @@ void BOTC_PickChoose (int ob, int idx) {
         g_demonKind = idx;
         g_promDemonAsk = false;
         g_promDemonSeat = 0;
-        BOTC_PmStore(g_teller, "【传位】读不到死掉的恶魔记录 → 说书人选择：" + BOTC_NameStr(q) + " 变成「" + g_roleName[idx] + "」。");
+        BOTC_PmStore(g_teller, "【传位】读不到死掉的恶魔记录 → 说书人选择：" + BOTC_NameStr(q) + " 变成「" + BOTC_RoleNameStyled(idx) + "」。");
         if (BOTC_PromoteTo(q)) {
             g_promoteOpen = false;
             // 【红唇女郎接位】选择前没提前打 token / 清借用，选完这里补做，取消则保持待处理。
             if (g_promDemonSrc == 1) {
                 BOTC_ScarletPromoteTail(q);
-                BOTC_NoticeKeep(g_teller, "【红唇女郎】" + BOTC_NameStr(q) + " 已接刀，变成「" + g_roleName[idx] + "」。");
+                BOTC_NoticeKeep(g_teller, "【红唇女郎】" + BOTC_NameStr(q) + " 已接刀，变成「" + BOTC_RoleNameStyled(idx) + "」。");
             }
         }
         g_promDemonSrc = 0;

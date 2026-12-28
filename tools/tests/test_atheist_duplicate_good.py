@@ -297,8 +297,9 @@ class WiringTests(unittest.TestCase):
         replaced = setup.index("BOTC_PickBoardGood(true);")
         self.assertLess(atheist_block, replaced)
         # 无神论清理整段都在 BOTC_AtheistOn() 里，非无神论局不会走到这里
-        bounty = setup.index("if (!BOTC_AtheistOn()) {")
-        self.assertLess(replaced, bounty)
+        #   （赏金猎人改到首夜黄昏后，块外第一条收尾是卡扎力，用它当越界锚点）
+        after = setup.index("BOTC_KazaliCompositionApply(ocTarget);")
+        self.assertLess(replaced, after)
 
 
 if __name__ == "__main__":
