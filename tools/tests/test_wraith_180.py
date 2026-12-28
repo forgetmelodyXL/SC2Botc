@@ -981,7 +981,6 @@ class WraithBeforeEvilChainTests(unittest.TestCase):
         wake = function_body(self.text, "BOTC_AutoWakeNext").replace("\r\n", "\n")
         for line in (
             "if ((!BOTC_WraithBeforeOrd(0)) && BOTC_PreGrantStep()) {",
-            "if ((!BOTC_WraithBeforeOrd(0)) && g_nightNum == 1 && !g_bountySetupDone[0]) {",
             "if ((!BOTC_WraithBeforeOrd(BOTC_NightOrder(132))) && BOTC_BoffinFirstWakeStep()) {",
             "if ((!BOTC_WraithBeforeOrd(0)) && BOTC_StormEvilStep()) {",
         ):

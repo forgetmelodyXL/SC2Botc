@@ -2056,7 +2056,7 @@ class SetupCompositionTests(unittest.TestCase):
         # 气球驾驶员×提线木偶（72）/ 巡山人→落难少女（77）已抽到两条路径共用的
         # BOTC_SetupAdjustRun（2026-12-24 收口），不再各写一份。
         setup_start = source.index("void BOTC_SetupAdjustRun (int ocTarget) {")
-        setup_end = source.index("bool BOTC_BountyTargetExists () {", setup_start)
+        setup_end = source.index("bool BOTC_BountyTargetExists (int except) {", setup_start)
         setup = source[setup_start:setup_end]
         ranger_start = source.index("void BOTC_RangerEnsure () {")
         ranger = source[ranger_start:source.index("void BOTC_ChoirboyEnsure () {", ranger_start)]

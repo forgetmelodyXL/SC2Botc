@@ -15,7 +15,7 @@
     "阵营转变"
   ],
   "text": "在你的首个夜晚，你会得知一名邪恶玩家。每当你得知的玩家死亡，你会在当晚得知另一名邪恶玩家。[会有一名镇民转变为邪恶阵营]",
-  "lore": "追踪邪恶位：首夜得知一名邪恶玩家，得知者死亡后当晚再得知一名；配板时一名镇民转邪恶。",
+  "lore": "追踪邪恶位：首夜得知一名邪恶玩家，得知者死亡后当晚再得知一名；首个夜晚黄昏由说书人选一名镇民转邪恶。",
   "timing": "first_night",
   "frequency": "always",
   "action": "conditional",
@@ -69,7 +69,7 @@
     {
       "kind": "custom",
       "id": "evil_info",
-      "notes": "BOTC_BountyPickEvilSeat 与 BOTC_BountyEvilSeat 选定并记录告知的邪恶玩家。"
+      "notes": "BOTC_BountyEvilSeat 记录已经转为邪恶的镇民；首夜信息由 BOTC_WakeApply 的 90 分支发送。"
     },
     {
       "kind": "custom",
@@ -78,8 +78,8 @@
     },
     {
       "kind": "custom",
-      "id": "setup_evil_shift",
-      "notes": "BOTC_BountySetupEvil 在配板时让一名镇民转为邪恶；失忆者 / 哲学家借到该能力时由 BOTC_BountyEvilAsk 弹窗让说书人指定一名在场镇民（取消不挂 token），确认后 BOTC_BountyEvilApply 挂「邪恶」、清「善良」。"
+      "id": "first_dusk_evil_shift",
+      "notes": "配板阶段不再自动转。首个夜晚黄昏、传奇角色行动之后由 BOTC_BountyFirstDuskBegin 打开单目标面板，说书人确认后 BOTC_MdAskConfirm 挂「邪恶」、清「善良」并私聊本人；取消不挂 token。失忆者 / 哲学家借到该能力时走 BOTC_BountyEvilAsk，确认后 BOTC_BountyEvilApply 同样挂「邪恶」、清「善良」并当场私聊。"
     }
   ],
   "randomness": {
@@ -89,8 +89,7 @@
   "implementation": {
     "required_functions": [
       "BOTC_BountyTrigger",
-      "BOTC_BountySetupEvil",
-      "BOTC_BountyPickEvilSeat",
+      "BOTC_BountyFirstDuskBegin",
       "BOTC_BountyEvilSeat",
       "BOTC_BountyEvilAsk",
       "BOTC_BountyEvilApply",
@@ -107,13 +106,13 @@
   "tests": [
     "首夜得知一名邪恶玩家。",
     "得知的玩家死亡后，当晚再得知另一名邪恶玩家。",
-    "配板时有一名镇民转为邪恶阵营。",
+    "首个夜晚黄昏、传奇角色行动之后，由说书人让一名镇民加入邪恶阵营。",
     "赏金猎人中毒或醉酒时可能得到错误信息。"
   ],
   "acceptance": [
     "首夜得知一名邪恶玩家。",
     "得知的玩家死亡后，当晚再得知另一名邪恶玩家。",
-    "配板时有一名镇民转为邪恶阵营。",
+    "首个夜晚黄昏、传奇角色行动之后，由说书人让一名镇民加入邪恶阵营。",
     "赏金猎人中毒或醉酒时可能得到错误信息。"
   ]
 }

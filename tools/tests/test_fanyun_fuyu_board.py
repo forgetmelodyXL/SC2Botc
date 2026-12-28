@@ -257,10 +257,11 @@ class AtheistRandomDealTests(unittest.TestCase):
 
     def test_bounty_hunter_skipped_in_atheist_game(self) -> None:
         deal = function_body(self.text, "BOTC_Deal")
-        # 2026-12-24：赏金猎人转邪恶并入两条路径共用的收尾，无神论局跳过。
+        # 2026-12-28：配板收尾不再自动转；无神论局在首夜黄昏这一步同样跳过。
         setup = function_body(self.text, "BOTC_SetupAdjustRun")
-        self.assertIn("if (!BOTC_AtheistOn()) {", setup)
-        self.assertIn("BOTC_BountySetupEvil();", setup)
+        dusk = function_body(self.text, "BOTC_BountyFirstDuskBegin")
+        self.assertNotIn("BOTC_BountySetupEvil", setup)
+        self.assertIn("if (BOTC_AtheistOn()) {", dusk)
         self.assertIn("BOTC_SetupAdjustRun(oc);", deal)
 
     def test_single_atheist_teller_notice(self) -> None:

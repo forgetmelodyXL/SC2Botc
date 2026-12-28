@@ -34,7 +34,6 @@ DEAL_WRITERS = (
     "BOTC_RsApply",
     "BOTC_KazaliCompositionApply",
     "BOTC_SummonerInitialSetup",
-    "BOTC_BountySetupEvil",
     "BOTC_MarionetteSeatAlign",
     "BOTC_OpeningMarkSync",
 )

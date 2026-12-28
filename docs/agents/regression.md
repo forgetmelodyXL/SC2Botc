@@ -454,11 +454,19 @@
 ### 开局配板检测 · 只提醒不拦截（2026-12-27）
 
 - 触发点：检测从【游戏正式开始】`BOTC_GameStart()` 挪到【确认下发身份】`BOTC_ConfirmDeal()` 末尾的 `BOTC_StartCompRemind()`；`BOTC_GameStart()` 不得再调用 `BOTC_StartCompCheck()` / `BOTC_StartCompRemind()`，也不得保留三段克星互斥的拦截分支，只保留「每个座位都要有身份」与「必须先点【确认发放】」两条必要步骤。
-- 拦截行为：`BOTC_StartCompCheck()` 改为返回原因字符串（空串 = 合规），自己不再 `BOTC_NoticeKeep`、不再返回 bool；检测项（配比 / 外来者数量 / 重复角色 / 认知偏差 / 巡山人 × 落难少女 / 提线木偶邻座 / 堤丰之首 / 卡扎力 / 召唤师 × 恶魔 / 小怪宝 / 赏金猎人 token / 邪恶人数上限）与原因文案原样保留。
+- 拦截行为：`BOTC_StartCompCheck()` 改为返回原因字符串（空串 = 合规），自己不再 `BOTC_NoticeKeep`、不再返回 bool；检测项（配比 / 外来者数量 / 重复角色 / 认知偏差 / 巡山人 × 落难少女 / 提线木偶邻座 / 堤丰之首 / 卡扎力 / 召唤师 × 恶魔 / 小怪宝 / 邪恶人数上限）与原因文案原样保留；赏金猎人不再要求提前有「邪恶」token（转化改到首夜黄昏）。
 - 提醒范围：`BOTC_StartCompRemind()` 只把结果汇总成一条 `BOTC_NoticeKeep(g_teller, …)` 私聊说书人，不发公聊、不写玩家；说书人可以无视提醒，直接点【游戏正式开始】进入第一夜。克星互斥（异端分子 × 痢蛭、异端分子 × 男爵 / 麻脸巫婆 / 教父 / 间谍 / 寡妇、戏子（改））并入同一条提醒，不再单独拦截。
 - 去重：开始入口只有 `g_grimStart` → `BOTC_GameStart()` 一个，提醒只在确认下发之后触发一次；座位还没发满时 `BOTC_StartCompRemind()` 直接跳过（正式开局那头仍会提示「还有座位没发牌」）。
 - 板 18（毕业考试）继续整段放行：`BOTC_StartCompCheck()` 直接返回空串，`BOTC_StartCompRemind()` 的克星互斥段被 `BOTC_BoardManualOnly()` 跳过。
 - 覆盖见 `tools/tests/test_start_comp_remind.py`（12 条：合法配板零提醒、非法配比仍给原因、提醒只发说书人、克星互斥合并成一条、座位未发满不提醒、正式开始不咨询检测仍进倒计时、触发点与唯一入口结构断言）。
+
+### 赏金猎人（90）· 首夜黄昏转化（2026-12-28）
+
+- 配板阶段不再自动转：`BOTC_SetupAdjustRun()` 不调用赏金猎人转化，旧的配板自动转化与随机挑人函数已删除；配板检测 ⑰ 不再要求开局前有「邪恶」token 15。
+- 触发时机：`BOTC_FirstNightDuskBegin()` 在革命者（178）/ 天使（177）行动之后调用 `BOTC_BountyFirstDuskBegin()`；`BOTC_AutoWakeNext()` 在天使首夜步骤之后补触发。面板开着时 `g_mdAsk` 分支拦住【唤醒下一个】，不能越过。
+- 目标与结算：面板只接受其他存活镇民（`BOTC_BountyEvilSeatAllowed`），排除赏金猎人本人与革命者同伴；确认后挂「邪恶」15、清「善良」14，`BOTC_TellAlignChange()` 当场私聊本人，说书人侧写来源记录与 `BOTC_PeriodRecord()`；圣洁之魂上限命中时不转并收口。
+- 只触发一次与提示：`g_bountyDuskDone` 覆盖转化 / 取消 / 无目标 / 非赏金局 / 卡扎力 / 无神论；取消与无目标都有明确提示，不自动随机。换局由 `BOTC_ResetGameVars()` / `BOTC_GrimInitData()` 复位。
+- 覆盖见 `tools/tests/test_bounty_first_dusk.py`（15 条：黄昏触发顺序、非赏金局 / 无目标 / 相克 / 无神论 / 已转化、确认 token 与私聊、拒绝本人、取消提示、只触发一次、结构接线）。
 
 ### 亡魂（180）
 
