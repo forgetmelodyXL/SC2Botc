@@ -363,13 +363,39 @@ class Frame:
         return None
 
 
+# --------------------------------------------------------------------------------------------------
+# 【默认替身】只放「与用例断言无关、但仍被脚本内部调用」的函数，沙箱没显式提供时才生效。
+#   BOTC_RoleNameStyled：角色名显示访问器（自定义角色名双色逐字渐变）。展开规则由
+#   tools/tests/test_custom_role_gradient*.py 单独覆盖；其它用例只关心角色名原文，
+#   这里按 scope 里的 g_roleName 原样返回，避免几十个既有沙箱重复写同一份替身。
+#   需要真实展开的用例请在 funcs 里显式提供，显式优先。
+# --------------------------------------------------------------------------------------------------
+def _scope_role_name(scope: dict, role: object) -> object:
+    names = scope.get("g_roleName")
+    if names is None:
+        return ""
+    try:
+        if isinstance(names, Array):
+            return names.get(int(role))
+        getter = getattr(names, "get", None)
+        if getter is not None:
+            return getter(int(role))
+        return names[int(role)]
+    except (KeyError, IndexError, TypeError, ValueError):
+        return ""
+
+
+DEFAULT_FUNCS: dict[str, Callable[[dict, list], object]] = {
+    "BOTC_RoleNameStyled": lambda scope, args: _scope_role_name(scope, args[0]),
+}
+
+
 class Interpreter:
     """执行解析后的 AST。
 
     每个函数调用都从 ``run_function_body`` 新建一层 ``Frame``，
     局部变量不会互相覆盖；上层 ``scope`` 充当全局变量。
     """
-
     MAX_STEPS = 200000
 
     def __init__(self, scope: dict | Frame, funcs: dict[str, Callable], lenient: bool = True) -> None:
@@ -522,7 +548,10 @@ class Interpreter:
         if kind == "call":
             name = node[1]
             if name not in self.funcs:
-                raise GalaxyRuntimeError(f"测试没有提供函数：{name}")
+                default = DEFAULT_FUNCS.get(name)
+                if default is None:
+                    raise GalaxyRuntimeError(f"测试没有提供函数：{name}")
+                return default(self.scope, [self.eval(arg) for arg in node[2]])
             return self.funcs[name](*[self.eval(arg) for arg in node[2]])
         raise GalaxySyntaxError(f"未知表达式：{kind!r}")
 

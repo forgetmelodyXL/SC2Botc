@@ -2,6 +2,17 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-28
+
+### 新功能
+- 【自定义角色名 · 双色渐变铺开到全部玩家可见文案】在 12-27 界面显示点的基础上，把公聊播报、私聊信息、夜间信息与结果、身份转变通报、角色声称、说书人可见提示等约 300 处文案里的角色名统一改走 `BOTC_RoleNameStyled()`：带 `<c val="AAAAAA-BBBBBB">文字</c>` 的自定义角色名在这些文本里同样逐字渐变，不再露出原始双色标签。
+  - 【显示点】覆盖 `BOTC_InfoRoleLine` / `BOTC_InfoSeatRoleLine` / `BOTC_InfoSeatBecameLine`（夜间信息与结果）、`BOTC_TransitionRoleName` / `BOTC_ChangeRoleMsg`（身份转变与私聊通报）、`BOTC_SeatRoleStr`（说书人魔典座位名）、`BOTC_CustomClaimLabel`（声称标签）、`BOTC_WakeListHint` / `BOTC_WakeRender`（夜间唤醒提示）、`BOTC_PmStore` / `BOTC_Notice` 系文案、`BOTC_DeclareOpen` / `BOTC_GuessRoleResolve`（公聊声称与猜测结算）、麻脸巫婆 / 炼金术士 / 召唤师 / 入殓师 / 瘟疫医生等角色面板与结算文案，共 121 个函数 314 行。
+  - 【聊天不重复套样式】聊天与频道仍只由 `BOTC_RoleHtml()` 包一层阵营色，调用点不再二次包显示串；逐字标签各自闭合，队伍色在每字之后恢复。
+  - 【原始串保留】内部比较、Bank 键、查重、关键词表 `g_kwName` / `BOTC_KwMarkupSafe`、token 搜索、角色编辑器回显仍只读 `g_roleName`，语义一行未改；非法双色格式在每条消息里继续原样透传，不截断。
+  - 【测试】新增 `tools/tests/test_custom_role_gradient_messages.py`（14 条：夜间信息行、公聊播报行、私聊同阵营 / 跨阵营通报、说书人座位名与「酒鬼」后缀、声称标签、五条路径的可见宽度不变、逐字标签 0 宽、非法格式原样、静态守卫）。静态守卫枚举玩家可见消息函数，要求脚本里任何读取 `g_roleName[..]` 的行都命中内部逻辑白名单（赋值、比较、Bank、关键词表、查重、编辑器回显、token 搜索、数据载荷、访问器自身），后续新增代码再直接拼原始角色名会直接失败。
+  - 【测试基建】`tools/tests/galaxy_lite.py` 增加按名字生效的默认替身注册点：沙箱未显式提供 `BOTC_RoleNameStyled` 时按 `g_roleName` 原样返回，避免几十个既有用例重复写替身；真实展开仍由两个 gradient 用例覆盖，显式提供优先。
+  - 同步 `docs/agents/roles.md`、`docs/agents/ui-and-sessions.md` 与 AGENTS.md 统计行。本轮未 build、未实机。
+
 ## 2026-12-27
 
 ### 新功能
@@ -9,7 +20,7 @@
   - 【原始串保留】原始名照旧存 `g_roleName` 并由 `BOTC_CRolesSaveBank()` 原样写入 Bank（键 `n{角色ID}`），角色编辑器重新打开显示的还是原文，不会烘焙成展开后的标签；原始名比较、Bank 键、`BOTC_CMgrNameDup()` 查重、关键词表 `g_kwName` / `BOTC_KwMarkupSafe()` 语义不变。
   - 【显示访问器】新增 `BOTC_RoleNameStyled(r)`（纯函数 `BOTC_RoleNameStyledBuild()`）：按 `BOTC_TextUnitEnd()` 逐字展开成 `<c val="RRGGBB">字</c>`，颜色串复用 `BOTC_IntroRgbHex()`。没有该标签时原样返回；格式不合法（不是两个 6 位 hex、缺 `</c>`、正文为空、正文含 `<` / `>` / `@`、闭合后还有内容）一律原样返回，不静默截断。
   - 【缓存】展开结果缓存在 `g_roleNameDisp`，由 `BOTC_RoleNameDispRebuild()` 在 `BOTC_KwCustomRebuild()` 内同一批时机重建（改名 / 换阵营 / 角色库读档 / 新建 / 删除 / 重排）；缓存未建好时回退原始名，渲染路径只读缓存，不每帧拼字符串。
-  - 【显示点】角色介绍（`g_tipName`）、能力总表、夜序面板与夜序预览、选角网格、技能网格「选择角色」、魔典、声称面板（自定义声称标签）、自定义剧本网格 / 编辑器列表、夜间唤醒与多重能力面板、麻脸巫婆确认框、赐予能力按钮、自定义 token 编辑框标题都改走该访问器；聊天与频道仍走 `BOTC_RoleHtml()`，外层阵营色包住逐字标签，标签闭合后自动恢复、不掉色。播报 / 私聊文案里的角色名仍按原始名拼接，本轮不动，避免连带影响既有换行与关键词管线。
+  - 【显示点】角色介绍（`g_tipName`）、能力总表、夜序面板与夜序预览、选角网格、技能网格「选择角色」、魔典、声称面板（自定义声称标签）、自定义剧本网格 / 编辑器列表、夜间唤醒与多重能力面板、麻脸巫婆确认框、赐予能力按钮、自定义 token 编辑框标题都改走该访问器；聊天与频道仍走 `BOTC_RoleHtml()`，外层阵营色包住逐字标签，标签闭合后自动恢复、不掉色。播报 / 私聊文案里的角色名当时仍按原始名拼接，已于 12-28 一并铺开。
   - 【宽度】每个逐字标签在 `BOTC_TextUnitEnd()` / `BOTC_PlainWidth()` 下仍是 0 宽，4 字角色名的可见宽度仍是 8 个半角，聊天换行容量不变。
   - 【测试】新增 `tools/tests/test_custom_role_gradient.py`（29 条：4 字精确输出、1 / 2 字与单字母边界、UTF-8 中文与双字节「·」、小写 hex、非法格式原样、原始 Bank 串与编辑器原文、缓存未建 / 重建 / 删除、宽度不变、聊天包裹平衡、显示点与关键词表接线）。同步 `docs/agents/roles.md`、`docs/agents/ui-and-sessions.md` 与 AGENTS.md 统计行。本轮未 build、未实机。
 

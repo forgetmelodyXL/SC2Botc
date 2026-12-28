@@ -276,9 +276,15 @@
   - 展开结果缓存在 `g_roleNameDisp`，由 `BOTC_RoleNameDispRebuild()` 在
     `BOTC_KwCustomRebuild()` 内同一批时机重建（改名 / 换阵营 / 角色库读档 / 新建 / 删除 / 重排）；
     缓存未建好时访问器回退 `g_roleName`，渲染路径不拼字符串。
-  - 已替换的显示点：角色介绍、能力总表、夜序面板与夜序预览、选角网格、技能网格、
-    魔典、声称面板与声称播报（`BOTC_CustomClaimLabel`）、自定义剧本网格 / 编辑器列表、
-    夜间唤醒与多重能力面板、麻脸巫婆 / 工程师确认框、赐予能力按钮、自定义 token 标题，
-    以及聊天与频道（`BOTC_RoleHtml`）。播报 / 私聊里的角色名仍按原始名拼接，
-    本轮不动那些文案，避免连带影响既有换行与关键词管线。
+  - 已替换的显示点：所有玩家可见文案与控件——角色介绍、能力总表、夜序面板与夜序预览、
+    选角网格、技能网格、魔典、声称标签与声称播报（`BOTC_CustomClaimLabel`）、
+    自定义剧本网格 / 编辑器列表、夜间唤醒与多重能力面板、夜间信息与结果行
+    （`BOTC_InfoRoleLine` / `BOTC_InfoSeatRoleLine` / `BOTC_InfoSeatBecameLine`）、
+    身份转变通报（`BOTC_TransitionRoleName` / `BOTC_ChangeRoleMsg`）、
+    私聊与说书人提示（`BOTC_PmStore` / `BOTC_Notice` 系）、公聊播报，
+    以及聊天与频道（`BOTC_RoleHtml`，外层队伍色只包一层，不要重复套样式）。
+  - 回归守卫：`tools/tests/test_custom_role_gradient_messages.py` 枚举玩家可见消息函数，
+    要求脚本里任何读取 `g_roleName[..]` 的行都命中内部逻辑白名单（赋值、比较、Bank、
+    关键词表、查重、编辑器回显、token 搜索、数据载荷、访问器自身）。新增代码再直接拼
+    原始角色名会直接失败。
   - 回归脚本：`tools/tests/test_custom_role_gradient.py`。

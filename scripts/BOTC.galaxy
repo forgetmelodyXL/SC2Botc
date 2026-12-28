@@ -12053,7 +12053,7 @@ string BOTC_GrimShareRoleText (int ob, int q) {
         roleName = "";
     }
     else {
-        roleName = g_roleName[role];
+        roleName = BOTC_RoleNameStyled(role);
     }
     hasPhil = BOTC_GrimShareTok(ob, q, 70);
     hasDrunk = BOTC_GrimShareTok(ob, q, 8);
@@ -14527,7 +14527,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
                     BOTC_PromoteTo(g_promSeat[q]);
                     BOTC_PromoteHide();
                     g_promoteOpen = false;
-                    BOTC_Notice(g_teller, "已传位：" + BOTC_NameStr(g_promSeat[q]) + " 变成了新的" + g_roleName[g_demonKind] + "。");
+                    BOTC_Notice(g_teller, "已传位：" + BOTC_NameStr(g_promSeat[q]) + " 变成了新的" + BOTC_RoleNameStyled(g_demonKind) + "。");
                 }
             }
             return true;
@@ -18696,7 +18696,7 @@ bool BOTC_ChatDo (bool testConds, bool runActions) {
             }
             BOTC_TipOpen(p);
             if (g_tipForce[p] >= 0 && g_tipForce[p] <= 178) {
-                BOTC_NoticeSub(p, "【测试】角色提示面板强制显示：" + g_roleName[g_tipForce[p]]);
+                BOTC_NoticeSub(p, "【测试】角色提示面板强制显示：" + BOTC_RoleNameStyled(g_tipForce[p]));
             }
             else {
                 BOTC_NoticeSub(p, "【测试】角色提示面板恢复成「显示自己的身份」。");
@@ -21904,7 +21904,7 @@ string BOTC_LegacyDisplayName (int r) {
         return "私货商人";
     }
     if (!BOTC_RoleIsCustom(r)) {
-        return g_roleName[r];
+        return BOTC_RoleNameStyled(r);
     }
     icon = g_cRoleIcon[r];
     if (icon == 176) {
@@ -21913,7 +21913,7 @@ string BOTC_LegacyDisplayName (int r) {
     if (icon == 130) {
         return "私货商人";
     }
-    return g_roleName[r];
+    return BOTC_RoleNameStyled(r);
 }
 
 // 【传奇角色播报】（用户 2026-10-16）：游戏正式开始的时候，把「本局板上带的传奇角色」在左下角公聊播一条。
@@ -22017,16 +22017,16 @@ bool BOTC_JinxShown (int i) {
 string BOTC_JinxTitle (int i) {
     string s;
     if (g_jinxOwner[i] >= 0) {
-        s = g_roleName[g_jinxOwner[i]] + " · " + g_roleName[g_jinxA[i]];
+        s = BOTC_RoleNameStyled(g_jinxOwner[i]) + " · " + BOTC_RoleNameStyled(g_jinxA[i]);
         if (g_jinxB[i] >= 0) {
-            s = s + " × " + g_roleName[g_jinxB[i]];
+            s = s + " × " + BOTC_RoleNameStyled(g_jinxB[i]);
         }
         else {
             s = s + " × 通用规则";
         }
         return s;
     }
-    return g_roleName[g_jinxA[i]] + " × " + g_roleName[g_jinxB[i]];
+    return BOTC_RoleNameStyled(g_jinxA[i]) + " × " + BOTC_RoleNameStyled(g_jinxB[i]);
 }
 
 int BOTC_JinxPageCount (int p) {
@@ -23464,7 +23464,7 @@ string BOTC_StartCompCheck () {
             seen[r] = seen[r] + 1;
             if (seen[r] == 2) {
                 if (names != "") { names = names + ","; }
-                names = names + g_roleName[r];
+                names = names + BOTC_RoleNameStyled(r);
             }
         }
         if (names != "") { err = err + "场上出现重复角色：" + names + "；"; }
@@ -23482,7 +23482,7 @@ string BOTC_StartCompCheck () {
             r = BOTC_SeatRealRole(q);
             if (BOTC_RoleTeam(r) == 2 || BOTC_RoleTeam(r) == 3 || g_tokOn[(((g_teller * 14) + q) * 256) + 15]) {
                 if (names != "") { names = names + ","; }
-                names = names + BOTC_NameStr(q) + "（" + g_roleName[r] + "）";
+                names = names + BOTC_NameStr(q) + "（" + BOTC_RoleNameStyled(r) + "）";
             }
         }
         err = err + "无神论者在场时不能有邪恶角色：" + names + "；";
@@ -23983,7 +23983,7 @@ void BOTC_SpecStormPick (int p, int role) {
         seat = 1;
     }
     if (seat < 1 || seat > 13) {
-        BOTC_Notice(g_teller, "【暴风捕手】场上现在没有「" + g_roleName[role] + "」这个人，没发。");
+        BOTC_Notice(g_teller, "【暴风捕手】场上现在没有「" + BOTC_RoleNameStyled(role) + "」这个人，没发。");
         return;
     }
     BOTC_InfoSend(p, BOTC_InfoSeatRoleLine(seat, role), "暴风捕手");
@@ -24159,9 +24159,9 @@ void BOTC_StormSync () {
     //   之前是「发牌 / 确认发放」那几次就播了，用户点一次【随机发牌】就播一次，不对。
     if (BOTC_StormInGame() && g_started && !g_stormSaid) {
         g_stormSaid = true;
-        BOTC_PubAnnounce("暴风捕手保护" + g_roleName[g_stormRole]);
+        BOTC_PubAnnounce("暴风捕手保护" + BOTC_RoleNameStyled(g_stormRole));
         if (seat >= 1 && seat <= 13) {
-            BOTC_PmStore(g_teller, "【暴风捕手】保护 " + g_roleName[g_stormRole] + "（" + BOTC_NameStr(seat) + "）：已打上「免死（暴风捕手）」，除处决外都不会死亡。");
+            BOTC_PmStore(g_teller, "【暴风捕手】保护 " + BOTC_RoleNameStyled(g_stormRole) + "（" + BOTC_NameStr(seat) + "）：已打上「免死（暴风捕手）」，除处决外都不会死亡。");
         }
     }
 }
@@ -24196,7 +24196,7 @@ bool BOTC_StormEvilStep () {
         BOTC_InfoSend(i, BOTC_InfoSeatRoleLine(seat, g_stormRole), "");
         n = n + 1;
     }
-    BOTC_Notice(g_teller, "【暴风捕手】已告诉 " + IntToString(n) + " 名邪恶：你得知 " + BOTC_NameStr(seat) + " 是" + g_roleName[g_stormRole] + "。");
+    BOTC_Notice(g_teller, "【暴风捕手】已告诉 " + IntToString(n) + " 名邪恶：你得知 " + BOTC_NameStr(seat) + " 是" + BOTC_RoleNameStyled(g_stormRole) + "。");
     return true;
 }
 
@@ -40052,11 +40052,11 @@ void BOTC_GrantApply () {
         return;
     }
     if (BOTC_RoleIsCustom(g_grantRoleSel - 1)) {
-        BOTC_Notice(g_teller, "自定义角色「" + g_roleName[g_grantRoleSel - 1] + "」没有自动化能力，不能赋予；请改选内置角色。");
+        BOTC_Notice(g_teller, "自定义角色「" + BOTC_RoleNameStyled(g_grantRoleSel - 1) + "」没有自动化能力，不能赋予；请改选内置角色。");
         return;
     }
     if (!BOTC_GrantRolePickable(g_grantRoleSel - 1)) {
-        BOTC_Notice(g_teller, "「" + g_roleName[g_grantRoleSel - 1] + "」没有可赋予的自动化能力。");
+        BOTC_Notice(g_teller, "「" + BOTC_RoleNameStyled(g_grantRoleSel - 1) + "」没有可赋予的自动化能力。");
         return;
     }
     BOTC_GrantClearPassiveMarks(q);
@@ -40083,7 +40083,7 @@ void BOTC_GrantApply () {
     if (g_grantDrunk) {
         s = "（醉酒·无效）";
     }
-    BOTC_PmStore(g_teller, "【赋予能力】" + BOTC_NameStr(q) + " 获得「" + g_roleName[g_grantRoleSel - 1] + "」能力" + s + "。第 " + IntToString(g_grantFirstNight[q]) + " 夜按这项能力的首个夜晚处理；未向玩家发送提示。");
+    BOTC_PmStore(g_teller, "【赋予能力】" + BOTC_NameStr(q) + " 获得「" + BOTC_RoleNameStyled(g_grantRoleSel - 1) + "」能力" + s + "。第 " + IntToString(g_grantFirstNight[q]) + " 夜按这项能力的首个夜晚处理；未向玩家发送提示。");
     g_grantOn = false;
     DialogSetVisible(g_grantDlg, PlayerGroupAll(), false);
 }
@@ -40133,7 +40133,7 @@ void BOTC_GrantLostByRoleChange (int q) {
     // 【暴乱（181）】182 = 181 + 1，换身份时也要正常提示收回。
     if (old > 0 && (old <= 172 || old == 182)) {
         BOTC_GrantClearPassiveMarks(q);      // 水手 / 弄臣那类挂在这份能力上的被动标记先撤掉
-        BOTC_PmStore(g_teller, "【换身份】" + BOTC_NameStr(q) + " 的原身份离场 → 收回他借来的「" + g_roleName[old - 1] + "」能力。");
+        BOTC_PmStore(g_teller, "【换身份】" + BOTC_NameStr(q) + " 的原身份离场 → 收回他借来的「" + BOTC_RoleNameStyled(old - 1) + "」能力。");
     }
     g_grantRoleBy[q] = 0;
     g_grantDrunkBy[q] = false;
@@ -40265,14 +40265,14 @@ void BOTC_AttachGrant (int q, int role, bool useNow) {
         BOTC_GrimRender(g_who[q]);
     }
     if (i == 1) {
-        BOTC_PmStore(g_teller, "【变脸师】" + BOTC_NameStr(q) + " 今晚获得「" + g_roleName[role] + "」能力：说书人魔典上的角色标记已临时改成该角色，并放置「是变脸师」标记（他本人魔典仍显示变脸师）；下个夜晚自动变回。");
+        BOTC_PmStore(g_teller, "【变脸师】" + BOTC_NameStr(q) + " 今晚获得「" + BOTC_RoleNameStyled(role) + "」能力：说书人魔典上的角色标记已临时改成该角色，并放置「是变脸师」标记（他本人魔典仍显示变脸师）；下个夜晚自动变回。");
     }
     else {
         if (g_faceShow[q] > 0) {
-            BOTC_PmStore(g_teller, "【变脸师】" + BOTC_NameStr(q) + " 今晚获得「" + g_roleName[role] + "」能力（借用变脸师能力，不改魔典角色标记）；下个夜晚自动失效并恢复借来的变脸师能力。");
+            BOTC_PmStore(g_teller, "【变脸师】" + BOTC_NameStr(q) + " 今晚获得「" + BOTC_RoleNameStyled(role) + "」能力（借用变脸师能力，不改魔典角色标记）；下个夜晚自动失效并恢复借来的变脸师能力。");
         }
         else {
-            BOTC_PmStore(g_teller, "【获得能力】" + BOTC_NameStr(q) + " 获得「" + g_roleName[role] + "」能力（不改身份、不打哲学 / 炼金术士 token）。");
+            BOTC_PmStore(g_teller, "【获得能力】" + BOTC_NameStr(q) + " 获得「" + BOTC_RoleNameStyled(role) + "」能力（不改身份、不打哲学 / 炼金术士 token）。");
         }
     }
     // 【食人族×疯子】（用户 2026-11-10）：吃到疯子能力 → 告知他现在是剧本上的某个恶魔（说书人从恶魔网格里选），
@@ -40295,7 +40295,7 @@ void BOTC_AttachGrant (int q, int role, bool useNow) {
     // 【食人族得知 · 相克】（用户 2026-11-11）：食人族吃到「狂热者」或「管家」时，本人直接得知
     //   获得了这项能力（相克文案：如果食人族获得了狂热者的能力，他会得知这一信息）。
     if (cann && (role == 110 || role == 13)) {
-        BOTC_InfoSend(q, "你得知：你获得了「" + g_roleName[role] + "」能力。", "食人族");
+        BOTC_InfoSend(q, "你得知：你获得了「" + BOTC_RoleNameStyled(role) + "」能力。", "食人族");
     }
     // 【赏金猎人 × 失忆者 · 相克】失忆者获得了赏金猎人的能力时，不再自动随机挑人：
     //   改为弹窗让说书人亲手选一名镇民转为邪恶（可点取消，取消则不挂 token）。
@@ -40619,7 +40619,7 @@ void BOTC_PixieAskOpen (int q, int role) {
     DialogControlSetVisible(g_pickClear, PlayerGroupSingle(cp), true);
     libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("【小精灵】得知的" + BOTC_RoleNameStyled(role) + "已死亡：是否获得其能力？"), PlayerGroupSingle(cp));
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(cp), true);
-    BOTC_PmStore(cp, "【小精灵】" + BOTC_NameStr(q) + " 得知的镇民「" + g_roleName[role] + "」死亡：点角色 = 获得能力，取消 = 不获得。");
+    BOTC_PmStore(cp, "【小精灵】" + BOTC_NameStr(q) + " 得知的镇民「" + BOTC_RoleNameStyled(role) + "」死亡：点角色 = 获得能力，取消 = 不获得。");
 }
 
 // 【失忆者（73）· 首夜夜序】科学怪人之后、哲学家之前，只让说书人决定他获得什么能力。
@@ -40698,7 +40698,7 @@ bool BOTC_PreGrantStep () {
             // 但不能获得与自身真身相同的能力，避免食人族吃食人族等场景绕回自己。
             // 【隐士（174）】是善良外来者，同样允许自动获得其「全部外来者能力」。
             if (((role >= 0 && role <= 172) || role == 174 || role == 179) && role != BOTC_SeatRealRole(q) && !BOTC_CannFedBad() && !BOTC_SeatImpaired(q) && !BOTC_IsMarionette(q)) {
-                BOTC_PmStore(g_teller, "【食人族】" + BOTC_NameStr(q) + " 清醒健康，处决死者 " + BOTC_NameStr(g_cannFedSeat) + " 是善良阵营 → 自动获得「" + g_roleName[role] + "」能力（无需手动选择）。");
+                BOTC_PmStore(g_teller, "【食人族】" + BOTC_NameStr(q) + " 清醒健康，处决死者 " + BOTC_NameStr(g_cannFedSeat) + " 是善良阵营 → 自动获得「" + BOTC_RoleNameStyled(role) + "」能力（无需手动选择）。");
                 BOTC_AttachGrantOrNest(q, role);
             }
             else {
@@ -40758,7 +40758,7 @@ bool BOTC_PreGrantStep () {
         }
         else {
             g_guhuoJudgeAsked = true;
-            BOTC_JudgeAsk(31, "【姑获鸟】" + BOTC_NameStr(q) + " 是否获得被处决爪牙「" + g_roleName[g_guhuoPendingRole] + "」的能力？", q, g_guhuoDeadSeat, g_guhuoPendingRole);
+            BOTC_JudgeAsk(31, "【姑获鸟】" + BOTC_NameStr(q) + " 是否获得被处决爪牙「" + BOTC_RoleNameStyled(g_guhuoPendingRole) + "」的能力？", q, g_guhuoDeadSeat, g_guhuoPendingRole);
             return true;
         }
     }
@@ -40798,7 +40798,7 @@ void BOTC_SpecSeatRender () {
             DialogControlSetPosition(g_specRoleName[i], PlayerGroupAll(), c_anchorTopLeft, x + 4, 202);
             libNtve_gf_SetDialogItemText(g_specRoleBtn[i], StringToText(""), PlayerGroupAll());
             if (BOTC_BluffRoleValid(g_specRoleSel[i])) {
-                s = g_roleName[g_specRoleSel[i] - 1];
+                s = BOTC_RoleNameStyled(g_specRoleSel[i] - 1);
                 libNtve_gf_SetDialogItemImage(g_specRoleIcon[i], BOTC_IconName(g_specRoleSel[i] - 1), PlayerGroupAll());
             }
             else {
@@ -40814,7 +40814,7 @@ void BOTC_SpecSeatRender () {
             DialogControlSetSize(g_specRoleBtn[i], PlayerGroupAll(), 160, 44);
             DialogControlSetPosition(g_specRoleBtn[i], PlayerGroupAll(), c_anchorTopLeft, x, 162);
             if (g_specRoleSel[i] > 0 && g_specRoleSel[i] <= 172) {
-                s = IntToString(i + 1) + "：" + g_roleName[g_specRoleSel[i] - 1];
+                s = IntToString(i + 1) + "：" + BOTC_RoleNameStyled(g_specRoleSel[i] - 1);
             }
             else {
                 s = IntToString(i + 1) + "：选身份";
@@ -41150,7 +41150,7 @@ void BOTC_MBluffRender () {
         libNtve_gf_SetDialogItemText(g_mbRoleBtn[i], StringToText(""), PlayerGroupSingle(g_teller));
         v = g_specRoleSel[i];
         if (BOTC_BluffRoleValid(v)) {
-            s = g_roleName[v - 1];
+            s = BOTC_RoleNameStyled(v - 1);
             libNtve_gf_SetDialogItemImage(g_mbRoleIcon[i], BOTC_IconName(v - 1), PlayerGroupSingle(g_teller));
         }
         else {
@@ -43025,7 +43025,7 @@ void BOTC_PickCogHermitApply (int seat, int role) {
     g_hermitBelieveRole[seat] = role;
     BOTC_GrimRender(g_teller);
     BOTC_PickCogRender(g_teller);
-    s = "【隐士】" + BOTC_NameStr(seat) + " 真身是隐士，以为自己是「" + g_roleName[role] + "」。";
+    s = "【隐士】" + BOTC_NameStr(seat) + " 真身是隐士，以为自己是「" + BOTC_RoleNameStyled(role) + "」。";
     if (BOTC_PmOff()) {
         UIDisplayMessage(PlayerGroupSingle(g_teller), c_messageAreaSubtitle, BOTC_SysSubText(s));
     }
@@ -44334,7 +44334,7 @@ void BOTC_RsApply (int p) {
             else {
                 g_roleTargets[38] = 1;
             }
-            BOTC_PmStore(g_teller, "【疯子】" + BOTC_NameStr(i) + " 以为自己是「" + g_roleName[r] + "」，已打「是疯子」标记。");
+            BOTC_PmStore(g_teller, "【疯子】" + BOTC_NameStr(i) + " 以为自己是「" + BOTC_RoleNameStyled(r) + "」，已打「是疯子」标记。");
         }
         else {
             BOTC_PmStore(g_teller, "【疯子】当前板子没有可用的认知恶魔，暂保留身份 38；不会使用剧本外角色。");
@@ -44403,12 +44403,12 @@ void BOTC_RsApply (int p) {
             }
         }
         if (cgPick < 0) {
-            BOTC_PmStore(g_teller, "【" + g_roleName[cgSeat] + "】" + BOTC_NameStr(i) + " 没有可用的剧本内认知角色，保留真实身份；不会使用剧本外角色。");
+            BOTC_PmStore(g_teller, "【" + BOTC_RoleNameStyled(cgSeat) + "】" + BOTC_NameStr(i) + " 没有可用的剧本内认知角色，保留真实身份；不会使用剧本外角色。");
             continue;
         }
         g_mark[(g_teller * 14) + i] = cgPick + 1;
         g_tokOn[(((g_teller * 14) + i) * 256) + cgTok] = true;
-        BOTC_PmStore(g_teller, "【" + g_roleName[cgSeat] + "】" + BOTC_NameStr(i) + " 以为自己是「" + g_roleName[cgPick] + "」，已打「" + g_tokName[cgTok] + "」标记。");
+        BOTC_PmStore(g_teller, "【" + BOTC_RoleNameStyled(cgSeat) + "】" + BOTC_NameStr(i) + " 以为自己是「" + BOTC_RoleNameStyled(cgPick) + "」，已打「" + g_tokName[cgTok] + "」标记。");
     }
     // 【隐士（174）· 手动配板的认知偏差必须由说书人选】（用户 2026-12-24）：
     //   剧本里同时有酒鬼（14）或疯子（38）时，手动配板 / 发到座位直接放入隐士不再自动随机一张
@@ -44909,7 +44909,7 @@ void BOTC_PickChoose (int ob, int idx) {
             }
             if (oldRole >= 0) {
                 BOTC_SetSeatRole(g_teller, cogSeat, oldRole);
-                BOTC_PmStore(g_teller, "【认知偏差】" + BOTC_NameStr(cogSeat) + " 取消了认知偏差设置，回退为原来的「" + g_roleName[oldRole] + "」。");
+                BOTC_PmStore(g_teller, "【认知偏差】" + BOTC_NameStr(cogSeat) + " 取消了认知偏差设置，回退为原来的「" + BOTC_RoleNameStyled(oldRole) + "」。");
             }
             else {
                 BOTC_SetSeatRole(g_teller, cogSeat, -1);
@@ -44957,10 +44957,10 @@ void BOTC_PickChoose (int ob, int idx) {
         }
         BOTC_GrimRender(g_teller);
         if (cogKind == 4 || cogKind == 5) {
-            BOTC_PmStore(g_teller, "【隐士】" + BOTC_NameStr(cogSeat) + " 真身是隐士，以为自己是「" + g_roleName[idx] + "」（" + BOTC_PickCogName(cogKind) + "）。");
+            BOTC_PmStore(g_teller, "【隐士】" + BOTC_NameStr(cogSeat) + " 真身是隐士，以为自己是「" + BOTC_RoleNameStyled(idx) + "」（" + BOTC_PickCogName(cogKind) + "）。");
         }
         else {
-            BOTC_PmStore(g_teller, "【" + BOTC_PickCogName(cogKind) + "】" + BOTC_NameStr(cogSeat) + " 真身是" + BOTC_PickCogName(cogKind) + "，以为自己是「" + g_roleName[idx] + "」。");
+            BOTC_PmStore(g_teller, "【" + BOTC_PickCogName(cogKind) + "】" + BOTC_NameStr(cogSeat) + " 真身是" + BOTC_PickCogName(cogKind) + "，以为自己是「" + BOTC_RoleNameStyled(idx) + "」。");
         }
         if (g_started) {
             BOTC_ChangeRoleMsg(cogSeat, idx);
@@ -45066,7 +45066,7 @@ void BOTC_PickChoose (int ob, int idx) {
             if (g_cannDrunkPick[attachSeat]) {
                 g_cannDrunkPick[attachSeat] = false;
                 g_grantDrunkBy[attachSeat] = true;
-                BOTC_PmStore(g_teller, "【食人族 × 酒鬼】已为 " + BOTC_NameStr(attachSeat) + " 发放「" + g_roleName[idx] + "」能力（醉酒状态，不会正确生效）。");
+                BOTC_PmStore(g_teller, "【食人族 × 酒鬼】已为 " + BOTC_NameStr(attachSeat) + " 发放「" + BOTC_RoleNameStyled(idx) + "」能力（醉酒状态，不会正确生效）。");
             }
             // 【小精灵获得能力】（用户 2026-11-10）：确认获得后把目标身上的「疯狂」换成本人身上的「获得能力」token。
             if (q == 49 && attachSeat >= 2 && attachSeat <= 13) {
@@ -45078,7 +45078,7 @@ void BOTC_PickChoose (int ob, int idx) {
             }
             // 【炼金术士能力者】借到爪牙后，在私聊里告诉他获得的是谁的能力
             if (q == 36 && BOTC_RoleTeam(idx) == 2 && attachSeat >= 2 && attachSeat <= 13) {
-                BOTC_InfoSeat(attachSeat, "【信息】你得知" + g_roleName[idx]);
+                BOTC_InfoSeat(attachSeat, "【信息】你得知" + BOTC_RoleNameStyled(idx));
             }
         }
         else {
@@ -45177,7 +45177,7 @@ void BOTC_PickChoose (int ob, int idx) {
         // 【自定义角色不能赋予能力】（用户 2026-12-26）：自定义角色只有名字 / 图标，没有自动化能力代码，
         //   点它时明确告知原因并留在面板里，不静默忽略、也不写进待赋予记录。
         if (idx >= 0 && BOTC_RoleIsCustom(idx)) {
-            BOTC_Notice(ob, "自定义角色「" + g_roleName[idx] + "」没有自动化能力，不能赋予；请改选内置角色。");
+            BOTC_Notice(ob, "自定义角色「" + BOTC_RoleNameStyled(idx) + "」没有自动化能力，不能赋予；请改选内置角色。");
             return;
         }
         DialogSetVisible(g_pickDlg, PlayerGroupSingle(ob), false);
@@ -45505,7 +45505,7 @@ void BOTC_PickChoose (int ob, int idx) {
         g_pickAlign = -1;
         if (idx >= 0) {
             if (BOTC_SeatImpaired(BOTC_PosOf(ob))) {
-                BOTC_NoticeKeep(g_teller, "【麻脸巫婆】" + BOTC_NameStr(BOTC_PosOf(ob)) + " 中毒/酒鬼 → 改造无效（原本要把 " + BOTC_NameStr(g_hagWho) + " 变成「" + g_roleName[idx] + "」）。");
+                BOTC_NoticeKeep(g_teller, "【麻脸巫婆】" + BOTC_NameStr(BOTC_PosOf(ob)) + " 中毒/酒鬼 → 改造无效（原本要把 " + BOTC_NameStr(g_hagWho) + " 变成「" + BOTC_RoleNameStyled(idx) + "」）。");
             }
             else {
                 BOTC_HagApply(g_hagWho, idx);
@@ -45717,10 +45717,10 @@ void BOTC_PickChoose (int ob, int idx) {
         }
         else {
             g_claim[g_pickWho[ob]] = idx;
-            BOTC_PmStore(g_teller, "伪装：" + BOTC_NameStr(g_pickWho[ob]) + " 自称是 " + g_roleName[idx] + "。");
+            BOTC_PmStore(g_teller, "伪装：" + BOTC_NameStr(g_pickWho[ob]) + " 自称是 " + BOTC_RoleNameStyled(idx) + "。");
             if (ob != g_teller) {
                 // 玩家自己设的时候要给本人一个明确回执（BOTC_Notice 会同时写进他自己的私聊日志 + 弹字幕）
-                BOTC_NoticeSub(ob, "你已设置伪装身份：自称是「" + g_roleName[idx] + "」。点了【清除身份】可以取消。");
+                BOTC_NoticeSub(ob, "你已设置伪装身份：自称是「" + BOTC_RoleNameStyled(idx) + "」。点了【清除身份】可以取消。");
             }
         }
         DialogSetVisible(g_pickDlg, PlayerGroupSingle(ob), false);
@@ -46034,7 +46034,7 @@ void BOTC_PickChoose (int ob, int idx) {
     if (ob == g_teller && g_started && g_pickWho[ob] >= 2 && idx >= 0) {
         BOTC_GrimRender(g_who[g_pickWho[ob]]);
         BOTC_ChangeRoleMsg(g_pickWho[ob], idx);
-        BOTC_PmStore(g_teller, "【说书人】把 " + BOTC_NameStr(g_pickWho[ob]) + " 改成了 " + g_roleName[idx] + "。");
+        BOTC_PmStore(g_teller, "【说书人】把 " + BOTC_NameStr(g_pickWho[ob]) + " 改成了 " + BOTC_RoleNameStyled(idx) + "。");
     }
     // 小恶魔自刀后的传位：说书人把某个人改成【小恶魔】之后自动重新锁定身份编辑
     if (ob == g_teller && g_promoteOpen && idx == 21) {
@@ -46715,17 +46715,17 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
                 if (!firstOnly && g_nightCursorOrd > 0 && newOrd <= g_nightCursorOrd) {
                     // 新身份的夜序位次已经过去（含正好等于当前这一步）：本夜不再行动
                     if (!g_autoWoke[seat]) {
-                        BOTC_PmStore(g_teller, "【夜序】" + BOTC_NameStr(seat) + " 改成 " + g_roleName[roleIdx] + " 后，其夜序位次已过，本夜不再行动。");
+                        BOTC_PmStore(g_teller, "【夜序】" + BOTC_NameStr(seat) + " 改成 " + BOTC_RoleNameStyled(roleIdx) + " 后，其夜序位次已过，本夜不再行动。");
                     }
                     g_autoWoke[seat] = true;
                 }
                 else {
                     // 新身份的夜序还没到：即使他今晚已经以旧身份行动过，也要在本夜后续正常唤醒
                     if (firstOnly && !BOTC_SeatDead(seat)) {
-                        BOTC_PmStore(g_teller, "【夜序】" + BOTC_NameStr(seat) + " 获得 " + g_roleName[roleIdx] + "（他的第一个夜晚），本夜稍后会补一次唤醒。");
+                        BOTC_PmStore(g_teller, "【夜序】" + BOTC_NameStr(seat) + " 获得 " + BOTC_RoleNameStyled(roleIdx) + "（他的第一个夜晚），本夜稍后会补一次唤醒。");
                     }
                     else if (g_autoWoke[seat]) {
-                        BOTC_PmStore(g_teller, "【夜序】" + BOTC_NameStr(seat) + " 改成 " + g_roleName[roleIdx] + " 后，其夜序位次还没到，本夜后续会再次唤醒他。");
+                        BOTC_PmStore(g_teller, "【夜序】" + BOTC_NameStr(seat) + " 改成 " + BOTC_RoleNameStyled(roleIdx) + " 后，其夜序位次还没到，本夜后续会再次唤醒他。");
                     }
                     g_autoWoke[seat] = false;
                 }
@@ -47578,7 +47578,7 @@ void BOTC_GuhuoExecCheck (int q) {
         g_guhuoPendingSeat = seat;
         g_guhuoPendingRole = r;
         g_guhuoJudgeAsked = false;
-        BOTC_PmStore(g_teller, "【姑获鸟】" + BOTC_NameStr(q) + " 被处决，对应爪牙为「" + g_roleName[r] + "」。今晚姑获鸟行动时将询问是否获得该能力；取消不消耗机会。");
+        BOTC_PmStore(g_teller, "【姑获鸟】" + BOTC_NameStr(q) + " 被处决，对应爪牙为「" + BOTC_RoleNameStyled(r) + "」。今晚姑获鸟行动时将询问是否获得该能力；取消不消耗机会。");
         return;
     }
     // 其他会触发旧交互的非标准身份仍保留原有角色网格流程。
@@ -47591,7 +47591,7 @@ void BOTC_GuhuoExecCheck (int q) {
     libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("姑获鸟：选择一名爪牙获得他的能力（取消 = 放弃）"), PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemText(g_pickClear, StringToText("放弃"), PlayerGroupSingle(g_teller));
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), true);
-    BOTC_PmStore(g_teller, "【姑获鸟】" + BOTC_NameStr(q) + " 死于处决（" + g_roleName[r] + "）→ 请为姑获鸟选择一名爪牙获得他的能力。");
+    BOTC_PmStore(g_teller, "【姑获鸟】" + BOTC_NameStr(q) + " 死于处决（" + BOTC_RoleNameStyled(r) + "）→ 请为姑获鸟选择一名爪牙获得他的能力。");
 }
 
 void BOTC_GuhuoPick (int role) {
@@ -47616,7 +47616,7 @@ void BOTC_GuhuoPick (int role) {
         g_guhuoGrantSeat[seat] = dead;
     }
     BOTC_GrimRender(g_teller);
-    BOTC_PmStore(g_teller, "【姑获鸟】" + BOTC_NameStr(seat) + " 获得「" + g_roleName[role] + "」能力：夜晚会在这只爪牙原本被唤醒的时机额外被唤醒（仍是姑获鸟）。已在死者 " + BOTC_NameStr(dead) + " 身上记「获得能力」标记。未向玩家公开。");
+    BOTC_PmStore(g_teller, "【姑获鸟】" + BOTC_NameStr(seat) + " 获得「" + BOTC_RoleNameStyled(role) + "」能力：夜晚会在这只爪牙原本被唤醒的时机额外被唤醒（仍是姑获鸟）。已在死者 " + BOTC_NameStr(dead) + " 身上记「获得能力」标记。未向玩家公开。");
     // 【相克 · 姑获鸟 × 镜像双子】（2026-12-24）：新对立双子只知道「姑获鸟在场」，不知道是谁。
     if (role == 64) {
         BOTC_PmStore(g_teller, "【姑获鸟×镜像双子】请私下告知新的对立双子：姑获鸟在场（不要说是谁）。");
@@ -47767,7 +47767,7 @@ void BOTC_LimaoSpyPick (int role) {
         BOTC_GrimRender(g_who[a]);
         BOTC_GrimRender(g_who[b]);
     }
-    BOTC_PmStore(g_teller, "【狸猫】间谍变为狸猫；狸猫变为「" + g_roleName[role] + "」。" );
+    BOTC_PmStore(g_teller, "【狸猫】间谍变为狸猫；狸猫变为「" + BOTC_RoleNameStyled(role) + "」。" );
 }
 
 // 【戏子（改）· 在场互斥】目前已实装：间谍 18 / 教父 39 / 镜像双子 64 / 麻脸巫婆 67 / 寡妇 75 /
@@ -48102,9 +48102,9 @@ void BOTC_YanshiSwap (int a, int b, int newRole) {
     g_tokOn[(((g_teller * 14) + b) * 256) + 15] = (ab == 1);
     BOTC_SeatStateSync();
     BOTC_GrimRender(g_teller);
-    BOTC_InfoSend(a, BOTC_InfoRoleChangeLine(g_roleName[newRole]), "");
-    BOTC_InfoSend(b, BOTC_InfoRoleChangeLine(g_roleName[ra]), "");
-    BOTC_PmStore(g_teller, "【偃师】" + BOTC_NameStr(a) + " 与 " + BOTC_NameStr(b) + " 交换身份：" + g_roleName[newRole] + " ↔ " + g_roleName[ra] + "（阵营不变）。");
+    BOTC_InfoSend(a, BOTC_InfoRoleChangeLine(BOTC_RoleNameStyled(newRole)), "");
+    BOTC_InfoSend(b, BOTC_InfoRoleChangeLine(BOTC_RoleNameStyled(ra)), "");
+    BOTC_PmStore(g_teller, "【偃师】" + BOTC_NameStr(a) + " 与 " + BOTC_NameStr(b) + " 交换身份：" + BOTC_RoleNameStyled(newRole) + " ↔ " + BOTC_RoleNameStyled(ra) + "（阵营不变）。");
 }
 
 //==================================================================================================
@@ -48266,7 +48266,7 @@ void BOTC_BrewerShow (int p) {
     }
     pg = PlayerGroupSingle(p);
     kind = BOTC_BrewerKind(g_brewerRole);
-    title = "输入让「" + g_roleName[g_brewerRole] + "」得知的信息";
+    title = "输入让「" + BOTC_RoleNameStyled(g_brewerRole) + "」得知的信息";
     if (kind == 1) {
         title = "填写说书人白天告知「博学者」的两条信息";
     }
@@ -48277,16 +48277,16 @@ void BOTC_BrewerShow (int p) {
         title = "填写「祖母」得知的孙子座位和身份";
     }
     else if (kind == 4) {
-        title = "填写「" + g_roleName[g_brewerRole] + "」得知的两个座位和其中的身份";
+        title = "填写「" + BOTC_RoleNameStyled(g_brewerRole) + "」得知的两个座位和其中的身份";
     }
     else if (kind == 7) {
-        title = "填写「" + g_roleName[g_brewerRole] + "」得知的一个数字或座位号";
+        title = "填写「" + BOTC_RoleNameStyled(g_brewerRole) + "」得知的一个数字或座位号";
     }
     else if (kind == 8) {
-        title = "为「" + g_roleName[g_brewerRole] + "」选择一个得知的角色";
+        title = "为「" + BOTC_RoleNameStyled(g_brewerRole) + "」选择一个得知的角色";
     }
     else if (kind == 9) {
-        title = "填写「" + g_roleName[g_brewerRole] + "」得知的两个座位号";
+        title = "填写「" + BOTC_RoleNameStyled(g_brewerRole) + "」得知的两个座位号";
     }
     else if (kind == 10) {
         title = "填写「贵族」得知的三个座位号";
@@ -48295,10 +48295,10 @@ void BOTC_BrewerShow (int p) {
         title = "为「阴阳师」选择两个善良角色和两个邪恶角色";
     }
     else if (g_brewerRole == 79 || g_brewerRole == 116) {
-        title = "填写说书人白天告知「" + g_roleName[g_brewerRole] + "」的内容";
+        title = "填写说书人白天告知「" + BOTC_RoleNameStyled(g_brewerRole) + "」的内容";
     }
     else if (kind == 6) {
-        title = "选择让「" + g_roleName[g_brewerRole] + "」得知的答案";
+        title = "选择让「" + BOTC_RoleNameStyled(g_brewerRole) + "」得知的答案";
     }
     libNtve_gf_SetDialogItemText(g_brewerTitle, StringToText(title), pg);
 
@@ -48346,14 +48346,14 @@ void BOTC_BrewerShow (int p) {
         DialogControlSetVisible(g_brewerPickB, pg, true);
         note = "已选善良身份：";
         if (g_brewerRoleA >= 0) {
-            note = note + g_roleName[g_brewerRoleA];
+            note = note + BOTC_RoleNameStyled(g_brewerRoleA);
         }
         else {
             note = note + "未选";
         }
         note = note + "    邪恶身份：";
         if (g_brewerRoleB >= 0) {
-            note = note + g_roleName[g_brewerRoleB];
+            note = note + BOTC_RoleNameStyled(g_brewerRoleB);
         }
         else {
             note = note + "未选";
@@ -48387,7 +48387,7 @@ void BOTC_BrewerShow (int p) {
         }
         note = "已选身份：";
         if (g_brewerFnRole >= 0) {
-            note = note + g_roleName[g_brewerFnRole];
+            note = note + BOTC_RoleNameStyled(g_brewerFnRole);
         }
         else {
             note = note + "未选";
@@ -48419,7 +48419,7 @@ void BOTC_BrewerShow (int p) {
         libNtve_gf_SetDialogItemText(g_brewerPickA, StringToText("选择角色"), pg);
         note = "已选角色：";
         if (g_brewerFnRole >= 0) {
-            note = note + g_roleName[g_brewerFnRole];
+            note = note + BOTC_RoleNameStyled(g_brewerFnRole);
         }
         else {
             note = note + "未选";
@@ -48464,7 +48464,7 @@ void BOTC_BrewerShow (int p) {
         DialogControlSetVisible(g_brewerPickD, pg, true);
         note = "善良1：";
         if (g_brewerRoleA >= 0) {
-            note = note + g_roleName[g_brewerRoleA];
+            note = note + BOTC_RoleNameStyled(g_brewerRoleA);
         }
         else {
             note = note + "未选";
@@ -48472,7 +48472,7 @@ void BOTC_BrewerShow (int p) {
         libNtve_gf_SetDialogItemText(g_brewerPickA, StringToText(note), pg);
         note = "邪恶1：";
         if (g_brewerRoleB >= 0) {
-            note = note + g_roleName[g_brewerRoleB];
+            note = note + BOTC_RoleNameStyled(g_brewerRoleB);
         }
         else {
             note = note + "未选";
@@ -48480,7 +48480,7 @@ void BOTC_BrewerShow (int p) {
         libNtve_gf_SetDialogItemText(g_brewerPickB, StringToText(note), pg);
         note = "善良2：";
         if (g_brewerRoleC >= 0) {
-            note = note + g_roleName[g_brewerRoleC];
+            note = note + BOTC_RoleNameStyled(g_brewerRoleC);
         }
         else {
             note = note + "未选";
@@ -48488,7 +48488,7 @@ void BOTC_BrewerShow (int p) {
         libNtve_gf_SetDialogItemText(g_brewerPickC, StringToText(note), pg);
         note = "邪恶2：";
         if (g_brewerRoleD >= 0) {
-            note = note + g_roleName[g_brewerRoleD];
+            note = note + BOTC_RoleNameStyled(g_brewerRoleD);
         }
         else {
             note = note + "未选";
@@ -48694,7 +48694,7 @@ void BOTC_BrewerSubmit (int p) {
             BOTC_Notice(p, "先分别选好一个善良角色和一个邪恶角色。");
             return;
         }
-        msg = "你得知" + g_roleName[g_brewerRoleA] + "," + g_roleName[g_brewerRoleB] + "。";
+        msg = "你得知" + BOTC_RoleNameStyled(g_brewerRoleA) + "," + BOTC_RoleNameStyled(g_brewerRoleB) + "。";
     }
     else if (kind == 3 || kind == 4) {
         m1 = libNtve_gf_DialogItemEditValue(g_brewerEdit, p);
@@ -48723,10 +48723,10 @@ void BOTC_BrewerSubmit (int p) {
             return;
         }
         if (kind == 3) {
-            msg = "你得知" + BOTC_NameStr(a) + "是" + g_roleName[g_brewerFnRole] + "。";
+            msg = "你得知" + BOTC_NameStr(a) + "是" + BOTC_RoleNameStyled(g_brewerFnRole) + "。";
         }
         else {
-            msg = "你得知" + BOTC_NameStr(a) + "," + BOTC_NameStr(b) + " 中有" + g_roleName[g_brewerFnRole] + "。";
+            msg = "你得知" + BOTC_NameStr(a) + "," + BOTC_NameStr(b) + " 中有" + BOTC_RoleNameStyled(g_brewerFnRole) + "。";
         }
     }
     else if (kind == 7) {
@@ -48772,7 +48772,7 @@ void BOTC_BrewerSubmit (int p) {
             BOTC_Notice(p, "先点【选择角色】，从角色列表里选一个身份。");
             return;
         }
-        msg = "你得知" + g_roleName[g_brewerFnRole] + "。";
+        msg = "你得知" + BOTC_RoleNameStyled(g_brewerFnRole) + "。";
     }
     else if (kind == 9 || kind == 10) {
         m1 = libNtve_gf_DialogItemEditValue(g_brewerEdit, p);
@@ -48835,8 +48835,8 @@ void BOTC_BrewerSubmit (int p) {
             BOTC_Notice(p, "四个角色必须互不相同，请重新选择重复的那一格。");
             return;
         }
-        msg = "你得知" + g_roleName[g_brewerRoleA] + "," + g_roleName[g_brewerRoleC] + "," +
-            g_roleName[g_brewerRoleB] + "," + g_roleName[g_brewerRoleD] + "。";
+        msg = "你得知" + BOTC_RoleNameStyled(g_brewerRoleA) + "," + BOTC_RoleNameStyled(g_brewerRoleC) + "," +
+            BOTC_RoleNameStyled(g_brewerRoleB) + "," + BOTC_RoleNameStyled(g_brewerRoleD) + "。";
     }
     else if (kind == 5 || kind == 6) {
         msg = g_brewerAnswer;
@@ -48876,8 +48876,8 @@ void BOTC_BrewerSubmit (int p) {
     g_brewerRoleD = -1;
     g_brewerPickSlot = 0;
     g_brewerAnswer = "";
-    BOTC_PmStore(g_teller, "【酿酒师】" + BOTC_NameStr(seat) + " 为「" + g_roleName[role] + "」预写替代信息：" + msg);
-    BOTC_PmInfo(p, "你已为「" + g_roleName[role] + "」写好替代信息并转述给说书人：" + msg);
+    BOTC_PmStore(g_teller, "【酿酒师】" + BOTC_NameStr(seat) + " 为「" + BOTC_RoleNameStyled(role) + "」预写替代信息：" + msg);
+    BOTC_PmInfo(p, "你已为「" + BOTC_RoleNameStyled(role) + "」写好替代信息并转述给说书人：" + msg);
 }
 
 void BOTC_ExecApplyKill (int q) {
@@ -49042,7 +49042,7 @@ bool BOTC_MorticianExecTransform (int deadSeat) {
         BOTC_ChangeRoleMsg(mort, targetRole);
         BOTC_LmCarryNotice(mort);          // 【小怪宝】接手照看 → 私聊新照看者本人
         BOTC_GrimRender(g_teller);
-        BOTC_PmStore(g_teller, "【入殓师 × 小怪宝】照看者 " + BOTC_NameStr(deadSeat) + " 死于处决；入殓师 " + BOTC_NameStr(mort) + " 变为邪恶的「" + g_roleName[targetRole] + "」，并继续照看小怪宝。");
+        BOTC_PmStore(g_teller, "【入殓师 × 小怪宝】照看者 " + BOTC_NameStr(deadSeat) + " 死于处决；入殓师 " + BOTC_NameStr(mort) + " 变为邪恶的「" + BOTC_RoleNameStyled(targetRole) + "」，并继续照看小怪宝。");
         return true;
     }
     // 【入殓师 × 痢蛭】原痢蛭已经在宿主死亡钩子中登记，入殓师立即变为邪恶痢蛭。
@@ -49085,7 +49085,7 @@ bool BOTC_MorticianExecTransform (int deadSeat) {
         }
     }
     BOTC_PmStore(g_teller, "【入殓师】" + BOTC_NameStr(mort) + " 提名处决的恶魔死亡 → 当场继承，变成邪恶的「"
-        + g_roleName[demonRole] + "」。");
+        + BOTC_RoleNameStyled(demonRole) + "」。");
     return true;
 }
 
@@ -51153,7 +51153,7 @@ string BOTC_SeatRoleStr (int q) {
     int r;
     // 【使用技能】（用户 2026-11-06）：说书人临时扮演的角色直接显示该角色名。
     if (q == 1 && g_tellCastRole > 0 && g_tellCastRole <= 172) {
-        return g_roleName[g_tellCastRole - 1];
+        return BOTC_RoleNameStyled(g_tellCastRole - 1);
     }
     r = g_mark[(g_teller * 14) + q] - 1;
     if (r < 0) {
@@ -51161,22 +51161,22 @@ string BOTC_SeatRoleStr (int q) {
     }
     // 【自定义角色（301+）】（用户 2026-12-12）：直接返回 g_roleName[r]，不再显示"未定"。
     if (BOTC_RoleIsCustom(r)) {
-        return g_roleName[r];
+        return BOTC_RoleNameStyled(r);
     }
     // 【暴乱（181）】181 有名字，不能再被旧边界显示成「未定」。
     if (r > 181) {
         return "未定";
     }
     if (BOTC_SeatTrueRole(q) == 14) {
-        return g_roleName[r] + "（酒鬼）";       // 酒鬼：魔典上是他「以为自己是」的那个镇民
+        return BOTC_RoleNameStyled(r) + "（酒鬼）";       // 酒鬼：魔典上是他「以为自己是」的那个镇民
     }
     if (BOTC_IsLunatic(q)) {
-        return g_roleName[r] + "（疯子）";       // 疯子（38）：魔典上是他「以为自己是」的那只恶魔
+        return BOTC_RoleNameStyled(r) + "（疯子）";       // 疯子（38）：魔典上是他「以为自己是」的那只恶魔
     }
     if (BOTC_SeatTrueRole(q) == 118) {
-        return g_roleName[r] + "（悟道者）";   // 悟道者：魔典上是他「以为自己是」的那张外来者
+        return BOTC_RoleNameStyled(r) + "（悟道者）";   // 悟道者：魔典上是他「以为自己是」的那张外来者
     }
-    return g_roleName[r];
+    return BOTC_RoleNameStyled(r);
 }
 
 // 【普通死亡】红叉：只是「他死了」----**不写任何死亡 token、不记死亡类型**。
@@ -53627,9 +53627,9 @@ string BOTC_TransitionRoleName (int oldAlign, int newAlign, int role) {
         return "未知";
     }
     if (oldAlign == newAlign) {
-        return g_roleName[role];
+        return BOTC_RoleNameStyled(role);
     }
-    return BOTC_AlignName(newAlign) + "的" + g_roleName[role];
+    return BOTC_AlignName(newAlign) + "的" + BOTC_RoleNameStyled(role);
 }
 
 string BOTC_TeamName (int t) {
@@ -55818,7 +55818,7 @@ void BOTC_PlagueDoctorBaronPick (int role) {
 void BOTC_PlagueDoctorSeatAsk () {
     string title;
     if (g_pdJinxKind == 1) {
-        title = "【瘟疫医生×男爵】填写第 " + IntToString(g_pdBarN + 1) + " 名要变成 " + g_roleName[g_pdJinxRole - 1] + " 的玩家座位号（1~12）";
+        title = "【瘟疫医生×男爵】填写第 " + IntToString(g_pdBarN + 1) + " 名要变成 " + BOTC_RoleNameStyled(g_pdJinxRole - 1) + " 的玩家座位号（1~12）";
     }
     else if (g_pdJinxKind == 2) {
         title = "【瘟疫医生×炸弹人】填一名要变成炸弹人的玩家座位号（1~12）";
@@ -55830,7 +55830,7 @@ void BOTC_PlagueDoctorSeatAsk () {
         title = "【瘟疫医生×提线木偶】填一名与恶魔邻近的善良玩家座位号（1~12）";
     }
     else {
-        title = "【瘟疫医生】填一名爪牙玩家的座位号（1~12）：他获得「" + g_roleName[g_pdJinxRole - 1] + "」能力";
+        title = "【瘟疫医生】填一名爪牙玩家的座位号（1~12）：他获得「" + BOTC_RoleNameStyled(g_pdJinxRole - 1) + "」能力";
     }
     BOTC_ManInfoOpenSeats(2, title, 26);
     g_miRole = 819;
@@ -55872,8 +55872,8 @@ void BOTC_PlagueDoctorSeatApply () {
         g_miRole = -1;
         g_miSeat = 0;
         BOTC_AttachGrant(seat, role, false);
-        BOTC_InfoSeat(seat, "你得知：你获得了「" + g_roleName[role] + "」能力。");
-        BOTC_PmStore(g_teller, "【瘟疫医生】相克：爪牙 " + BOTC_NameStr(seat) + " 获得「" + g_roleName[role] + "」能力（说书人不获得）。");
+        BOTC_InfoSeat(seat, "你得知：你获得了「" + BOTC_RoleNameStyled(role) + "」能力。");
+        BOTC_PmStore(g_teller, "【瘟疫医生】相克：爪牙 " + BOTC_NameStr(seat) + " 获得「" + BOTC_RoleNameStyled(role) + "」能力（说书人不获得）。");
         BOTC_PlagueDoctorJinxClear();
         BOTC_GrimRender(g_teller);
         BOTC_WakeRender();
@@ -55922,7 +55922,7 @@ void BOTC_PlagueDoctorSeatApply () {
         g_miSeat = 0;
         BOTC_PlagueDoctorSetRole(seat, role);
         g_pdBarN = g_pdBarN + 1;
-        BOTC_PmStore(g_teller, "【瘟疫医生×男爵】" + BOTC_NameStr(seat) + " 变成了 " + g_roleName[role] + "。");
+        BOTC_PmStore(g_teller, "【瘟疫医生×男爵】" + BOTC_NameStr(seat) + " 变成了 " + BOTC_RoleNameStyled(role) + "。");
         if (g_pdBarN < 2) {
             BOTC_PlagueDoctorBaronOpen();
         }
@@ -55937,7 +55937,7 @@ void BOTC_PlagueDoctorSeatApply () {
     g_miRole = -1;
     g_miSeat = 0;
     BOTC_PlagueDoctorSetRole(seat, role);
-    BOTC_PmStore(g_teller, "【瘟疫医生】" + BOTC_NameStr(seat) + " 变成了 " + g_roleName[role] + "。");
+    BOTC_PmStore(g_teller, "【瘟疫医生】" + BOTC_NameStr(seat) + " 变成了 " + BOTC_RoleNameStyled(role) + "。");
     BOTC_PlagueDoctorJinxClear();
     BOTC_GrimRender(g_teller);
     BOTC_WakeRender();
@@ -55989,7 +55989,7 @@ void BOTC_PlagueDoctorPick (int role) {
         if (!BOTC_PlagueDoctorMinionAlive()) {
             g_pdRole = role + 1;
             BOTC_PlagueDoctorJinxClear();
-            BOTC_PmStore(g_teller, "【瘟疫医生】相克：场上没有存活爪牙 → 改为说书人自己获得「" + g_roleName[role] + "」能力。夜间点【说书人：" + g_roleName[role] + "】使用。");
+            BOTC_PmStore(g_teller, "【瘟疫医生】相克：场上没有存活爪牙 → 改为说书人自己获得「" + BOTC_RoleNameStyled(role) + "」能力。夜间点【说书人：" + BOTC_RoleNameStyled(role) + "】使用。");
             BOTC_WakeRender();
             return;
         }
@@ -56003,7 +56003,7 @@ void BOTC_PlagueDoctorPick (int role) {
         BOTC_PmStore(g_teller, "【瘟疫医生】说书人获得「精神病患者」能力：白天点【声称/猜测】选择精神病患者，再点一名玩家头像即可。");
     }
     else {
-        BOTC_PmStore(g_teller, "【瘟疫医生】说书人获得「" + g_roleName[role] + "」能力。夜间魔典上点【说书人：" + g_roleName[role] + "】使用。");
+        BOTC_PmStore(g_teller, "【瘟疫医生】说书人获得「" + BOTC_RoleNameStyled(role) + "」能力。夜间魔典上点【说书人：" + BOTC_RoleNameStyled(role) + "】使用。");
     }
     BOTC_GrimRender(g_teller);
     BOTC_WakeRender();
@@ -57644,7 +57644,7 @@ string BOTC_InfoWrap (string s) {
 //   · 需要给说书人回执时传 srcTag（保留各角色前缀），不传则沿用调用点自己的回执。
 //--------------------------------------------------------------------------------------------------
 string BOTC_InfoRoleLine (int role) {
-    return "你得知" + g_roleName[role] + "。";
+    return "你得知" + BOTC_RoleNameStyled(role) + "。";
 }
 
 string BOTC_InfoSeatLine (int seat) {
@@ -57669,7 +57669,7 @@ string BOTC_InfoSeatRoleNameLine (int seat, string roleName) {
 }
 
 string BOTC_InfoSeatRoleLine (int seat, int role) {
-    return BOTC_InfoSeatRoleNameLine(seat, g_roleName[role]);
+    return BOTC_InfoSeatRoleNameLine(seat, BOTC_RoleNameStyled(role));
 }
 
 // 身份转变（角色名可能已带「善良的 / 邪恶的」前缀，或全员追忆占位名）
@@ -57683,7 +57683,7 @@ string BOTC_InfoAlignLine (int align) {
 
 // 别人的身份变化（舞蛇人这类「我把他换了」的告知；不再附带中毒等内部状态）
 string BOTC_InfoSeatBecameLine (int seat, int role) {
-    return BOTC_NameStr(seat) + " 变成了" + BOTC_AlignName(BOTC_SeatAlign(seat)) + "的" + g_roleName[role] + "。";
+    return BOTC_NameStr(seat) + " 变成了" + BOTC_AlignName(BOTC_SeatAlign(seat)) + "的" + BOTC_RoleNameStyled(role) + "。";
 }
 
 string BOTC_InfoNumLine (int n) {
@@ -58477,7 +58477,7 @@ void BOTC_TellRoleChoice (int p, int role) {
         return;
     }
     // 【复盘】（用户 2026-11-11）：单独选角色的技能也记一条
-    BOTC_InfoSeat(p, "你选择了" + g_roleName[role] + "。");
+    BOTC_InfoSeat(p, "你选择了" + BOTC_RoleNameStyled(role) + "。");
 }
 
 void BOTC_ChoiceOrigCapture (int p) {
@@ -58536,7 +58536,7 @@ void BOTC_TellSkillChoice (int p, int role) {
         if (StringLength(s) > 0) {
             s = s + ",";
         }
-        s = s + g_roleName[role];
+        s = s + BOTC_RoleNameStyled(role);
     }
     if (StringLength(s) <= 0) {
         return;
@@ -59127,7 +59127,7 @@ string BOTC_DiagSeat (int ob, int q) {
     if (r < 0) {
         return BOTC_NameStr(q) + "＝未定";
     }
-    s = BOTC_NameStr(q) + "＝" + g_roleName[r];
+    s = BOTC_NameStr(q) + "＝" + BOTC_RoleNameStyled(r);
     if (BOTC_SeatImpaired(ob)) {
         // 中毒 / 酒鬼：他「看错」的座位是固定下来的，这里写的就是他眼里的样子
         t = BOTC_ViewTeam(g_who[ob], q);
@@ -59136,7 +59136,7 @@ string BOTC_DiagSeat (int ob, int q) {
             return s + "（没看错）";
         }
         if (sr >= 0 && sr <= 172) {
-            return s + "→他看成 " + g_roleName[sr] + "（" + BOTC_TeamName(t) + "·" + BOTC_AlignName(BOTC_ViewAlign(ob, q)) + "）";
+            return s + "→他看成 " + BOTC_RoleNameStyled(sr) + "（" + BOTC_TeamName(t) + "·" + BOTC_AlignName(BOTC_ViewAlign(ob, q)) + "）";
         }
         return s + "→看成别的身份";
     }
@@ -59148,7 +59148,7 @@ string BOTC_DiagSeat (int ob, int q) {
         else {
             sr = BOTC_PairSeenRole(g_who[ob], q);
             if (sr >= 0 && sr <= 172) {
-                s = s + "→看成 " + g_roleName[sr] + "（" + BOTC_TeamName(t) + "·" + BOTC_AlignName(BOTC_PairAlign(ob, q)) + "）";
+                s = s + "→看成 " + BOTC_RoleNameStyled(sr) + "（" + BOTC_TeamName(t) + "·" + BOTC_AlignName(BOTC_PairAlign(ob, q)) + "）";
             }
             else {
                 s = s + "→被当成别的身份";
@@ -59245,7 +59245,7 @@ string BOTC_RoleNameSafe (int r) {
     if (!BOTC_RoleIdValid(r)) {
         return "未定";
     }
-    return g_roleName[r];
+    return BOTC_RoleNameStyled(r);
 }
 
 
@@ -60472,7 +60472,7 @@ string BOTC_WakeBlockStr (int q) {
     }
     // 【借来的间谍(18) / 寡妇(75)：不能唤醒】（用户 2026-10-14，第二次收窄）：只认借来的那一份
     if (BOTC_BorrowedSpyWidow(q, r)) {
-        return BOTC_NameStr(q) + " 借来的" + g_roleName[r] + "能力，不能唤醒。";
+        return BOTC_NameStr(q) + " 借来的" + BOTC_RoleNameStyled(r) + "能力，不能唤醒。";
     }
     // 【巡山人（77）】（用户 2026-10-04）：一局只有一次机会，用过了就不能再唤醒
     if (r == 77 && BOTC_HasAbility(q, 77) && g_tokOn[(((g_teller * 14) + q) * 256) + 98]) {
@@ -60556,16 +60556,16 @@ string BOTC_WakeBlockStr (int q) {
         return BOTC_NameStr(q) + "（月之子）夜里不唤醒，他的选择在「死亡公开」那一步处理。";
     }
     if (act == 0) {
-        return BOTC_NameStr(q) + "（" + g_roleName[r] + "·被动）没有夜间行动，不能被唤醒。";
+        return BOTC_NameStr(q) + "（" + BOTC_RoleNameStyled(r) + "·被动）没有夜间行动，不能被唤醒。";
     }
     if (act == 2) {
-        return BOTC_NameStr(q) + "（" + g_roleName[r] + "·夜晚主动*）：第 2 夜起才能行动。";
+        return BOTC_NameStr(q) + "（" + BOTC_RoleNameStyled(r) + "·夜晚主动*）：第 2 夜起才能行动。";
     }
     if (act == 3) {
-        return BOTC_NameStr(q) + "（" + g_roleName[r] + "·公开触发）没有夜间行动，不能被唤醒。";
+        return BOTC_NameStr(q) + "（" + BOTC_RoleNameStyled(r) + "·公开触发）没有夜间行动，不能被唤醒。";
     }
     if (act == 5) {
-        return BOTC_NameStr(q) + "（" + g_roleName[r] + "·首夜被动）：只在第 " + IntToString(g_seatFirstNight[q]) + " 夜唤醒。";
+        return BOTC_NameStr(q) + "（" + BOTC_RoleNameStyled(r) + "·首夜被动）：只在第 " + IntToString(g_seatFirstNight[q]) + " 夜唤醒。";
     }
     if (act == 4) {
         if (r == 59) {
@@ -60574,9 +60574,9 @@ string BOTC_WakeBlockStr (int q) {
         if (r == 62) {
             return BOTC_NameStr(q) + "（理发师）只有他死的那一晚才要唤起恶魔交换角色（现在没有「今晚理发」标记）。";
         }
-        return BOTC_NameStr(q) + "（" + g_roleName[r] + "·触发式被动）：今晚未触发。";
+        return BOTC_NameStr(q) + "（" + BOTC_RoleNameStyled(r) + "·触发式被动）：今晚未触发。";
     }
-    return BOTC_NameStr(q) + "（" + g_roleName[r] + "·" + BOTC_ActName(act) + "）今晚不能唤醒。";
+    return BOTC_NameStr(q) + "（" + BOTC_RoleNameStyled(r) + "·" + BOTC_ActName(act) + "）今晚不能唤醒。";
 }
 
 // 进唤醒模式时把「今晚该醒的角色」私聊写给说书人
@@ -61073,10 +61073,10 @@ void BOTC_WakeHintNonWakeNodes () {
             continue;
         }
         if (g_nightNum == 1) {
-            BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + g_roleName[r] + "）：" + BOTC_NonWakeNodeDesc(r) + "。", 1);
+            BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + BOTC_RoleNameStyled(r) + "）：" + BOTC_NonWakeNodeDesc(r) + "。", 1);
         }
         else {
-            BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + g_roleName[r] + "）。", 1);
+            BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + BOTC_RoleNameStyled(r) + "）。", 1);
         }
     }
 }
@@ -61212,7 +61212,7 @@ void BOTC_WakeListHint () {
             }
             done[pick] = true;
             // 【失去能力 token 224】（用户 2026-12-12）：被打了「失去能力」的自定义角色不再出现在夜序提示中。
-            item = IntToString(pick - 1) + " " + g_roleName[g_mark[(g_teller * 14) + pick] - 1];
+            item = IntToString(pick - 1) + " " + BOTC_RoleNameStyled(g_mark[(g_teller * 14) + pick] - 1);
             if (n > 0) {
                 item = "、" + item;
             }
@@ -61221,7 +61221,7 @@ void BOTC_WakeListHint () {
                 sent = sent + 1;
                 s = "  ";
                 n = 0;
-                item = IntToString(pick - 1) + " " + g_roleName[g_mark[(g_teller * 14) + pick] - 1];
+                item = IntToString(pick - 1) + " " + BOTC_RoleNameStyled(g_mark[(g_teller * 14) + pick] - 1);
             }
             s = s + item;
             n = n + 1;
@@ -61253,7 +61253,7 @@ void BOTC_WakeListHint () {
             if (BOTC_GrantWakeOrder(q) != o) {
                 continue;
             }
-            item = IntToString(q - 1) + " " + g_roleName[g_grantRoleBy[q] - 1] + "（附加）";
+            item = IntToString(q - 1) + " " + BOTC_RoleNameStyled(g_grantRoleBy[q] - 1) + "（附加）";
             if (n > 0) {
                 item = "、" + item;
             }
@@ -61262,7 +61262,7 @@ void BOTC_WakeListHint () {
                 sent = sent + 1;
                 s = "  ";
                 n = 0;
-                item = IntToString(q - 1) + " " + g_roleName[g_grantRoleBy[q] - 1] + "（附加）";
+                item = IntToString(q - 1) + " " + BOTC_RoleNameStyled(g_grantRoleBy[q] - 1) + "（附加）";
             }
             s = s + item;
             n = n + 1;
@@ -61551,7 +61551,7 @@ void BOTC_UtPickOpen (int q) {
     if (t >= 2 && t <= 13) {
         rp = BOTC_SeatTrueRole(t);
         if (rp >= 0 && rp <= 172) {
-            s = "【送葬者】" + BOTC_NameStr(t) + " 今天死于处决：真实身份「" + g_roleName[rp] + "」。";
+            s = "【送葬者】" + BOTC_NameStr(t) + " 今天死于处决：真实身份「" + BOTC_RoleNameStyled(rp) + "」。";
         }
     }
     else {
@@ -61598,7 +61598,7 @@ string BOTC_GfOutsiderList () {
         if (StringLength(s) > 0) {
             s = s + ",";
         }
-        s = s + g_roleName[r];
+        s = s + BOTC_RoleNameStyled(r);
     }
     return s;
 }
@@ -61663,7 +61663,7 @@ void BOTC_GfPickTitle (int p) {
         if (StringLength(s) > 0) {
             s = s + ",";
         }
-        s = s + g_roleName[g_gfPickRole[(p * 4) + i]];
+        s = s + BOTC_RoleNameStyled(g_gfPickRole[(p * 4) + i]);
     }
     if (StringLength(s) <= 0) {
         s = "【教父】选择要告知他的外来者（0~4 个，点角色切换选中；一个都不选 = 没有外来者）";
@@ -61747,7 +61747,7 @@ void BOTC_GfPickSend (int p) {
         if (StringLength(s) > 0) {
             s = s + ",";
         }
-        s = s + g_roleName[g_gfPickRole[(p * 4) + i]];
+        s = s + BOTC_RoleNameStyled(g_gfPickRole[(p * 4) + i]);
     }
     BOTC_GfPickStateClear(p);
     if (q < 2 || q > 13) {
@@ -61812,7 +61812,7 @@ void BOTC_YydTitle (int p) {
         if (StringLength(s) > 0) {
             s = s + ",";
         }
-        s = s + g_roleName[role];
+        s = s + BOTC_RoleNameStyled(role);
     }
     if (StringLength(s) <= 0) {
         s = "（还没选）";
@@ -62780,23 +62780,23 @@ void BOTC_DeclareOpen (int p) {
         // 【月之子 / 呆瓜 · 所有死亡玩家均可声称】（用户 2026-11-23）：
         //   不再限制只能在死亡公开的当天使用；每种声称每人每天一次（点击时提示），入口按剧本角色 / 失忆者列出。
         if (amne || BOTC_BoardHasRole(36)) {
-            BOTC_DeclareSlot(p, 57, 36, k, g_roleName[36]);
+            BOTC_DeclareSlot(p, 57, 36, k, BOTC_RoleNameStyled(36));
             if (StringLength(s) > 0) { s = s + " / "; }
-            s = s + g_roleName[36];
+            s = s + BOTC_RoleNameStyled(36);
             k = k + 1;
         }
         if (amne || BOTC_BoardHasRole(63)) {
-            BOTC_DeclareSlot(p, 58, 63, k, g_roleName[63]);
+            BOTC_DeclareSlot(p, 58, 63, k, BOTC_RoleNameStyled(63));
             if (StringLength(s) > 0) { s = s + " / "; }
-            s = s + g_roleName[63];
+            s = s + BOTC_RoleNameStyled(63);
             k = k + 1;
         }
         // 【精神病患者（84）】死后只有在能力被亡骨魔保住（token 79）时才能这样声称；
         //   入口照常显示，点击时由 BOTC_PickChoose 说明原因（用户 2026-12-26）。
         if (amne || BOTC_BoardHasRole(84)) {
-            BOTC_DeclareSlot(p, 61, 84, k, g_roleName[84]);
+            BOTC_DeclareSlot(p, 61, 84, k, BOTC_RoleNameStyled(84));
             if (StringLength(s) > 0) { s = s + " / "; }
-            s = s + g_roleName[84];
+            s = s + BOTC_RoleNameStyled(84);
             k = k + 1;
         }
         // 【死亡爪牙也能猜落难】（用户 2026-11-02）：每人每天各一次（g_damselDone），
@@ -62827,21 +62827,21 @@ void BOTC_DeclareOpen (int p) {
     k = 0;
     s = "";
     if (amne || BOTC_BoardHasRole(10)) {
-        BOTC_DeclareSlot(p, 57, 10, k, g_roleName[10]);
+        BOTC_DeclareSlot(p, 57, 10, k, BOTC_RoleNameStyled(10));
         if (StringLength(s) > 0) { s = s + " / "; }
-        s = s + g_roleName[10];
+        s = s + BOTC_RoleNameStyled(10);
         k = k + 1;
     }
     if (amne || BOTC_BoardHasRole(28)) {
-        BOTC_DeclareSlot(p, 58, 28, k, g_roleName[28]);
+        BOTC_DeclareSlot(p, 58, 28, k, BOTC_RoleNameStyled(28));
         if (StringLength(s) > 0) { s = s + " / "; }
-        s = s + g_roleName[28];
+        s = s + BOTC_RoleNameStyled(28);
         k = k + 1;
     }
     if (amne || BOTC_BoardHasRole(58)) {
-        BOTC_DeclareSlot(p, 59, 58, k, g_roleName[58]);
+        BOTC_DeclareSlot(p, 59, 58, k, BOTC_RoleNameStyled(58));
         if (StringLength(s) > 0) { s = s + " / "; }
-        s = s + g_roleName[58];
+        s = s + BOTC_RoleNameStyled(58);
         k = k + 1;
     }
     // 【猜落难】（82）：入口始终留在面板上；每人每天一次，用过以后再点会提示原因（用户 2026-12-26）。
@@ -62855,24 +62855,24 @@ void BOTC_DeclareOpen (int p) {
     //   不能靠夜间【说书人：X】按钮结算 → 不显示夜间按钮，改由【声称/猜测】面板里的精神病患者入口发动。
     //   【提名阶段不再藏入口】（用户 2026-12-26）：入口照常显示，点了提示「只能在提名阶段之前用」。
     if (amne || BOTC_BoardHasRole(84) || (p == g_teller && g_pdRole == 85)) {
-        BOTC_DeclareSlot(p, 61, 84, k, g_roleName[84]);
+        BOTC_DeclareSlot(p, 61, 84, k, BOTC_RoleNameStyled(84));
         if (StringLength(s) > 0) { s = s + " / "; }
-        s = s + g_roleName[84];
+        s = s + BOTC_RoleNameStyled(84);
         k = k + 1;
     }
     // 【炼金术士(95) × 间谍/寡妇/蛊雕/亡魂】：板子同时提供炼金术士与这几只时保留公开声称入口。
     //   【相克扩展】（用户 2026-12-25）：亡魂 180 / 蛊雕 162 同样开放「每次处决后公开猜测」。
     //   【提名阶段不再藏入口】（用户 2026-12-26）：入口照常显示，点了提示提名阶段的限制。
     if ((amne || BOTC_BoardHasRole(95)) && (amne || BOTC_BoardHasRole(18) || BOTC_BoardHasRole(75) || BOTC_BoardHasRole(162) || BOTC_BoardHasRole(180))) {
-        BOTC_DeclareSlot(p, 62, 95, k, g_roleName[95]);
+        BOTC_DeclareSlot(p, 62, 95, k, BOTC_RoleNameStyled(95));
         if (StringLength(s) > 0) { s = s + " / "; }
-        s = s + g_roleName[95];
+        s = s + BOTC_RoleNameStyled(95);
         k = k + 1;
     }
     if (amne || BOTC_BoardHasRole(99)) {
-        BOTC_DeclareSlot(p, 63, 99, k, g_roleName[99]);
+        BOTC_DeclareSlot(p, 63, 99, k, BOTC_RoleNameStyled(99));
         if (StringLength(s) > 0) { s = s + " / "; }
-        s = s + g_roleName[99];
+        s = s + BOTC_RoleNameStyled(99);
         k = k + 1;
     }
     // 【异教领袖（106）】（用户 2026-10-10，2026-11-20 修订）：**任何人都可以声称**自己是异教领袖 → 开 20 秒全员投票。
@@ -62880,23 +62880,23 @@ void BOTC_DeclareOpen (int p) {
     //   改由点击时提示（原先把时机判断放在打开面板那一刻，20 秒教派投票期间才打开面板的人就看不到入口，
     //   造成同一时刻有的玩家有、有的没有）。
     if (amne || BOTC_BoardHasRole(106)) {
-        BOTC_DeclareSlot(p, 56, 106, k, g_roleName[106]);
+        BOTC_DeclareSlot(p, 56, 106, k, BOTC_RoleNameStyled(106));
         if (StringLength(s) > 0) { s = s + " / "; }
-        s = s + g_roleName[106];
+        s = s + BOTC_RoleNameStyled(106);
         k = k + 1;
     }
     // 维齐尔：入口只要本剧本有维齐尔就显示；「本轮有人被提名后 / 每个玩家本轮只能点一次」
     //   改由点击时提示（用户 2026-12-26），不再按阶段直接藏掉入口。
     if (amne || BOTC_BoardHasRole(141)) {
-        BOTC_DeclareSlot(p, 55, 141, k, g_roleName[141]);
+        BOTC_DeclareSlot(p, 55, 141, k, BOTC_RoleNameStyled(141));
         if (StringLength(s) > 0) { s = s + " / "; }
-        s = s + g_roleName[141];
+        s = s + BOTC_RoleNameStyled(141);
         k = k + 1;
     }
     if (amne || BOTC_BoardHasRole(149)) {
-        BOTC_DeclareSlot(p, 54, 149, k, g_roleName[149]);
+        BOTC_DeclareSlot(p, 54, 149, k, BOTC_RoleNameStyled(149));
         if (StringLength(s) > 0) { s = s + " / "; }
-        s = s + g_roleName[149];
+        s = s + BOTC_RoleNameStyled(149);
         k = k + 1;
     }
     // 【声称/猜测】（用户 2026-11-04）：第二行两个公开猜测入口。
@@ -63354,24 +63354,24 @@ void BOTC_GuessRoleResolve (int p, int roleIdx) {
     // 玩家反馈
     if (correct) {
         if (seen >= 0) {
-            BOTC_Notice(p, "【猜角色】恭喜你猜对了！你的身份是【" + g_roleName[seen] + "】。");
+            BOTC_Notice(p, "【猜角色】恭喜你猜对了！你的身份是【" + BOTC_RoleNameStyled(seen) + "】。");
             g_mark[(p * 14) + seat] = seen + 1;
             g_guessRoleDone[p] = true;
-            BOTC_PmStore(g_teller, "【全员追忆 · 猜角色】" + BOTC_NameStr(seat) + " 猜对了表面身份【" + g_roleName[roleIdx] + "】（认知覆盖角色，不需要猜出本体）。");
+            BOTC_PmStore(g_teller, "【全员追忆 · 猜角色】" + BOTC_NameStr(seat) + " 猜对了表面身份【" + BOTC_RoleNameStyled(roleIdx) + "】（认知覆盖角色，不需要猜出本体）。");
         }
         else {
-            BOTC_Notice(p, "【猜角色】恭喜你猜对了！你的真实身份是【" + g_roleName[real] + "】。");
+            BOTC_Notice(p, "【猜角色】恭喜你猜对了！你的真实身份是【" + BOTC_RoleNameStyled(real) + "】。");
             // 把玩家魔典上自己的占位卡替换成真角色（全员追忆规则：玩家只看到占位身份，
             //   但猜对后应该揭示真身份）
             g_mark[(p * 14) + seat] = real + 1;
             // 本局永久隐藏按钮
             g_guessRoleDone[p] = true;
-            BOTC_PmStore(g_teller, "【全员追忆 · 猜角色】" + BOTC_NameStr(seat) + " 猜对了！他猜的是【" + g_roleName[roleIdx] + "】，真实身份就是【" + g_roleName[real] + "】。他自己的魔典也替换成真角色。");
+            BOTC_PmStore(g_teller, "【全员追忆 · 猜角色】" + BOTC_NameStr(seat) + " 猜对了！他猜的是【" + BOTC_RoleNameStyled(roleIdx) + "】，真实身份就是【" + BOTC_RoleNameStyled(real) + "】。他自己的魔典也替换成真角色。");
         }
     }
     else {
-        BOTC_Notice(p, "【猜角色】很遗憾，猜错了。你猜的是【" + g_roleName[roleIdx] + "】。明天还能再猜一次。");
-        BOTC_PmStore(g_teller, "【全员追忆 · 猜角色】" + BOTC_NameStr(seat) + " 猜错了。他猜的是【" + g_roleName[roleIdx] + "】，真实身份是【" + g_roleName[real] + "】。");
+        BOTC_Notice(p, "【猜角色】很遗憾，猜错了。你猜的是【" + BOTC_RoleNameStyled(roleIdx) + "】。明天还能再猜一次。");
+        BOTC_PmStore(g_teller, "【全员追忆 · 猜角色】" + BOTC_NameStr(seat) + " 猜错了。他猜的是【" + BOTC_RoleNameStyled(roleIdx) + "】，真实身份是【" + BOTC_RoleNameStyled(real) + "】。");
     }
     BOTC_GrimRender(g_teller);
     BOTC_GrimRender(p);
@@ -64558,7 +64558,7 @@ void BOTC_GblOpen (int p, int guess) {
     }
     real = BOTC_RegRoleOf(g_gambleTarget[p]);
     g_gblSeat = p;
-    s = "【赌徒】" + BOTC_NameStr(p) + " 猜 " + BOTC_NameStr(g_gambleTarget[p]) + " 是「" + g_roleName[guess] + "」。";
+    s = "【赌徒】" + BOTC_NameStr(p) + " 猜 " + BOTC_NameStr(g_gambleTarget[p]) + " 是「" + BOTC_RoleNameStyled(guess) + "」。";
     libNtve_gf_SetDialogItemText(g_gblLbl, StringToText(s), PlayerGroupSingle(g_teller));
     s = "登记的是「" + BOTC_RoleNameSafe(real) + "」。判定他是否死亡？";
     libNtve_gf_SetDialogItemText(g_gblAsk, StringToText(s), PlayerGroupSingle(g_teller));
@@ -65505,10 +65505,10 @@ void BOTC_GambleGuess (int p, int guess) {
         BOTC_PmStore(g_teller, "【赌徒】" + BOTC_NameStr(p) + " 中毒/酒鬼 → 按百科不放死亡标记，这一晚不会死。");
     }
     if (real >= 0 && real <= 172) {
-        BOTC_PmStore(g_teller, "【赌徒】" + BOTC_NameStr(p) + " 猜 " + BOTC_NameStr(g_gambleTarget[p]) + " 是「" + g_roleName[guess] + "」，登记的是「" + BOTC_RoleNameSafe(real) + "」。");
+        BOTC_PmStore(g_teller, "【赌徒】" + BOTC_NameStr(p) + " 猜 " + BOTC_NameStr(g_gambleTarget[p]) + " 是「" + BOTC_RoleNameStyled(guess) + "」，登记的是「" + BOTC_RoleNameSafe(real) + "」。");
     }
     else {
-        BOTC_PmStore(g_teller, "【赌徒】" + BOTC_NameStr(p) + " 猜 " + BOTC_NameStr(g_gambleTarget[p]) + " 是「" + g_roleName[guess] + "」。");
+        BOTC_PmStore(g_teller, "【赌徒】" + BOTC_NameStr(p) + " 猜 " + BOTC_NameStr(g_gambleTarget[p]) + " 是「" + BOTC_RoleNameStyled(guess) + "」。");
     }
     // 【陌客 / 间谍 · 说书人拍板】（用户 2026-11-01）：这两种身份登记成什么由说书人自己挑，
     //   所以猜它们时脚本不能自己算对错 → 弹面板让说书人决定他死不死。
@@ -65637,7 +65637,7 @@ void BOTC_JugglerRowRender (int p) {
     for (i = 0; i < 5; i += 1) {
         s = "第 " + IntToString(i + 1) + " 个：";
         if (g_juggRole[(p * 5) + i] > 0) {
-            s = s + g_roleName[g_juggRole[(p * 5) + i]];
+            s = s + BOTC_RoleNameStyled(g_juggRole[(p * 5) + i]);
         }
         else {
             s = s + "选身份";
@@ -65732,7 +65732,7 @@ void BOTC_JugglerOk (int p) {
         if (seat < 2) {
             continue;                     // 身份选了但座位号没填 / 填错：这一组不算
         }
-        one = BOTC_NameStr(seat) + " 是 " + g_roleName[g_juggRole[(p * 5) + i]];
+        one = BOTC_NameStr(seat) + " 是 " + BOTC_RoleNameStyled(g_juggRole[(p * 5) + i]);
         // 【记账】（用户 2026-11-04）：真能力生效的公开猜测记下来，夜间脚本据此算「猜对几个」。
         if (works && bi < 5) {
             g_juggBookSeat[(p * 5) + bi] = g_who[seat];
@@ -65746,9 +65746,9 @@ void BOTC_JugglerOk (int p) {
         if (works) {
             if (BOTC_SeatTrueRole(seat) != g_juggRole[(p * 5) + i] && BOTC_RoleDisguiseStr(BOTC_SeatTrueRole(seat)) != "") {
                 g_tokOn[(((g_teller * 14) + seat) * 256) + 91] = true;
-                BOTC_PmStore(g_teller, "【杂耍艺人】" + BOTC_NameStr(seat) + " 其实是" + BOTC_RoleNameSafe(BOTC_SeatTrueRole(seat)) + "（互动干扰）：他猜的是" + g_roleName[g_juggRole[(p * 5) + i]] + "，算不算对你自己判。");
+                BOTC_PmStore(g_teller, "【杂耍艺人】" + BOTC_NameStr(seat) + " 其实是" + BOTC_RoleNameSafe(BOTC_SeatTrueRole(seat)) + "（互动干扰）：他猜的是" + BOTC_RoleNameStyled(g_juggRole[(p * 5) + i]) + "，算不算对你自己判。");
                 if (BOTC_RegRoleOf(seat) == g_juggRole[(p * 5) + i]) {
-                    BOTC_PmStore(g_teller, "【杂耍艺人】按登记层看，" + BOTC_NameStr(seat) + " 正好被看成" + g_roleName[g_juggRole[(p * 5) + i]] + "（这种情况一般算猜对）。");
+                    BOTC_PmStore(g_teller, "【杂耍艺人】按登记层看，" + BOTC_NameStr(seat) + " 正好被看成" + BOTC_RoleNameStyled(g_juggRole[(p * 5) + i]) + "（这种情况一般算猜对）。");
                 }
             }
         }
@@ -67251,7 +67251,7 @@ void BOTC_MiFnRefresh () {
     s = "已选身份：";
     if (g_miRole == 86) {
         if (g_pixiePickRole > 0) {
-            s = s + g_roleName[g_pixiePickRole - 1];
+            s = s + BOTC_RoleNameStyled(g_pixiePickRole - 1);
         }
         else {
             s = s + "（还没选）";
@@ -67259,7 +67259,7 @@ void BOTC_MiFnRefresh () {
     }
     else {
         if (g_miFnRole >= 0) {
-            s = s + g_roleName[g_miFnRole];
+            s = s + BOTC_RoleNameStyled(g_miFnRole);
         }
         else {
             s = s + "（还没选）";
@@ -67470,8 +67470,8 @@ void BOTC_MiFnSend () {
         g_pixieSeatBy[seat] = a;
         g_pixieDone[seat] = false;
         g_tokOn[(((g_teller * 14) + a) * 256) + 116] = true;
-        BOTC_InfoSeat(seat, "【信息】你得知一个在场的镇民角色：" + g_roleName[tRole] + "。");
-        BOTC_PmStore(g_teller, "【小精灵】" + BOTC_NameStr(seat) + " 得知的镇民角色：" + g_roleName[tRole] + "；已在 " + BOTC_NameStr(a) + " 身上打好「疯狂（小精灵）」token。");
+        BOTC_InfoSeat(seat, "【信息】你得知一个在场的镇民角色：" + BOTC_RoleNameStyled(tRole) + "。");
+        BOTC_PmStore(g_teller, "【小精灵】" + BOTC_NameStr(seat) + " 得知的镇民角色：" + BOTC_RoleNameStyled(tRole) + "；已在 " + BOTC_NameStr(a) + " 身上打好「疯狂（小精灵）」token。");
         g_pixiePickRole = 0;
         BOTC_GrimRender(g_teller);
         BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
@@ -67577,7 +67577,7 @@ void BOTC_MiFnSend () {
             BOTC_PmStore(g_teller, "（" + BOTC_NameStr(seat) + " 处于醉酒/中毒状态：按规则该报一个假孙子，脚本不自动改，你自己决定报谁。）");
         }
         BOTC_InfoSend(seat, BOTC_InfoSeatRoleLine(a, g_miFnRole), "");
-        BOTC_PmStore(g_teller, "【祖母】已告诉 " + BOTC_NameStr(seat) + "：" + BOTC_NameStr(a) + "（" + g_roleName[g_miFnRole] + "），token 已打。");
+        BOTC_PmStore(g_teller, "【祖母】已告诉 " + BOTC_NameStr(seat) + "：" + BOTC_NameStr(a) + "（" + BOTC_RoleNameStyled(g_miFnRole) + "），token 已打。");
         g_miSeat = 0;
         g_miRole = -1;
         BOTC_GrimRender(g_teller);
@@ -67632,7 +67632,7 @@ void BOTC_MiFnSend () {
         BOTC_FirstInfoTokenPlace(seat, b, tBad);
     }
     BOTC_GrimRender(g_teller);
-    BOTC_InfoSend(seat, "【信息】你得知" + BOTC_NameStr(a) + "," + BOTC_NameStr(b) + " 中有" + g_roleName[g_miFnRole] + "。", g_roleName[role]);
+    BOTC_InfoSend(seat, "【信息】你得知" + BOTC_NameStr(a) + "," + BOTC_NameStr(b) + " 中有" + BOTC_RoleNameStyled(g_miFnRole) + "。", BOTC_RoleNameStyled(role));
     // 【数学家】核对：两个座位的真身都不等于你选的身份 → 记一格「未正常生效」
     if (BOTC_SeatTrueRole(a) != g_miFnRole && BOTC_SeatTrueRole(b) != g_miFnRole) {
         BOTC_MalfNote(seat, "首夜信息位报的身份和真身都不符");
@@ -67661,14 +67661,14 @@ void BOTC_MiDreamerRefresh () {
     string s;
     s = "已选：";
     if (g_miRoleA >= 0) {
-        s = s + g_roleName[g_miRoleA];
+        s = s + BOTC_RoleNameStyled(g_miRoleA);
     }
     else {
         s = s + "（善良角色未选）";
     }
     s = s + "　";
     if (g_miRoleB >= 0) {
-        s = s + g_roleName[g_miRoleB];
+        s = s + BOTC_RoleNameStyled(g_miRoleB);
     }
     else {
         s = s + "（邪恶角色未选）";
@@ -67746,7 +67746,7 @@ void BOTC_MiDreamerSend () {
         BOTC_Notice(g_teller, "两个角色都选好再发送。");
         return;
     }
-    msg = "【信息】你得知" + g_roleName[g_miRoleA] + "," + g_roleName[g_miRoleB] + "。";
+    msg = "【信息】你得知" + BOTC_RoleNameStyled(g_miRoleA) + "," + BOTC_RoleNameStyled(g_miRoleB) + "。";
     BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
     BOTC_InfoSend(seat, msg, "筑梦师");
     // 【数学家】（用户 2026-09-21）：说书人给的两个身份里**一个都不是**那个人的真身 → 记一格「未正常生效」
@@ -68078,7 +68078,7 @@ void BOTC_ManInfoOpenAnswer (int seat, int role, string extra, string answer) {
     string tags;
     msg = "";
     if (StringLength(answer) > 0) {
-        msg = "【脚本答案】" + BOTC_NameStr(seat) + "（" + g_roleName[role] + "）";
+        msg = "【脚本答案】" + BOTC_NameStr(seat) + "（" + BOTC_RoleNameStyled(role) + "）";
         if (StringLength(extra) > 0) {
             msg = msg + " 选择：" + extra;
         }
@@ -68094,7 +68094,7 @@ void BOTC_ManInfoOpenAnswer (int seat, int role, string extra, string answer) {
             msg = msg + " ";
         }
         tags = BOTC_FailTags(seat);
-        msg = msg + "【能力失效提醒】" + BOTC_NameStr(seat) + "（" + g_roleName[role] + "）";
+        msg = msg + "【能力失效提醒】" + BOTC_NameStr(seat) + "（" + BOTC_RoleNameStyled(role) + "）";
         if (StringLength(tags) > 0) {
             msg = msg + "：" + tags;
         }
@@ -68577,7 +68577,7 @@ void BOTC_TestPhilo (int role) {
     BOTC_SetSeatRole(g_teller, 2, 56);
     BOTC_SetSeatRole(g_who[2], 2, 56);
     BOTC_PhiloPick(2, role);
-    BOTC_PmStore(g_teller, "【测试】座位 2 现在是哲学家，并且选了「" + g_roleName[role] + "」：请在弹出来的网格里点他以为自己是哪个角色。");
+    BOTC_PmStore(g_teller, "【测试】座位 2 现在是哲学家，并且选了「" + BOTC_RoleNameStyled(role) + "」：请在弹出来的网格里点他以为自己是哪个角色。");
 }
 // 哲学家（56）：弹身份网格（只列善良角色）---- 复用侍臣那套网格，模式 8（用户 2026-09-21）
 // 【熊孩子（151）】选择镇民角色；只标记真实拥有该角色的人，不标记借用能力者。
@@ -68981,14 +68981,14 @@ void BOTC_RascalPick (int p, int role) {
         n = n + 1;
     }
     if (!g_rascalActive[p]) {
-        BOTC_NoticeBox(g_teller, "【熊孩子】" + BOTC_NameStr(p) + " 选择了「" + g_roleName[role] + "」，但能力未生效：没有人获得「捣蛋」。");
+        BOTC_NoticeBox(g_teller, "【熊孩子】" + BOTC_NameStr(p) + " 选择了「" + BOTC_RoleNameStyled(role) + "」，但能力未生效：没有人获得「捣蛋」。");
         return;
     }
     if (n == 0) {
-        BOTC_NoticeBox(g_teller, "【熊孩子】" + BOTC_NameStr(p) + " 选择了镇民角色「" + g_roleName[role] + "」，但场上没有真正持有该角色的玩家：这次没有人获得「捣蛋」（之后有人变成该角色时仍会生效，直到下个黄昏）。");
+        BOTC_NoticeBox(g_teller, "【熊孩子】" + BOTC_NameStr(p) + " 选择了镇民角色「" + BOTC_RoleNameStyled(role) + "」，但场上没有真正持有该角色的玩家：这次没有人获得「捣蛋」（之后有人变成该角色时仍会生效，直到下个黄昏）。");
         return;
     }
-    BOTC_PmStore(g_teller, "【熊孩子】" + BOTC_NameStr(p) + " 选择了镇民角色「" + g_roleName[role] + "」：获得「捣蛋」的是 " + s + "，直到下个黄昏。");
+    BOTC_PmStore(g_teller, "【熊孩子】" + BOTC_NameStr(p) + " 选择了镇民角色「" + BOTC_RoleNameStyled(role) + "」：获得「捣蛋」的是 " + s + "，直到下个黄昏。");
 }
 
 // 【哲学家】（用户 2026-11-10）：哲学家获得能力只改说书人真值行的角色标记，并在说书人魔典上放
@@ -69072,7 +69072,7 @@ void BOTC_PhiloPick (int p, int role) {
         g_philoUsed[p] = true;
         BOTC_TellRoleChoice(p, role);
         BOTC_AttachGrant(p, role, false);
-        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 真身是酒鬼/提线木偶：选择了「" + g_roleName[role] + "」，能力已挂上但按醉酒处理（不会正确生效），说书人魔典上的角色标记不改。");
+        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 真身是酒鬼/提线木偶：选择了「" + BOTC_RoleNameStyled(role) + "」，能力已挂上但按醉酒处理（不会正确生效），说书人魔典上的角色标记不改。");
         return;
     }
     // 【哲学家在获得能力之前中毒 / 醉酒】（用户 2026-11-03 / 2026-11-23）：这一次不获得能力，
@@ -69087,7 +69087,7 @@ void BOTC_PhiloPick (int p, int role) {
             g_seatFirstNight[p] = g_nightNum;      // 这次选择所在的夜算这份「假能力」的首夜
             g_autoWoke[p] = false;                 // 今晚还能按所选角色的夜序再醒一次
         }
-        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 在获得能力前中毒/醉酒 → 这次不获得能力，一次性机会已浪费。当夜仍会按「" + g_roleName[role] + "」的夜序被唤醒一次（效果不生效）；只有首个夜晚一次的能力之后不再唤醒，也永远不会补发真实能力。");
+        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 在获得能力前中毒/醉酒 → 这次不获得能力，一次性机会已浪费。当夜仍会按「" + BOTC_RoleNameStyled(role) + "」的夜序被唤醒一次（效果不生效）；只有首个夜晚一次的能力之后不再唤醒，也永远不会补发真实能力。");
         BOTC_GrimRender(g_teller);
         return;
     }
@@ -69098,7 +69098,7 @@ void BOTC_PhiloPick (int p, int role) {
     //   再选一次，只把能力挂到本座位；说书人魔典上原有的角色标记和「是哲学家 / 是变脸师」等 token 都不再变。
     if (g_grantRoleBy[p] == 57 || g_faceShow[p] == 57 || g_bnestActing[p] || g_boffinActing[p]) {
         BOTC_AttachGrantOrNest(p, role);
-        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 用的是借来的哲学家能力：只获得「" + g_roleName[role] + "」能力，说书人魔典上的角色标记和原有标记都不变。");
+        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 用的是借来的哲学家能力：只获得「" + BOTC_RoleNameStyled(role) + "」能力，说书人魔典上的角色标记和原有标记都不变。");
         // 【借来的哲学家 → 失忆者（73）】（用户 2026-11-13）：与真哲学家一样，选到失忆者后
         //   立刻让说书人再挑一项真正生效的能力，否则只有一层空白的失忆者能力。
         if (role == 73 && p >= 2 && p <= 13) {
@@ -69144,7 +69144,7 @@ void BOTC_PhiloPick (int p, int role) {
         }
         else if (candN >= 2 && p >= 2 && p <= 13) {
             g_philoDrunkPickSeat = p;
-            BOTC_ManInfoOpenSeats(p, "【哲学家】" + BOTC_NameStr(p) + " 获得了「" + g_roleName[role] + "」的能力。\n场上共有 " + IntToString(candN) + " 名「" + g_roleName[role] + "」：" + candHint + "。\n请填写要让哪一名玩家醉酒（可直接点魔典，也可输入座位号）。", 28);
+            BOTC_ManInfoOpenSeats(p, "【哲学家】" + BOTC_NameStr(p) + " 获得了「" + BOTC_RoleNameStyled(role) + "」的能力。\n场上共有 " + IntToString(candN) + " 名「" + BOTC_RoleNameStyled(role) + "」：" + candHint + "。\n请填写要让哪一名玩家醉酒（可直接点魔典，也可输入座位号）。", 28);
         }
     }
     // ② 认知覆盖类（酒鬼 / 疯子 / 悟道者）：由**说书人**再选一次「他以为自己是哪个角色」（用户 2026-09-21 / 2026-10-16）
@@ -69196,7 +69196,7 @@ void BOTC_PhiloPick (int p, int role) {
     BOTC_SeatStateSync();      // 【打完「是哲学家」之后再算一次】（用户 2026-10-14）
     if (g_who[p] == g_teller) { g_mark[(g_teller * 14) + 1] = role + 1; }
     BOTC_PhiloOwnMarkKeep(p);
-    BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 获得了 " + g_roleName[role] + " 的能力（说书人魔典标记已换成该角色并放置「是哲学家」标记，本人魔典仍显示哲学家）。");
+    BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 获得了 " + BOTC_RoleNameStyled(role) + " 的能力（说书人魔典标记已换成该角色并放置「是哲学家」标记，本人魔典仍显示哲学家）。");
     BOTC_GrimRender(g_teller);
     BOTC_GrimRender(g_who[p]);
     // 【哲学家 → 失忆者（73）】（用户 2026-11-13）：失忆者本身是白板，真身换成 73 之后必须立刻
@@ -69449,19 +69449,19 @@ void BOTC_PhiloBelieve (int p, int role) {
     BOTC_SeatStateSync();      // 【同上】（用户 2026-10-14）
     if (g_philoKind == 38) {
         g_tokOn[(((g_teller * 14) + p) * 256) + 49] = true;
-        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 以为自己是" + g_roleName[role] + "（疯子）：记得给他发 3 个不在场身份（他不会得知场上的爪牙）。");
+        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 以为自己是" + BOTC_RoleNameStyled(role) + "（疯子）：记得给他发 3 个不在场身份（他不会得知场上的爪牙）。");
     }
     else if (g_philoKind == 118) {
         // 【哲学家借到悟道者的能力】（用户 2026-10-16）：跟酒鬼那套一个道理 ----
         //   不能打「是悟道者」140（那会让他的真身被读成 118）；真身还是哲学家(56)，只是他以为自己是个外来者。
-        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 以为自己是" + g_roleName[role] + "（悟道者）：他只是以为自己是个外来者，没有实际能力。");
+        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 以为自己是" + BOTC_RoleNameStyled(role) + "（悟道者）：他只是以为自己是个外来者，没有实际能力。");
     }
     else {
         // 【哲学家借到酒鬼的能力】（用户 2026-10-13）：他本人就是「酒鬼」→ 给他打通用的「醉酒」token(24)。
         //   不能打「是酒鬼」8（8 只属于真酒鬼，而且会让他的真身被读成酒鬼）；
         //   打了 24 之后 BOTC_SeatIsDrunk 认这一格，他再借来的能力（例如炼金术士 123 那一份）就不生效。
         g_tokOn[(((g_teller * 14) + p) * 256) + 24] = true;
-        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 以为自己是" + g_roleName[role] + "（酒鬼）→ 给他打上「醉酒」token（他自己就是酒鬼，能力不生效）。");
+        BOTC_PmStore(g_teller, "【哲学家】" + BOTC_NameStr(p) + " 以为自己是" + BOTC_RoleNameStyled(role) + "（酒鬼）→ 给他打上「醉酒」token（他自己就是酒鬼，能力不生效）。");
     }
     // 【身份转变提示】（用户 2026-09-21）：哲学家选了酒鬼 / 疯子同样要发（认知覆盖造成的）
     BOTC_ChangeRoleMsg(p, role);
@@ -69831,7 +69831,7 @@ void BOTC_EngDemonNow () {
         DialogSetVisible(g_pickDlg, PlayerGroupSingle(pl), false);
     }
     if (!BOTC_SkillWorks(g_engSeat)) {
-        BOTC_PmStore(g_teller, "【工程师】" + BOTC_NameStr(g_engSeat) + " 中毒/酒鬼/提线木偶：能力失效，未改变任何身份（他原本选择了「" + g_roleName[g_engR1] + "」）。");
+        BOTC_PmStore(g_teller, "【工程师】" + BOTC_NameStr(g_engSeat) + " 中毒/酒鬼/提线木偶：能力失效，未改变任何身份（他原本选择了「" + BOTC_RoleNameStyled(g_engR1) + "」）。");
         BOTC_EngReset();
         return;
     }
@@ -69848,7 +69848,7 @@ void BOTC_EngDemonNow () {
         }
     }
     if (present) {
-        BOTC_PmStore(g_teller, "【工程师】选择恶魔「" + g_roleName[g_engR1] + "」：该恶魔已在场，无事发生。");
+        BOTC_PmStore(g_teller, "【工程师】选择恶魔「" + BOTC_RoleNameStyled(g_engR1) + "」：该恶魔已在场，无事发生。");
         BOTC_EngReset();
         return;
     }
@@ -69869,7 +69869,7 @@ void BOTC_EngDemonNow () {
         BOTC_EngSetRole(i, g_engR1);
         n += 1;
     }
-    BOTC_PmStore(g_teller, "【工程师】选择恶魔「" + g_roleName[g_engR1] + "」：不在场，" + IntToString(n) + " 名存活恶魔全部变成「" + g_roleName[g_engR1] + "」。");
+    BOTC_PmStore(g_teller, "【工程师】选择恶魔「" + BOTC_RoleNameStyled(g_engR1) + "」：不在场，" + IntToString(n) + " 名存活恶魔全部变成「" + BOTC_RoleNameStyled(g_engR1) + "」。");
     BOTC_EngReset();
 }
 
@@ -69882,10 +69882,10 @@ void BOTC_EngConfirmShow () {
         return;
     }
     if (g_engMode == 3) {
-        title = "【工程师】已选恶魔「" + g_roleName[g_engR1] + "」。点【确定】提交；点【取消】不使用能力。";
+        title = "【工程师】已选恶魔「" + BOTC_RoleNameStyled(g_engR1) + "」。点【确定】提交；点【取消】不使用能力。";
     }
     else {
-        title = "【工程师】已选爪牙「" + g_roleName[g_engR1] + "」、「" + g_roleName[g_engR2] + "」。点【确定】提交；点【取消】不使用能力。";
+        title = "【工程师】已选爪牙「" + BOTC_RoleNameStyled(g_engR1) + "」、「" + BOTC_RoleNameStyled(g_engR2) + "」。点【确定】提交；点【取消】不使用能力。";
     }
     libNtve_gf_SetDialogItemText(g_engTitle, StringToText(title), PlayerGroupSingle(pl));
     libNtve_gf_SetDialogItemText(g_engBtn1, StringToText("确定"), PlayerGroupSingle(pl));
@@ -69933,7 +69933,7 @@ void BOTC_EngAssign (int swap) {
     }
     BOTC_EngSetRole(qa, ra);
     BOTC_EngSetRole(qb, rb);
-    BOTC_PmStore(g_teller, "【工程师】" + BOTC_NameStr(qa) + " 变成「" + g_roleName[ra] + "」，" + BOTC_NameStr(qb) + " 变成「" + g_roleName[rb] + "」。");
+    BOTC_PmStore(g_teller, "【工程师】" + BOTC_NameStr(qa) + " 变成「" + BOTC_RoleNameStyled(ra) + "」，" + BOTC_NameStr(qb) + " 变成「" + BOTC_RoleNameStyled(rb) + "」。");
     DialogSetVisible(g_engDlg, PlayerGroupSingle(g_teller), false);
     BOTC_EngReset();
 }
@@ -69958,7 +69958,7 @@ void BOTC_EngAssignOne (int which) {
         return;
     }
     BOTC_EngSetRole(q, r);
-    BOTC_PmStore(g_teller, "【工程师】" + BOTC_NameStr(q) + " 变成「" + g_roleName[r] + "」。");
+    BOTC_PmStore(g_teller, "【工程师】" + BOTC_NameStr(q) + " 变成「" + BOTC_RoleNameStyled(r) + "」。");
     DialogSetVisible(g_engDlg, PlayerGroupSingle(g_teller), false);
     BOTC_EngReset();
 }
@@ -69994,7 +69994,7 @@ void BOTC_EngSubmit () {
         DialogSetVisible(g_pickDlg, PlayerGroupSingle(pl), false);
     }
     if (!BOTC_SkillWorks(q)) {
-        BOTC_PmStore(g_teller, "【工程师】" + BOTC_NameStr(q) + " 中毒/酒鬼/提线木偶：能力失效，未改变任何身份（他原本选择了「" + g_roleName[g_engR1] + "」/「" + g_roleName[g_engR2] + "」）。");
+        BOTC_PmStore(g_teller, "【工程师】" + BOTC_NameStr(q) + " 中毒/酒鬼/提线木偶：能力失效，未改变任何身份（他原本选择了「" + BOTC_RoleNameStyled(g_engR1) + "」/「" + BOTC_RoleNameStyled(g_engR2) + "」）。");
         BOTC_EngReset();
         return;
     }
@@ -70024,7 +70024,7 @@ void BOTC_EngSubmit () {
         }
     }
     if (a == 0) {
-        BOTC_PmStore(g_teller, "【工程师】提交爪牙「" + g_roleName[g_engR1] + "」、「" + g_roleName[g_engR2] + "」：场上没有存活爪牙，未改变任何身份。");
+        BOTC_PmStore(g_teller, "【工程师】提交爪牙「" + BOTC_RoleNameStyled(g_engR1) + "」、「" + BOTC_RoleNameStyled(g_engR2) + "」：场上没有存活爪牙，未改变任何身份。");
         BOTC_EngReset();
         return;
     }
@@ -70046,7 +70046,7 @@ void BOTC_EngSubmit () {
         }
     }
     if (pa && pb) {
-        BOTC_PmStore(g_teller, "【工程师】提交爪牙「" + g_roleName[g_engR1] + "」、「" + g_roleName[g_engR2] + "」：两个角色均已在场，无事发生。");
+        BOTC_PmStore(g_teller, "【工程师】提交爪牙「" + BOTC_RoleNameStyled(g_engR1) + "」、「" + BOTC_RoleNameStyled(g_engR2) + "」：两个角色均已在场，无事发生。");
         BOTC_EngReset();
         return;
     }
@@ -70075,12 +70075,12 @@ void BOTC_EngSubmit () {
             break;
         }
         if (tgt == 0) {
-            BOTC_PmStore(g_teller, "【工程师】提交爪牙「" + g_roleName[g_engR1] + "」、「" + g_roleName[g_engR2] + "」：只有一名爪牙且已经在场，无事发生。");
+            BOTC_PmStore(g_teller, "【工程师】提交爪牙「" + BOTC_RoleNameStyled(g_engR1) + "」、「" + BOTC_RoleNameStyled(g_engR2) + "」：只有一名爪牙且已经在场，无事发生。");
             BOTC_EngReset();
             return;
         }
         BOTC_EngSetRole(tgt, rb);
-        BOTC_PmStore(g_teller, "【工程师】提交爪牙「" + g_roleName[g_engR1] + "」、「" + g_roleName[g_engR2] + "」：" + BOTC_NameStr(tgt) + " 变成「" + g_roleName[rb] + "」。");
+        BOTC_PmStore(g_teller, "【工程师】提交爪牙「" + BOTC_RoleNameStyled(g_engR1) + "」、「" + BOTC_RoleNameStyled(g_engR2) + "」：" + BOTC_NameStr(tgt) + " 变成「" + BOTC_RoleNameStyled(rb) + "」。");
         BOTC_EngReset();
         return;
     }
@@ -70819,7 +70819,7 @@ void BOTC_ManInfoOk () {
                 return;
             }
             if (BOTC_SeatRealRole(g_evilA) != g_philoRoleBy[seat] - 1) {
-                BOTC_NoticeSub(g_teller, "该座位不是「" + g_roleName[g_philoRoleBy[seat] - 1] + "」，请重新填写。");
+                BOTC_NoticeSub(g_teller, "该座位不是「" + BOTC_RoleNameStyled(g_philoRoleBy[seat] - 1) + "」，请重新填写。");
                 return;
             }
             g_philoDrunkChosen[seat] = g_evilA;
@@ -70970,7 +70970,7 @@ void BOTC_ManInfoOk () {
                 return;
             }
             BOTC_MiDialogHide(PlayerGroupSingle(g_teller));
-            s2 = "【信息】疯子选择了" + g_roleName[i] + "。";
+            s2 = "【信息】疯子选择了" + BOTC_RoleNameStyled(i) + "。";
             BOTC_InfoSend(seat, s2, "疯子·奥赫");
             g_miSeat = 0;
             g_miRole = -1;
@@ -72354,22 +72354,22 @@ void BOTC_OjoPick (int p, int role) {
         g_ojoAskSt = false;
         if (BOTC_SkillWorks(p)) {
             // 【奥赫疯子】：奥赫只报角色名、不产生死亡，选完角色后直接私聊所有真恶魔。
-            sent = BOTC_PmInfoDemons("【信息】疯子选择了" + g_roleName[role] + "。");
+            sent = BOTC_PmInfoDemons("【信息】疯子选择了" + BOTC_RoleNameStyled(role) + "。");
             if (sent > 0) {
-                BOTC_PmStore(g_teller, "【疯子】已直接私聊告诉 " + IntToString(sent) + " 只恶魔：奥赫疯子选择了「" + g_roleName[role] + "」。");
+                BOTC_PmStore(g_teller, "【疯子】已直接私聊告诉 " + IntToString(sent) + " 只恶魔：奥赫疯子选择了「" + BOTC_RoleNameStyled(role) + "」。");
             }
             else {
-                BOTC_PmStore(g_teller, "【疯子】场上没有可接收信息的真恶魔；奥赫疯子实际选择了「" + g_roleName[role] + "」。");
+                BOTC_PmStore(g_teller, "【疯子】场上没有可接收信息的真恶魔；奥赫疯子实际选择了「" + BOTC_RoleNameStyled(role) + "」。");
             }
         }
         else {
-            BOTC_PmStore(g_teller, "【疯子】" + BOTC_NameStr(p) + " 中毒/酒鬼 → 这次没有发送给恶魔；他实际选择了「" + g_roleName[role] + "」，这条别外传。");
+            BOTC_PmStore(g_teller, "【疯子】" + BOTC_NameStr(p) + " 中毒/酒鬼 → 这次没有发送给恶魔；他实际选择了「" + BOTC_RoleNameStyled(role) + "」，这条别外传。");
         }
         return;
     }
     if (!BOTC_SkillWorks(p)) {
         g_ojoFrom = 0;
-        BOTC_PmStore(g_teller, "【奥赫】" + BOTC_NameStr(p) + " 中毒 / 酒鬼 / 失去能力：选择了「" + g_roleName[role] + "」，但这次没有死亡。");
+        BOTC_PmStore(g_teller, "【奥赫】" + BOTC_NameStr(p) + " 中毒 / 酒鬼 / 失去能力：选择了「" + BOTC_RoleNameStyled(role) + "」，但这次没有死亡。");
         return;
     }
     for (q = 2; q <= 13; q += 1) {
@@ -72398,15 +72398,15 @@ void BOTC_OjoPick (int p, int role) {
             alive = alive + 1;
             last = q;
         }
-        BOTC_PmStore(g_teller, "【奥赫】" + BOTC_NameStr(p) + " 选择了不在场的「" + g_roleName[role] + "」→ 改由说书人选择死亡玩家。");
+        BOTC_PmStore(g_teller, "【奥赫】" + BOTC_NameStr(p) + " 选择了不在场的「" + BOTC_RoleNameStyled(role) + "」→ 改由说书人选择死亡玩家。");
     }
     else if (alive == 0) {
         g_ojoFrom = 0;
-        BOTC_PmStore(g_teller, "【奥赫】" + BOTC_NameStr(p) + " 选择了「" + g_roleName[role] + "」，但持有者已经死亡，没有新的死亡。");
+        BOTC_PmStore(g_teller, "【奥赫】" + BOTC_NameStr(p) + " 选择了「" + BOTC_RoleNameStyled(role) + "」，但持有者已经死亡，没有新的死亡。");
         return;
     }
     else {
-        BOTC_PmStore(g_teller, "【奥赫】" + BOTC_NameStr(p) + " 选择了「" + g_roleName[role] + "」：场上有 " + IntToString(alive) + " 名存活持有者。");
+        BOTC_PmStore(g_teller, "【奥赫】" + BOTC_NameStr(p) + " 选择了「" + BOTC_RoleNameStyled(role) + "」：场上有 " + IntToString(alive) + " 名存活持有者。");
     }
     if (alive == 0) {
         g_ojoFrom = 0;
@@ -72538,7 +72538,7 @@ void BOTC_KazaliCompositionApply (int outTarget) {
                 outNeed = outNeed - 1;
             }
         }
-        BOTC_PmStore(g_teller, "【卡扎力】配板：" + BOTC_NameStr(q) + " 的 " + g_roleName[oldR] + " 已替换为不在场的善良角色「" + g_roleName[pick] + "」。");
+        BOTC_PmStore(g_teller, "【卡扎力】配板：" + BOTC_NameStr(q) + " 的 " + BOTC_RoleNameStyled(oldR) + " 已替换为不在场的善良角色「" + BOTC_RoleNameStyled(pick) + "」。");
     }
     if (outTarget >= 0 && outHave + outAdded != outTarget) {
         BOTC_PmStore(g_teller, "【卡扎力】转换后外来者为 " + IntToString(outHave + outAdded) + " 名，未达到目标 " + IntToString(outTarget) + " 名；请检查剧本候选或手动调整。");
@@ -72779,8 +72779,8 @@ void BOTC_BoffinNestedPick (int src, int role) {
     BOTC_SeatStateSync();
     BOTC_GrimRender(g_teller);
     BOTC_GrimRender(g_who[q]);
-    BOTC_InfoSeat(q, "【信息】你得知" + g_roleName[role]);
-    BOTC_PmStore(g_teller, BOTC_NameStr(q) + " 选择了 " + g_roleName[role]);
+    BOTC_InfoSeat(q, "【信息】你得知" + BOTC_RoleNameStyled(role));
+    BOTC_PmStore(g_teller, BOTC_NameStr(q) + " 选择了 " + BOTC_RoleNameStyled(role));
     if (role == 132) {
         g_bnestDoneBy[(src * 14) + q] = true;
         BOTC_BoffinOpenRole(q);
@@ -73085,9 +73085,9 @@ void BOTC_BoffinOpenStatus (int q) {
     }
     BOTC_MiSeatFieldsReset();
     if (g_boffinChosenBy[q] && g_boffinTargetBy[q] >= 2 && g_boffinRoleBy[q] >= 1 && g_boffinRoleBy[q] <= 172) {
-        note = "已赋予" + BOTC_NameStr(g_boffinTargetBy[q]) + "：" + g_roleName[g_boffinRoleBy[q] - 1] + "。";
+        note = "已赋予" + BOTC_NameStr(g_boffinTargetBy[q]) + "：" + BOTC_RoleNameStyled(g_boffinRoleBy[q] - 1) + "。";
         if (g_bnestChosenBy[q] && g_bnestRoleBy[q] >= 1 && g_bnestRoleBy[q] <= 172) {
-            note = note + " 嵌套能力：" + g_roleName[g_bnestRoleBy[q] - 1] + "。";
+            note = note + " 嵌套能力：" + BOTC_RoleNameStyled(g_bnestRoleBy[q] - 1) + "。";
         }
     }
     else {
@@ -73126,14 +73126,14 @@ void BOTC_BoffinSyncKnowledge () {
         }
         // 【接收者（恶魔）】点名角色（2026-12-22 定稿）：只说「你被赋予了「X」的能力」，
         //   不提科学怪人、不加「额外拥有」分句——疯子假能力要逐字复用这一句，不能有假能力专属措辞。
-        BOTC_InfoSeat(d, "【信息】你被赋予了「" + g_roleName[role] + "」的能力");
+        BOTC_InfoSeat(d, "【信息】你被赋予了「" + BOTC_RoleNameStyled(role) + "」的能力");
         if (BOTC_SeatTrueRole(b) == 95) {
-            BOTC_PmStore(g_teller, "【炼金科怪】只通知恶魔 " + BOTC_NameStr(d) + "：" + BOTC_NameStr(b) + " 给予「" + g_roleName[role] + "」能力。");
+            BOTC_PmStore(g_teller, "【炼金科怪】只通知恶魔 " + BOTC_NameStr(d) + "：" + BOTC_NameStr(b) + " 给予「" + BOTC_RoleNameStyled(role) + "」能力。");
         }
         else {
             // 【科学怪人本人】点名角色，让他知道自己给出去的是哪一个。
-            BOTC_InfoSeat(b, "【信息】你赋予了恶魔「" + g_roleName[role] + "」的能力");
-            BOTC_PmStore(g_teller, "【科学怪人】" + BOTC_NameStr(b) + " 赋予恶魔 " + BOTC_NameStr(d) + "「" + g_roleName[role] + "」能力。");
+            BOTC_InfoSeat(b, "【信息】你赋予了恶魔「" + BOTC_RoleNameStyled(role) + "」的能力");
+            BOTC_PmStore(g_teller, "【科学怪人】" + BOTC_NameStr(b) + " 赋予恶魔 " + BOTC_NameStr(d) + "「" + BOTC_RoleNameStyled(role) + "」能力。");
         }
         g_boffinAnnouncedBy[b] = d;
     }
@@ -73236,7 +73236,7 @@ void BOTC_BoffinSetRecipient (int q) {
     DialogSetVisible(g_skillDlg[1], PlayerGroupSingle(g_teller), false);
     BOTC_SeatStateSync();
     BOTC_GrimRender(g_teller);
-    BOTC_PmStore(g_teller, "【科学怪人】" + BOTC_NameStr(src) + " 选择「" + g_roleName[role - 1] + "」，接收者 " + BOTC_NameStr(q) + "。");
+    BOTC_PmStore(g_teller, "【科学怪人】" + BOTC_NameStr(src) + " 选择「" + BOTC_RoleNameStyled(role - 1) + "」，接收者 " + BOTC_NameStr(q) + "。");
     // 【疯子·假科学怪人能力】（2026-12-22）：原来在这里追加一次 BOTC_LunFakeAbilAsk()，
     //   已改成独立夜序（BOTC_LunFakeStep，首夜按 132 的位次插入），同一夜只弹一次，
     //   不再跟随科学怪人这一次赋能力流程。
@@ -75939,7 +75939,7 @@ void BOTC_WakeRender () {
         // 【精神病患者（84）】是白天公开声称，不占夜间入口
         DialogControlSetVisible(g_pdBtn, PlayerGroupSingle(g_teller), g_isNight && g_pdRole > 0 && g_pdRole != 85);
         if (g_pdRole > 0 && g_pdRole <= 172) {
-            libNtve_gf_SetDialogItemText(g_pdBtn, StringToText("说书人：" + g_roleName[g_pdRole - 1]), PlayerGroupSingle(g_teller));
+            libNtve_gf_SetDialogItemText(g_pdBtn, StringToText("说书人：" + BOTC_RoleNameStyled(g_pdRole - 1)), PlayerGroupSingle(g_teller));
         }
     }
     if (!g_isNight) {
@@ -77090,8 +77090,8 @@ void BOTC_LunFakeAbilPick (int role) {
     //   BOTC_BoffinSyncKnowledge() 里那一句
     //   BOTC_InfoSeat(d, "【信息】你被赋予了「X」的能力")；
     //   疯子这边必须一字不差（分句、标点全部相同），否则他能反推自己不是恶魔。
-    BOTC_InfoSeat(lu, "【信息】你被赋予了「" + g_roleName[role] + "」的能力");
-    BOTC_PmStore(g_teller, "【疯子·假能力】已告诉 " + BOTC_NameStr(lu) + " 他额外拥有「" + g_roleName[role] + "」能力（假的，不产生任何效果）。");
+    BOTC_InfoSeat(lu, "【信息】你被赋予了「" + BOTC_RoleNameStyled(role) + "」的能力");
+    BOTC_PmStore(g_teller, "【疯子·假能力】已告诉 " + BOTC_NameStr(lu) + " 他额外拥有「" + BOTC_RoleNameStyled(role) + "」能力（假的，不产生任何效果）。");
 }
 
 // 【跳过 / 点否】收回假能力并上锁：之后不再弹继续提示，也不再按该假能力唤醒疯子。
@@ -77121,7 +77121,7 @@ void BOTC_LunFakeContinueAsk () {
         return;
     }
     g_lunFakeAskNight = g_nightNum;
-    BOTC_JudgeAsk(36, "疯子以为自己有「" + g_roleName[role] + "」的能力（科学怪人·演戏）。今晚还继续骗他吗？", g_lunFakeAbilTo, 0, 0);
+    BOTC_JudgeAsk(36, "疯子以为自己有「" + BOTC_RoleNameStyled(role) + "」的能力（科学怪人·演戏）。今晚还继续骗他吗？", g_lunFakeAbilTo, 0, 0);
 }
 
 // 【这份假能力之后还会不会再行动】（2026-12-22 缺陷修复）
@@ -77834,7 +77834,7 @@ void BOTC_SummonerSummon (int p, int target, int role) {
     }
     if (!BOTC_AbilityWorks(p, 150)) {
         if (g_nightNum == 3) {
-            BOTC_PmStore(g_teller, "【召唤师】" + BOTC_NameStr(p) + " 中毒/醉酒：这次召唤失败（他原本要召唤 " + BOTC_NameStr(target) + " 为「" + g_roleName[role] + "」）。");
+            BOTC_PmStore(g_teller, "【召唤师】" + BOTC_NameStr(p) + " 中毒/醉酒：这次召唤失败（他原本要召唤 " + BOTC_NameStr(target) + " 为「" + BOTC_RoleNameStyled(role) + "」）。");
             BOTC_SummonerFail();
         }
         else {
@@ -77868,7 +77868,7 @@ void BOTC_SummonerSummon (int p, int target, int role) {
     BOTC_SetSeatRole(g_teller, target, role);
     BOTC_SetSeatRole(g_who[target], target, role);
     if (BOTC_SeatTrueRole(target) != role) {
-        BOTC_NoticeKeep(g_teller, "【召唤师】身份写入失败：目标没有变成 " + g_roleName[role] + "，本次召唤不消耗。");
+        BOTC_NoticeKeep(g_teller, "【召唤师】身份写入失败：目标没有变成 " + BOTC_RoleNameStyled(role) + "，本次召唤不消耗。");
         return;
     }
     // 【召唤师 × 军团（94）】（用户 2026-12-08）：召唤军团 → 所有邪恶玩家变为军团。
@@ -77922,7 +77922,7 @@ void BOTC_SummonerSummon (int p, int target, int role) {
             BOTC_GrimRender(g_teller);
             BOTC_GrimRender(g_who[p]);
             BOTC_ChangeRoleMsg(p, absentMinion);
-            BOTC_PmStore(g_teller, "【召唤师×姑获鸟】" + BOTC_NameStr(p) + " 成功召唤姑获鸟 → 召唤师本人变为不在场爪牙「" + g_roleName[absentMinion] + "」。");
+            BOTC_PmStore(g_teller, "【召唤师×姑获鸟】" + BOTC_NameStr(p) + " 成功召唤姑获鸟 → 召唤师本人变为不在场爪牙「" + BOTC_RoleNameStyled(absentMinion) + "」。");
         }
         else {
             BOTC_PmStore(g_teller, "【召唤师×姑获鸟】没有找到可转换的爪牙角色，" + BOTC_NameStr(p) + " 保持原身份，请说书人手动裁定。");
@@ -77955,7 +77955,7 @@ void BOTC_SummonerSummon (int p, int target, int role) {
     BOTC_GrimRender(g_teller);
     BOTC_GrimRender(g_who[target]);
     BOTC_ChangeRoleMsg(target, role);
-    BOTC_PmStore(g_teller, "【召唤师】" + BOTC_NameStr(p) + " 选择了 " + BOTC_NameStr(target) + "，他变成邪恶的" + g_roleName[role] + "。");
+    BOTC_PmStore(g_teller, "【召唤师】" + BOTC_NameStr(p) + " 选择了 " + BOTC_NameStr(target) + "，他变成邪恶的" + BOTC_RoleNameStyled(role) + "。");
     BOTC_PmStore(g_teller, "【召唤师】新恶魔会在后续恶魔夜序行动；爪牙与他不会自动互认。");
     // 【召唤师 × 提线木偶】（用户 2026-11-12）：新恶魔出现后，提线木偶要重新与恶魔邻座。
     BOTC_MarionetteSeatAlign();
@@ -78045,7 +78045,7 @@ void BOTC_ComboResolve (int p) {
     if (r == 150) {
         // 【相克 · 召唤师 × 罂粟】（INDEX 089）：第三夜罂粟存活时，召唤师只选恶魔角色，说书人选目标。
         if (g_nightNum >= 3 && BOTC_PoppyActive()) {
-            BOTC_NoticeKeep(g_teller, "【召唤师×罂粟】罂粟种植者在第三夜存活 → 召唤师选了恶魔角色（" + g_roleName[role] + "），请说书人决定哪名玩家变成该恶魔。");
+            BOTC_NoticeKeep(g_teller, "【召唤师×罂粟】罂粟种植者在第三夜存活 → 召唤师选了恶魔角色（" + BOTC_RoleNameStyled(role) + "），请说书人决定哪名玩家变成该恶魔。");
             g_summonerPending = true;
             g_summonerRoleSel = role;
             return;
@@ -78107,7 +78107,7 @@ void BOTC_ComboResolve (int p) {
     }
     else if (r == 67) {
         if (!BOTC_SkillWorks(p)) {
-            BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(p) + " 中毒/酒鬼/提线木偶 → 这一次能力失效（没有改造任何人；原本要把 " + BOTC_NameStr(t) + " 变成「" + g_roleName[role] + "」）。");
+            BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(p) + " 中毒/酒鬼/提线木偶 → 这一次能力失效（没有改造任何人；原本要把 " + BOTC_NameStr(t) + " 变成「" + BOTC_RoleNameStyled(role) + "」）。");
         }
         else {
             for (k = 2; k <= 13; k += 1) {
@@ -79003,11 +79003,11 @@ void BOTC_MdAskConfirm () {
         if (!g_isNight) {
             BOTC_PublishDeathNow(q);
         }
-        BOTC_PmStore(g_teller, "【" + g_roleName[old] + "】说书人选择 " + BOTC_NameStr(q) + " → 已结算死亡并打上「死亡（" + g_roleName[old] + "）」。");
+        BOTC_PmStore(g_teller, "【" + BOTC_RoleNameStyled(old) + "】说书人选择 " + BOTC_NameStr(q) + " → 已结算死亡并打上「死亡（" + BOTC_RoleNameStyled(old) + "）」。");
         BOTC_CheckWin();
     }
     else {
-        BOTC_PmStore(g_teller, "【" + g_roleName[old] + "】本次没有玩家实际死亡。");
+        BOTC_PmStore(g_teller, "【" + BOTC_RoleNameStyled(old) + "】本次没有玩家实际死亡。");
     }
 }
 
@@ -79064,7 +79064,7 @@ void BOTC_ManualDeathOpen (int src, int role) {
             BOTC_PmStore(g_teller, "【赏金猎人·设置调整】点一名存活且善良阵营的玩家，确认后把他转为邪恶；点【取消】本次不转。");
         }
         else {
-            BOTC_PmStore(g_teller, "【" + g_roleName[role] + "】点一名存活玩家，确认后打上「死亡（" + g_roleName[role] + "）」；点【取消】则本次无人死亡。");
+            BOTC_PmStore(g_teller, "【" + BOTC_RoleNameStyled(role) + "】点一名存活玩家，确认后打上「死亡（" + BOTC_RoleNameStyled(role) + "）」；点【取消】则本次无人死亡。");
         }
         return;
     }
@@ -79217,10 +79217,10 @@ void BOTC_ManualDeathConfirm () {
         }
     }
     if (n > 0) {
-        BOTC_PmStore(g_teller, "【" + g_roleName[old] + "】说书人选择 " + picked + " → 已结算死亡并打上「死亡（" + g_roleName[old] + "）」。");
+        BOTC_PmStore(g_teller, "【" + BOTC_RoleNameStyled(old) + "】说书人选择 " + picked + " → 已结算死亡并打上「死亡（" + BOTC_RoleNameStyled(old) + "）」。");
     }
     else {
-        BOTC_PmStore(g_teller, "【" + g_roleName[old] + "】本次没有玩家实际死亡。");
+        BOTC_PmStore(g_teller, "【" + BOTC_RoleNameStyled(old) + "】本次没有玩家实际死亡。");
     }
     g_mdOpen = false;
     g_mdRole = 0;
@@ -80888,7 +80888,7 @@ void BOTC_RevMaskRender () {
         return;
     }
     if (BOTC_RoleIdValid(g_revDraftRole)) {
-        roleText = "伪装角色：" + g_roleName[g_revDraftRole];
+        roleText = "伪装角色：" + BOTC_RoleNameStyled(g_revDraftRole);
     }
     else if (g_revDraftRole >= 0) {
         roleText = "伪装角色：" + BOTC_RoleNameSafe(g_revDraftRole);
@@ -81723,7 +81723,7 @@ bool BOTC_NonWakeOrderStep (int beforeOrd) {
             }
         }
         else {
-            BOTC_NoticeKeep(g_teller, "【夜序·非唤醒】" + BOTC_NameStr(best) + "（" + g_roleName[bestRole] + "）到达行动位次，请按规则手动打上死亡 token。");
+            BOTC_NoticeKeep(g_teller, "【夜序·非唤醒】" + BOTC_NameStr(best) + "（" + BOTC_RoleNameStyled(bestRole) + "）到达行动位次，请按规则手动打上死亡 token。");
         }
     }
     return true;
@@ -83137,7 +83137,7 @@ void BOTC_WakeApply (int q, bool manual) {
         g_skillPicking[q] = false;
         BOTC_SkillBtnRender();
         BOTC_InfoSeat(q, "【夜晚】你被唤醒了。");
-        BOTC_NoticeKeep(g_teller, "【夜间】唤醒 " + BOTC_NameStr(q) + "（假能力「" + g_roleName[g_lunFakeAbil - 1] + "」）：按中毒 / 醉酒处理，效果不生效。");
+        BOTC_NoticeKeep(g_teller, "【夜间】唤醒 " + BOTC_NameStr(q) + "（假能力「" + BOTC_RoleNameStyled(g_lunFakeAbil - 1) + "」）：按中毒 / 醉酒处理，效果不生效。");
         BOTC_TellerPmTo(q);
         BOTC_SkillOpen(q);
         return;
@@ -83333,16 +83333,16 @@ void BOTC_WakeApply (int q, bool manual) {
     }
     else {
         if (g_boffinActing[q]) {
-            BOTC_InfoSeat(q, "【夜晚】你被唤醒了：现在使用科学怪人赋予你的「" + g_roleName[r] + "」能力。");
-            BOTC_Notice(g_teller, "已唤醒 " + BOTC_NameStr(q) + "（恶魔借用「" + g_roleName[r] + "」能力）。");
+            BOTC_InfoSeat(q, "【夜晚】你被唤醒了：现在使用科学怪人赋予你的「" + BOTC_RoleNameStyled(r) + "」能力。");
+            BOTC_Notice(g_teller, "已唤醒 " + BOTC_NameStr(q) + "（恶魔借用「" + BOTC_RoleNameStyled(r) + "」能力）。");
         }
         else if (g_grantActing[q]) {
             BOTC_InfoSeat(q, "【夜晚】你被唤醒了。");
-            BOTC_Notice(g_teller, "已唤醒 " + BOTC_NameStr(q) + "（附加能力「" + g_roleName[r] + "」）。");
+            BOTC_Notice(g_teller, "已唤醒 " + BOTC_NameStr(q) + "（附加能力「" + BOTC_RoleNameStyled(r) + "」）。");
         }
         else if (g_bnestActing[q]) {
-            BOTC_InfoSeat(q, "【夜晚】你被唤醒了：现在使用科学怪人经哲学家 / 炼金术士赋予你的「" + g_roleName[r] + "」能力。");
-            BOTC_Notice(g_teller, "已唤醒 " + BOTC_NameStr(q) + "：" + g_roleName[r]);
+            BOTC_InfoSeat(q, "【夜晚】你被唤醒了：现在使用科学怪人经哲学家 / 炼金术士赋予你的「" + BOTC_RoleNameStyled(r) + "」能力。");
+            BOTC_Notice(g_teller, "已唤醒 " + BOTC_NameStr(q) + "：" + BOTC_RoleNameStyled(r));
         }
         else if (g_pedantActing[q]) {
             BOTC_InfoSeat(q, "【夜晚】你被唤醒了：书生已猜测，选择一名玩家。");
@@ -84583,7 +84583,7 @@ void BOTC_RangerPick (int role) {
     BOTC_GrimRender(g_teller);
     BOTC_GrimRender(g_who[t]);
     BOTC_ChangeRoleMsg(t, role);
-    BOTC_PmStore(g_teller, "【巡山人】落难少女（" + BOTC_NameStr(t) + "）变成了 " + g_roleName[role] + "。");
+    BOTC_PmStore(g_teller, "【巡山人】落难少女（" + BOTC_NameStr(t) + "）变成了 " + BOTC_RoleNameStyled(role) + "。");
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -84642,7 +84642,7 @@ void BOTC_WudOutsiderPick (int role) {
     }
     BOTC_GrimRender(g_teller);
     BOTC_GrimRender(g_who[t]);
-    BOTC_PmStore(g_teller, "【悟道者】" + BOTC_NameStr(t) + " 以为自己是「" + g_roleName[role] + "」。");
+    BOTC_PmStore(g_teller, "【悟道者】" + BOTC_NameStr(t) + " 以为自己是「" + BOTC_RoleNameStyled(role) + "」。");
     // 选完清掉「正在配置」的座位，否则 BOTC_WudTryTrigger 的「同一次多段效果只开一次」会一直把这个座位挡掉。
     g_wudSeat = 0;
     g_wudBy = 0;
@@ -84754,7 +84754,7 @@ void BOTC_WudChangePick (int role) {
     if (g_isNight) {
         g_wokeTonight[t] = true;  // 悟道者当夜因自身能力实际转换角色，侍女应计为已醒。
     }
-    BOTC_PmStore(g_teller, "【悟道者】" + BOTC_NameStr(t) + " 变成了 " + g_roleName[role] + "（已撤掉「是悟道者」）。");
+    BOTC_PmStore(g_teller, "【悟道者】" + BOTC_NameStr(t) + " 变成了 " + BOTC_RoleNameStyled(role) + "（已撤掉「是悟道者」）。");
     g_wudSeat = 0;
     g_wudBy = 0;
 }
@@ -84823,12 +84823,12 @@ void BOTC_DrossPick (int role) {
     g_tokOn[(((g_teller * 14) + p) * 256) + 145] = true;
     BOTC_GrimRender(g_teller);
     if (!BOTC_SkillWorks(p)) {
-        BOTC_PmStore(g_teller, "【鸩】" + BOTC_NameStr(p) + " 中毒/酒鬼/提线木偶：这次能力失效，但一次性机会已消耗（他原本选择了「" + g_roleName[role] + "」）。");
+        BOTC_PmStore(g_teller, "【鸩】" + BOTC_NameStr(p) + " 中毒/酒鬼/提线木偶：这次能力失效，但一次性机会已消耗（他原本选择了「" + BOTC_RoleNameStyled(role) + "」）。");
         return;
     }
     t = BOTC_SeatOfRole(role);
     if (t < 2 || BOTC_SeatDead(t)) {
-        BOTC_PmStore(g_teller, "【鸩】" + BOTC_NameStr(p) + " 选择了「" + g_roleName[role] + "」，但他不在场（或已经死亡），无事发生。");
+        BOTC_PmStore(g_teller, "【鸩】" + BOTC_NameStr(p) + " 选择了「" + BOTC_RoleNameStyled(role) + "」，但他不在场（或已经死亡），无事发生。");
         return;
     }
     // 【选中自己】（用户 2026-12-24，角色页【规则细节】原文）：「如果鸩选择了自己，他会中毒但不会死亡。
@@ -84837,7 +84837,7 @@ void BOTC_DrossPick (int role) {
     if (t == p) {
         g_tokOn[(((g_teller * 14) + p) * 256) + 144] = true;
         BOTC_GrimRender(g_teller);
-        BOTC_PmStore(g_teller, "【鸩】" + BOTC_NameStr(p) + " 选中了自己：「" + g_roleName[role] + "」中毒，但不会死于自己的能力。");
+        BOTC_PmStore(g_teller, "【鸩】" + BOTC_NameStr(p) + " 选中了自己：「" + BOTC_RoleNameStyled(role) + "」中毒，但不会死于自己的能力。");
         return;
     }
     if (BOTC_HasAbility(t, 86)) {
@@ -84846,7 +84846,7 @@ void BOTC_DrossPick (int role) {
     }
     g_tokOn[(((g_teller * 14) + t) * 256) + 144] = true;
     BOTC_GrimRender(g_teller);
-    BOTC_PmStore(g_teller, "【鸩】" + BOTC_NameStr(p) + " 选中在场的「" + g_roleName[role] + "」：" + BOTC_NameStr(t) + " 醉酒并死亡。");
+    BOTC_PmStore(g_teller, "【鸩】" + BOTC_NameStr(p) + " 选中在场的「" + BOTC_RoleNameStyled(role) + "」：" + BOTC_NameStr(t) + " 醉酒并死亡。");
     BOTC_MarkDeathQuietSrc(t, 1, 0, 124);
 }
 
@@ -88953,7 +88953,7 @@ if (r == 49) {
                 else {
                     BOTC_InfoSend(p, BOTC_InfoSeatBecameLine(t, nrP), "");
                 }
-                BOTC_PmStore(g_teller, "【舞蛇人】" + BOTC_NameStr(p) + " 和 " + BOTC_NameStr(t) + " 交换了角色与阵营：" + BOTC_NameStr(p) + " 变成 " + BOTC_AlignName(BOTC_SeatAlign(p)) + g_roleName[nr] + "，" + BOTC_NameStr(t) + " 变成 " + BOTC_AlignName(BOTC_SeatAlign(t)) + g_roleName[nrP] + "并永久中毒。");
+                BOTC_PmStore(g_teller, "【舞蛇人】" + BOTC_NameStr(p) + " 和 " + BOTC_NameStr(t) + " 交换了角色与阵营：" + BOTC_NameStr(p) + " 变成 " + BOTC_AlignName(BOTC_SeatAlign(p)) + BOTC_RoleNameStyled(nr) + "，" + BOTC_NameStr(t) + " 变成 " + BOTC_AlignName(BOTC_SeatAlign(t)) + BOTC_RoleNameStyled(nrP) + "并永久中毒。");
             }
         }
     }
@@ -90532,8 +90532,8 @@ void BOTC_CerenApply (int src, int who, int role) {
     g_cerenTgtNight[src] = g_nightNum;
     g_tokOn[(((g_teller * 14) + who) * 256) + 71] = true;
     BOTC_GrimRender(g_teller);
-    BOTC_InfoSeat(who, "【洗脑师】你明天白天和夜晚都要「疯狂」地证明自己是" + g_roleName[role] + "，不然可能被处决。");
-    BOTC_PmStore(g_teller, "【洗脑师】已让 " + BOTC_NameStr(who) + " 疯狂证明自己是" + g_roleName[role] + "。");
+    BOTC_InfoSeat(who, "【洗脑师】你明天白天和夜晚都要「疯狂」地证明自己是" + BOTC_RoleNameStyled(role) + "，不然可能被处决。");
+    BOTC_PmStore(g_teller, "【洗脑师】已让 " + BOTC_NameStr(who) + " 疯狂证明自己是" + BOTC_RoleNameStyled(role) + "。");
     BOTC_PmStore(g_teller, "【洗脑师】他没做到的话，你可以处决他（占用当天处决名额）。");
 }
 // ■ 麻脸巫婆（67）：「每个夜晚*，你要选择一名玩家和一个角色，如果该角色不在场，他变成该角色。
@@ -90564,7 +90564,7 @@ void BOTC_ChangeRoleMsg (int q, int role) {
         BOTC_AmnesiaSyncSeat(q, role);
         if (g_nightNum == 0) {
             newRole = BOTC_AmnesiaMaskRole(role);
-            shown = g_roleName[newRole];
+            shown = BOTC_RoleNameStyled(newRole);
             // 正式开始前玩家只看到占位卡，认知基准也必须先遮成占位卡再比较。
             prevRole = BOTC_AmnesiaMaskRole(prevRole);
             prevA = BOTC_RoleAlign(prevRole);
@@ -90735,7 +90735,7 @@ void BOTC_HagApplyReal (int who, int role) {
     // 【用户 2026-10-16 报的 BUG】：原来还挂了个「&& oldR != role」的例外，结果「熬在场的恶魔 / 熬他本人那一格」
     //   会绕过这一条，一路走到「造出恶魔 → 生死无常面板」那支 ✗。按官方口径，只要那个角色在场就什么都不发生。
     if (BOTC_RoleTrueInPlay(role)) {
-        BOTC_PmStore(g_teller, "【麻脸巫婆】她选的角色（" + g_roleName[role] + "）已经在场 → 无事发生。");
+        BOTC_PmStore(g_teller, "【麻脸巫婆】她选的角色（" + BOTC_RoleNameStyled(role) + "）已经在场 → 无事发生。");
         return;
     }
     // 【利维坦×麻脸巫婆】第五天之后不能把利维坦加入游戏（用户 2026-10-20：本板子启用这条相克）。
@@ -90799,7 +90799,7 @@ void BOTC_HagApplyReal (int who, int role) {
     BOTC_ActorSync();
     BOTC_GrimRender(g_teller);
     BOTC_GrimRender(g_who[who]);
-    BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + "（原 " + BOTC_RoleNameSafe(oldR) + "）变成 " + g_roleName[role] + "，阵营不变（" + BOTC_AlignName(BOTC_SeatAlign(who)) + "）。");
+    BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + "（原 " + BOTC_RoleNameSafe(oldR) + "）变成 " + BOTC_RoleNameStyled(role) + "，阵营不变（" + BOTC_AlignName(BOTC_SeatAlign(who)) + "）。");
     if (BOTC_SeatAlign(who) != BOTC_RoleAlign(role)) {
         BOTC_PmStore(g_teller, "【麻脸巫婆】注意：他的阵营跟这张身份自带的阵营不一样，因为他身上带着「" + BOTC_AlignName(BOTC_SeatAlign(who)) + "」标记（更早的转变 / 莽夫那类能力 / 你手动打的）。要改就先把那个标记撤掉。");
     }
@@ -90847,11 +90847,11 @@ void BOTC_HagDemonCheck (int role) {
     // 【本夜只判定一次】（用户 2026-12-23）：召唤师同夜也造出新恶魔时合并成同一轮；
     //   本夜已经判定过一轮就只记账、不再重复弹窗。
     if (g_hagJudgeNight == g_nightNum && g_nightNum >= 1) {
-        BOTC_PmStore(g_teller, "【提醒】麻脸巫婆造出了一只恶魔（" + g_roleName[role] + "），但本夜「生死无常」已经判定过一轮，本次不再重复弹窗。");
+        BOTC_PmStore(g_teller, "【提醒】麻脸巫婆造出了一只恶魔（" + BOTC_RoleNameStyled(role) + "），但本夜「生死无常」已经判定过一轮，本次不再重复弹窗。");
         return;
     }
     if (g_hagNoDemonKill || g_hagPhase) {
-        BOTC_PmStore(g_teller, "【提醒】麻脸巫婆造出了一只恶魔（" + g_roleName[role] + "），本夜「生死无常」已由召唤师 / 麻脸巫婆开过一轮，本次合并处理、不重复弹窗。");
+        BOTC_PmStore(g_teller, "【提醒】麻脸巫婆造出了一只恶魔（" + BOTC_RoleNameStyled(role) + "），本夜「生死无常」已由召唤师 / 麻脸巫婆开过一轮，本次合并处理、不重复弹窗。");
         return;
     }
     g_hagNoDemonKill = true;
@@ -90861,7 +90861,7 @@ void BOTC_HagDemonCheck (int role) {
     if (g_hagEarlySeat < 2 || g_hagEarlySeat > 13) {
         g_hagEarlySeat = BOTC_SeatOfRole(67);
     }
-    BOTC_PmStore(g_teller, "【提醒】麻脸巫婆造出了一只恶魔（" + g_roleName[role] + "）。今晚恶魔自己的刀不立即结算。" +
+    BOTC_PmStore(g_teller, "【提醒】麻脸巫婆造出了一只恶魔（" + BOTC_RoleNameStyled(role) + "）。今晚恶魔自己的刀不立即结算。" +
         "她这次唤醒结束、唤醒下一位之前会先插入一步「生死无常 · 造成死亡」，由你多选要额外杀死的玩家（可点【一个也不选】）；" +
         "「阻止恶魔死亡」仍在所有恶魔行动结束后弹出。");
 }
@@ -91148,11 +91148,11 @@ void BOTC_HagBelieve (int role) {
     //   隐士的酒鬼 / 疯子认知（kind = 174 / 175）也不能以为自己是悟道者。
     //   放在任何身份改写之前返回，避免只做完「旧身份离场」就中断，留下半套状态。
     if (kind == 118 && (role == 14 || role == 38)) {
-        BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 的认知身份不能是「" + g_roleName[role] + "」（悟道者不能以为自己是酒鬼 / 疯子），本次不作改动。");
+        BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 的认知身份不能是「" + BOTC_RoleNameStyled(role) + "」（悟道者不能以为自己是酒鬼 / 疯子），本次不作改动。");
         return;
     }
     if ((kind == 174 || kind == 175) && role == 118) {
-        BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 的认知身份不能是「" + g_roleName[role] + "」（隐士的酒鬼 / 疯子认知不能再套悟道者），本次不作改动。");
+        BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 的认知身份不能是「" + BOTC_RoleNameStyled(role) + "」（隐士的酒鬼 / 疯子认知不能再套悟道者），本次不作改动。");
         return;
     }
     oldA = BOTC_SeatAlign(who);
@@ -91181,13 +91181,13 @@ void BOTC_HagBelieve (int role) {
         // 疯子：真身是疯子，但魔典上按「他以为自己是的那只恶魔」显示（跟原本的疯子一样，用户 2026-09-21）
         BOTC_SetSeatRole(g_teller, who, role);
         g_tokOn[(((g_teller * 14) + who) * 256) + 49] = true;
-        BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 变成疯子（认知自己是" + g_roleName[role] + "）。");
+        BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 变成疯子（认知自己是" + BOTC_RoleNameStyled(role) + "）。");
     }
     else if (kind == 118) {
         // 【悟道者（118）】（用户 2026-10-16）：跟酒鬼同一套 ---- 真身是悟道者，魔典上按「他以为自己是那个外来者」显示
         BOTC_SetSeatRole(g_teller, who, role);
         g_tokOn[(((g_teller * 14) + who) * 256) + 140] = true;
-        BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 变成悟道者（认知自己是" + g_roleName[role] + "）。");
+        BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 变成悟道者（认知自己是" + BOTC_RoleNameStyled(role) + "）。");
     }
     else if (kind == 174 || kind == 175) {
         // 【隐士（174）· 认知偏差】（用户 2026-12-04）：真身是隐士，说书人魔典 g_mark 写「他以为自己是那个镇民/恶魔」，
@@ -91198,17 +91198,17 @@ void BOTC_HagBelieve (int role) {
         g_hermitSeat = who;
         g_hermitBelieveRole[who] = role;
         if (kind == 174) {
-            BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 变成隐士（酒鬼认知：认知自己是" + g_roleName[role] + "）。");
+            BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 变成隐士（酒鬼认知：认知自己是" + BOTC_RoleNameStyled(role) + "）。");
         }
         else {
-            BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 变成隐士（疯子认知：认知自己是" + g_roleName[role] + "）。");
+            BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 变成隐士（疯子认知：认知自己是" + BOTC_RoleNameStyled(role) + "）。");
         }
     }
     else {
         // 酒鬼：真身是酒鬼，魔典上按「他以为自己是那个镇民」显示
         BOTC_SetSeatRole(g_teller, who, role);
         g_tokOn[(((g_teller * 14) + who) * 256) + 8] = true;
-        BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 变成酒鬼（认知自己是" + g_roleName[role] + "）。");
+        BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 变成酒鬼（认知自己是" + BOTC_RoleNameStyled(role) + "）。");
     }
     // 【选完才提交身份变化的配套状态】（用户 2026-10-19）：阵营固定、首个夜晚、官方角色变化标记，
     //   原来在 BOTC_HagApply() 第一层就提前写了；现在只能在第二层选完后补上。
@@ -92020,8 +92020,8 @@ void BOTC_CannPick (int role) {
     //   的夜序被唤醒、选一名玩家假刀（不产生死亡），再由脚本告诉恶魔：这名食人族是疯子 + 目标。
     g_cannLun[cs] = true;
     g_cannLunDemon[cs] = role;
-    BOTC_InfoSeat(cs, "你得知你现在把自己当成邪恶阵营的恶魔「" + g_roleName[role] + "」。");
-    BOTC_PmStore(g_teller, "【食人族】" + BOTC_NameStr(cs) + " 吃到了疯子 → 他以为自己现在是邪恶阵营的恶魔 " + g_roleName[role] + "；疯子夜序会唤醒他假刀（不产生死亡），之后告诉恶魔他是疯子以及目标。");
+    BOTC_InfoSeat(cs, "你得知你现在把自己当成邪恶阵营的恶魔「" + BOTC_RoleNameStyled(role) + "」。");
+    BOTC_PmStore(g_teller, "【食人族】" + BOTC_NameStr(cs) + " 吃到了疯子 → 他以为自己现在是邪恶阵营的恶魔 " + BOTC_RoleNameStyled(role) + "；疯子夜序会唤醒他假刀（不产生死亡），之后告诉恶魔他是疯子以及目标。");
     g_cannKind = 0;
     g_cannSeat = 0;
     g_cannSrc = 0;
@@ -92079,7 +92079,7 @@ string BOTC_BluffRoleNames (int r1, int r2, int r3) {
         if (s != "") {
             s = s + ",";
         }
-        s = s + g_roleName[v - 1];
+        s = s + BOTC_RoleNameStyled(v - 1);
     }
     return s;
 }
@@ -93309,7 +93309,7 @@ bool BOTC_TwinPair (int q, int role) {
     }
     g_tokOn[(((g_teller * 14) + g_twinA) * 256) + 76] = true;    // 镜像双子本人这一格（官方：配对时就打）
     g_tokOn[(((g_teller * 14) + q) * 256) + 77] = true;          // 对立双子
-    BOTC_PmStore(g_teller, "【镜像双子】说书人指定 " + BOTC_NameStr(q) + " 当对立双子（身份：" + g_roleName[role] + "）；配对已记下（76 / 77 两枚 token 已打）。");
+    BOTC_PmStore(g_teller, "【镜像双子】说书人指定 " + BOTC_NameStr(q) + " 当对立双子（身份：" + BOTC_RoleNameStyled(role) + "）；配对已记下（76 / 77 两枚 token 已打）。");
     // 【清醒：照旧两边都告诉】（用户 2026-10-14）：带毒 / 信息错误的那一支在上面已经 return 了。
     BOTC_InfoSend(g_twinA, BOTC_InfoSeatRoleLine(q, role), "");
     BOTC_TwinQueueB(64);
@@ -93544,7 +93544,7 @@ void BOTC_SkillCancel (int p) {
     //   这里把他的那行也补上 —— 不然点取消时脚本什么都不写，说书人会以为机会用掉了。
     if (g_awake[p] && g_isNight) {
         if (r == 30 || r == 41 || r == 77) {
-            BOTC_NoticeKeep(g_teller, "【" + g_roleName[r] + "】" + BOTC_NameStr(p) + " 今晚不发动技能。");
+            BOTC_NoticeKeep(g_teller, "【" + BOTC_RoleNameStyled(r) + "】" + BOTC_NameStr(p) + " 今晚不发动技能。");
         }
     }
     // 【麻脸巫婆的「生死无常」】（用户 2026-09-21）：点【取消】= 今晚一个都不杀
@@ -115382,7 +115382,7 @@ string BOTC_CAdjSuffixText (int r) {
         if (StringLength(s) > 0) {
             s = s + "，";
         }
-        s = s + "+" + g_roleName[fr];
+        s = s + "+" + BOTC_RoleNameStyled(fr);
     }
     if (StringLength(s) == 0) {
         return "";
@@ -115608,11 +115608,11 @@ void BOTC_CustomRender () {
     }
     // 【暴风捕手（113）】（用户 2026-10-10）：选了他就显示他保护谁；正在等他选就提示点一个角色
     if (g_cStormPick) {
-        libNtve_gf_SetDialogItemText(g_cInfoLbl, StringToText("【暴风捕手】点一个角色 = 保护他（当前：" + g_roleName[g_cStormRole] + "）"), PlayerGroupAll());
+        libNtve_gf_SetDialogItemText(g_cInfoLbl, StringToText("【暴风捕手】点一个角色 = 保护他（当前：" + BOTC_RoleNameStyled(g_cStormRole) + "）"), PlayerGroupAll());
     }
     else {
         if (g_csel[113]) {
-            libNtve_gf_SetDialogItemText(g_cInfoLbl, StringToText("左：点图标 = 选中 / 取消   【暴风捕手】保护：" + g_roleName[g_cStormRole]), PlayerGroupAll());
+            libNtve_gf_SetDialogItemText(g_cInfoLbl, StringToText("左：点图标 = 选中 / 取消   【暴风捕手】保护：" + BOTC_RoleNameStyled(g_cStormRole)), PlayerGroupAll());
         }
         else {
             libNtve_gf_SetDialogItemText(g_cInfoLbl, StringToText("左：点图标 = 选中 / 取消"), PlayerGroupAll());
@@ -115708,10 +115708,10 @@ void BOTC_AlchemistGuess (int p, int role) {
     }
     g_alcBy = p;
     g_alcClaimDay[p] = g_nightNum;   // 公开说出猜测即算声称用掉（真身/假声称都一样，每人每天一次）
-    BOTC_PubAnnounce("【炼金术士】" + BOTC_NameStr(p) + " 公开猜测 " + BOTC_NameStr(g_alcSeat) + " 是" + g_roleName[role] + "。");
+    BOTC_PubAnnounce("【炼金术士】" + BOTC_NameStr(p) + " 公开猜测 " + BOTC_NameStr(g_alcSeat) + " 是" + BOTC_RoleNameStyled(role) + "。");
     BOTC_DeclareCdSet(p);
     // 【毕业考试（18）】（用户 2026-12-26）：公聊猜测与每天一次照常，只跳过自动比对与结果记录。
-    if (BOTC_ClaimManualSkip(p, "公开猜测 " + BOTC_NameStr(g_alcSeat) + " 是【" + g_roleName[role] + "】。")) {
+    if (BOTC_ClaimManualSkip(p, "公开猜测 " + BOTC_NameStr(g_alcSeat) + " 是【" + BOTC_RoleNameStyled(role) + "】。")) {
         return;
     }
     // 谁都可以公开声称炼金术士；只有真正拥有这项能力且当前清醒的人产生效果。
@@ -115720,18 +115720,18 @@ void BOTC_AlchemistGuess (int p, int role) {
         return;                        // 假声称：不给说书人私聊提醒（用户 2026-11-04）
     }
     if (BOTC_SeatDead(p) || !BOTC_AbilityWorks(p, 95)) {
-        BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(p) + " 声称猜测 " + BOTC_NameStr(g_alcSeat) + " 是【" + g_roleName[role] + "】：中毒/醉酒或已死亡 → 能力失效，不结算。");
+        BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(p) + " 声称猜测 " + BOTC_NameStr(g_alcSeat) + " 是【" + BOTC_RoleNameStyled(role) + "】：中毒/醉酒或已死亡 → 能力失效，不结算。");
         return;
     }
     if (BOTC_SeatTrueRole(g_alcSeat) == role) {
         g_alcGuess = g_alcSeat;
         g_alcDay = g_dayNum + 1;
-        BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(p) + " 猜测 " + BOTC_NameStr(g_alcSeat) + " 是【" + g_roleName[role] + "】：猜对了。");
+        BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(p) + " 猜测 " + BOTC_NameStr(g_alcSeat) + " 是【" + BOTC_RoleNameStyled(role) + "】：猜对了。");
     }
     else {
         g_alcGuess = 0;
         g_alcDay = 0;
-        BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(p) + " 猜测 " + BOTC_NameStr(g_alcSeat) + " 是【" + g_roleName[role] + "】：猜错了。");
+        BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(p) + " 猜测 " + BOTC_NameStr(g_alcSeat) + " 是【" + BOTC_RoleNameStyled(role) + "】：猜错了。");
     }
 }
 // 【炼金术士 · 首夜选能力面板已删除】（用户 2026-12-25）：原 BOTC_AlcBorrowOpen（模式 21）
@@ -115785,12 +115785,12 @@ void BOTC_AlchemistAsk (int p) {
     //   没有相克时仍是原来的「间谍 / 寡妇」二选一。
     only = BOTC_AlcGuessRole();
     if (only >= 0) {
-        BOTC_DeclareSlot(p, 57, only, 0, g_roleName[only]);
-        libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("公开猜测一名存活玩家是" + g_roleName[only] + "？"), PlayerGroupSingle(p));
+        BOTC_DeclareSlot(p, 57, only, 0, BOTC_RoleNameStyled(only));
+        libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("公开猜测一名存活玩家是" + BOTC_RoleNameStyled(only) + "？"), PlayerGroupSingle(p));
     }
     else {
-        BOTC_DeclareSlot(p, 57, 18, 0, g_roleName[18]);
-        BOTC_DeclareSlot(p, 58, 75, 1, g_roleName[75]);
+        BOTC_DeclareSlot(p, 57, 18, 0, BOTC_RoleNameStyled(18));
+        BOTC_DeclareSlot(p, 58, 75, 1, BOTC_RoleNameStyled(75));
         libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("猜间谍还是寡妇？"), PlayerGroupSingle(p));
     }
     libNtve_gf_SetDialogItemText(g_pickClear, StringToText("取消"), PlayerGroupSingle(p));
@@ -115812,11 +115812,11 @@ void BOTC_AlchemistPickRole (int p, int role) {
         return;
     }
     BOTC_TellRoleChoice(p, role);
-    BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(BOTC_PosOf(p)) + " 声称猜【" + g_roleName[role] + "】，正在选择要猜的玩家。");
+    BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(BOTC_PosOf(p)) + " 声称猜【" + BOTC_RoleNameStyled(role) + "】，正在选择要猜的玩家。");
     g_alcRolePick[p] = role;
     g_alcPick[p] = true;
     BOTC_DeclareRender();
-    BOTC_Notice(p, "你选择猜【" + g_roleName[role] + "】。现在点一名存活玩家。");
+    BOTC_Notice(p, "你选择猜【" + BOTC_RoleNameStyled(role) + "】。现在点一名存活玩家。");
 }
 void BOTC_BuildCustom () {
     int i;
@@ -116449,7 +116449,7 @@ void BOTC_CPvRenderSide (int side) {
             continue;
         }
         g_cPvRowRole[btn] = r;
-        s = "＋ " + g_roleName[r] + "（未加入，点击放入）";
+        s = "＋ " + BOTC_RoleNameStyled(r) + "（未加入，点击放入）";
         libNtve_gf_SetDialogItemText(g_cPvRowBtn[btn], TextWithColor(StringToText(s), Color(120, 200, 255)), PlayerGroupAll());
     }
 }
@@ -118096,7 +118096,7 @@ void BOTC_CAdjRender () {
     f = "强制入场角色（" + IntToString(g_cForceCount[r]) + " 个）：";
     for (i = 0; i < g_cForceCount[r]; i += 1) {
         t = g_cForce[(r * 8) + i];
-        f = f + "\n  · " + g_roleName[t];
+        f = f + "\n  · " + BOTC_RoleNameStyled(t);
     }
     if (g_cForceCount[r] == 0) {
         f = f + "\n  （暂无）";
@@ -118812,7 +118812,7 @@ bool BOTC_CMgrClick (int p, int c) {
                     }
                     g_cForce[(g_cMgrSel * 8) + g_cForceCount[g_cMgrSel]] = fr;
                     g_cForceCount[g_cMgrSel] = g_cForceCount[g_cMgrSel] + 1;
-                    BOTC_Notice(g_teller, "已把 " + g_roleName[fr] + " 加入强制入场。");
+                    BOTC_Notice(g_teller, "已把 " + BOTC_RoleNameStyled(fr) + " 加入强制入场。");
                     // 【加入后自动返回配板修正页面】（用户 2026-12-13）：勾选一个角色即视为本次选择完成，
                     //   直接关闭角色选择弹窗回到配板修正页面；已选过的角色再次点击是「移除」，仍留在弹窗内。
                     BOTC_CForcePickClose();
@@ -118983,7 +118983,7 @@ bool BOTC_CMgrClick (int p, int c) {
                     // 预览框右上角 √ 角标永久不显示（用户 2026-12-05：红框圈的就是这个）
                     DialogControlSetVisible(g_cMgrSelMark, PlayerGroupAll(), false);
                     // 图标名按角色名表正常标注（130 = 私货商人，73 = 失忆者，不做特殊映射）
-                    BOTC_Notice(g_teller, "图标已设为：" + g_roleName[selRole] + "。");
+                    BOTC_Notice(g_teller, "图标已设为：" + BOTC_RoleNameStyled(selRole) + "。");
                 }
                 BOTC_CIconPickClose();
                 return true;
@@ -121223,7 +121223,7 @@ bool BOTC_CustomValidateReady () {
             if (StringLength(missing) > 0) {
                 missing = missing + "、";
             }
-            missing = missing + g_roleName[fr] + "（由 " + g_roleName[r] + " 强制入场）";
+            missing = missing + BOTC_RoleNameStyled(fr) + "（由 " + BOTC_RoleNameStyled(r) + " 强制入场）";
         }
     }
     // ② 暴风捕手保护的角色不在剧本里
@@ -121233,7 +121233,7 @@ bool BOTC_CustomValidateReady () {
                 if (StringLength(missing) > 0) {
                     missing = missing + "、";
                 }
-                missing = missing + g_roleName[g_cStormRole] + "（由暴风捕手保护）";
+                missing = missing + BOTC_RoleNameStyled(g_cStormRole) + "（由暴风捕手保护）";
             }
         }
     }
@@ -121244,7 +121244,7 @@ bool BOTC_CustomValidateReady () {
         if (StringLength(missing) > 0) {
             missing = missing + "、";
         }
-        missing = missing + g_roleName[82] + "（由巡山人强制入场）";
+        missing = missing + BOTC_RoleNameStyled(82) + "（由巡山人强制入场）";
     }
     if (StringLength(missing) > 0) {
         BOTC_Notice(g_teller, "剧本缺少以下角色：" + missing + "。请把它们加入剧本后再选用。");
@@ -121996,7 +121996,7 @@ bool BOTC_CustomClick (int p, int c) {
                     g_cStormRole = r;
                     g_stormRole = r;
                     g_cStormPick = false;
-                    BOTC_Notice(g_teller, "【暴风捕手】保护的角色已设为：" + g_roleName[r] + "。");
+                    BOTC_Notice(g_teller, "【暴风捕手】保护的角色已设为：" + BOTC_RoleNameStyled(r) + "。");
                     BOTC_CustomRender();
                 }
                 return true;
@@ -123447,7 +123447,7 @@ void BOTC_MarionetteSeatAlign () {
         return;
     }
     if (BOTC_RingDist(mq, dm) <= 1) {
-        BOTC_PmStore(g_teller, "【提线木偶】" + BOTC_NameStr(mq) + " 已经与恶魔相邻，以为自己是「" + g_roleName[g_mark[(g_teller * 14) + mq] - 1] + "」。");
+        BOTC_PmStore(g_teller, "【提线木偶】" + BOTC_NameStr(mq) + " 已经与恶魔相邻，以为自己是「" + BOTC_RoleNameStyled(g_mark[(g_teller * 14) + mq] - 1) + "」。");
         return;
     }
     cand = 0;
@@ -123609,7 +123609,7 @@ void BOTC_AlcSummonerPickResolve (int p, int role) {
         BOTC_PmStore(g_teller, "【炼金术士×召唤师】" + BOTC_NameStr(p) + " 中毒/醉酒：这一次召唤没有创造恶魔（能力已消耗，不会再选一次）。");
         return;
     }
-    BOTC_PmStore(g_teller, "【炼金术士×召唤师】" + BOTC_NameStr(p) + " 选择了恶魔角色「" + g_roleName[role] + "」：请说书人决定哪名玩家变成邪恶的" + g_roleName[role] + "（在魔典上改身份）。");
+    BOTC_PmStore(g_teller, "【炼金术士×召唤师】" + BOTC_NameStr(p) + " 选择了恶魔角色「" + BOTC_RoleNameStyled(role) + "」：请说书人决定哪名玩家变成邪恶的" + BOTC_RoleNameStyled(role) + "（在魔典上改身份）。");
     BOTC_PmStore(g_teller, "【炼金术士×召唤师】改完身份前场上仍无恶魔；若天亮时仍没有存活的恶魔，按通用的「场上无恶魔」判善良胜。允许与场上已存的同名恶魔共存；出现第二名存活恶魔时按「生死无常」处理。");
 }
 
@@ -123789,14 +123789,14 @@ void BOTC_AlchemistJinxEnsure () {
     if (g_alcJinxRole >= 0) {
         // 相克命中：本局没有任何借用能力（不写 g_alcBorrowBy、不打 token 123、不改魔典标记）。
         //   告知改到首夜第 7 位由 BOTC_AlchemistInfoNight 私聊（配板阶段不向玩家发任何信息）。
-        BOTC_PmStore(g_teller, "【炼金术士×" + g_roleName[g_alcJinxRole] + "】" + BOTC_NameStr(s) + " 本局没有借用能力（相克），首夜第 7 位只告知「你本应获得" + g_roleName[g_alcJinxRole] + "的能力」。");
+        BOTC_PmStore(g_teller, "【炼金术士×" + BOTC_RoleNameStyled(g_alcJinxRole) + "】" + BOTC_NameStr(s) + " 本局没有借用能力（相克），首夜第 7 位只告知「你本应获得" + BOTC_RoleNameStyled(g_alcJinxRole) + "的能力」。");
         if (g_alcJinxRole == 42) {
             if (BOTC_RoleInPlay(42)) {
                 BOTC_PmStore(g_teller, "【炼金术士×主谋】相克要求主谋一定不在场，但魔典上仍有一名主谋：请手工换掉。");
             }
         }
         else if (!BOTC_RoleInPlay(g_alcJinxRole)) {
-            BOTC_PmStore(g_teller, "【炼金术士×" + g_roleName[g_alcJinxRole] + "】相克要求他一定在场，但本局爪牙名额没有落到他身上：请手工在魔典上补一名" + g_roleName[g_alcJinxRole] + "。");
+            BOTC_PmStore(g_teller, "【炼金术士×" + BOTC_RoleNameStyled(g_alcJinxRole) + "】相克要求他一定在场，但本局爪牙名额没有落到他身上：请手工在魔典上补一名" + BOTC_RoleNameStyled(g_alcJinxRole) + "。");
         }
         if (g_alcJinxRole == 140) {
             BOTC_AlcOrganJinxSync();
@@ -123813,7 +123813,7 @@ void BOTC_AlchemistJinxEnsure () {
     BOTC_SeatStateSync();
     BOTC_GrimRender(g_teller);
     BOTC_GrimRender(g_who[s]);
-    BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(s) + " 的炼金术士能力在配板时固定为【" + g_roleName[r] + "】（魔典标记已换成该角色并放置「是炼金术士」标记）；首夜不再给他选能力，首夜第 7 位会私聊告知他。");
+    BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(s) + " 的炼金术士能力在配板时固定为【" + BOTC_RoleNameStyled(r) + "】（魔典标记已换成该角色并放置「是炼金术士」标记）；首夜不再给他选能力，首夜第 7 位会私聊告知他。");
 }
 
 // 【相克 · 炼金术士可公开猜测的角色】（用户 2026-12-25）：命中寡妇 / 间谍 / 亡魂 / 蛊雕 时
@@ -124117,7 +124117,7 @@ void BOTC_AlchemistStageSeatSync (int target, int skip) {
         BOTC_SetSeatRole(g_who[seat], seat, role);
         g_scrUsed[role] = true;
         cur = cur + 1;
-        BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(seat) + " 的镇民牌已换成外来者「" + g_roleName[role] + "」。");
+        BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(seat) + " 的镇民牌已换成外来者「" + BOTC_RoleNameStyled(role) + "」。");
     }
     while (cur > target) {
         seat = 0;
@@ -124146,7 +124146,7 @@ void BOTC_AlchemistStageSeatSync (int target, int skip) {
         BOTC_SetSeatRole(g_who[seat], seat, role);
         g_scrUsed[role] = true;
         cur = cur - 1;
-        BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(seat) + " 的外来者牌已换成镇民「" + g_roleName[role] + "」。");
+        BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(seat) + " 的外来者牌已换成镇民「" + BOTC_RoleNameStyled(role) + "」。");
     }
 }
 
@@ -124235,7 +124235,7 @@ void BOTC_AlchemistStageGrant (int s) {
     }
     g_alcStageGrant = true;
     // 告知改到首夜第 7 位由 BOTC_AlchemistInfoNight 私聊（配板阶段不向玩家发任何信息）。
-    BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(s) + " 的炼金术士能力已固定为【" + g_roleName[r]
+    BOTC_PmStore(g_teller, "【炼金术士】" + BOTC_NameStr(s) + " 的炼金术士能力已固定为【" + BOTC_RoleNameStyled(r)
         + "】：魔典行改成该爪牙、已打「是炼金术士」token 123，首夜不再给他选能力，首夜第 7 位会私聊告知他。");
 }
 
@@ -124286,14 +124286,14 @@ bool BOTC_AlchemistInfoNight () {
         s = g_alcJinxSeat;
         if (!BOTC_SeatDead(s) && BOTC_SeatTrueRole(s) == 95) {
             if (g_alcJinxRole >= 0) {
-                BOTC_InfoSeat(s, "【信息】你本应获得" + g_roleName[g_alcJinxRole] + "的能力");
-                BOTC_PmStore(g_teller, "【炼金术士×" + g_roleName[g_alcJinxRole] + "】首夜已告知 " + BOTC_NameStr(s) + " 「你本应获得" + g_roleName[g_alcJinxRole] + "的能力」（相克：本局没有借用能力）。");
+                BOTC_InfoSeat(s, "【信息】你本应获得" + BOTC_RoleNameStyled(g_alcJinxRole) + "的能力");
+                BOTC_PmStore(g_teller, "【炼金术士×" + BOTC_RoleNameStyled(g_alcJinxRole) + "】首夜已告知 " + BOTC_NameStr(s) + " 「你本应获得" + BOTC_RoleNameStyled(g_alcJinxRole) + "的能力」（相克：本局没有借用能力）。");
                 return true;
             }
             if (g_alcBorrowBy[s] > 0) {
                 r = g_alcBorrowBy[s] - 1;
-                BOTC_InfoSeat(s, "【信息】你得知" + g_roleName[r]);
-                BOTC_PmStore(g_teller, "【炼金术士】首夜已告知 " + BOTC_NameStr(s) + " 他获得的是【" + g_roleName[r] + "】的能力。");
+                BOTC_InfoSeat(s, "【信息】你得知" + BOTC_RoleNameStyled(r));
+                BOTC_PmStore(g_teller, "【炼金术士】首夜已告知 " + BOTC_NameStr(s) + " 他获得的是【" + BOTC_RoleNameStyled(r) + "】的能力。");
                 return true;
             }
         }
@@ -124302,8 +124302,8 @@ bool BOTC_AlchemistInfoNight () {
         s = g_alcStageSeat;
         if (!BOTC_SeatDead(s) && BOTC_SeatTrueRole(s) == 95) {
             r = g_alcStageBy - 1;
-            BOTC_InfoSeat(s, "【信息】你得知" + g_roleName[r]);
-            BOTC_PmStore(g_teller, "【炼金术士】首夜已告知 " + BOTC_NameStr(s) + " 他获得的是【" + g_roleName[r] + "】的能力（设置阶段型）。");
+            BOTC_InfoSeat(s, "【信息】你得知" + BOTC_RoleNameStyled(r));
+            BOTC_PmStore(g_teller, "【炼金术士】首夜已告知 " + BOTC_NameStr(s) + " 他获得的是【" + BOTC_RoleNameStyled(r) + "】的能力（设置阶段型）。");
             return true;
         }
     }
@@ -124316,8 +124316,8 @@ bool BOTC_AlchemistInfoNight () {
             continue;
         }
         r = g_alcBorrowBy[s] - 1;
-        BOTC_InfoSeat(s, "【信息】你得知" + g_roleName[r]);
-        BOTC_PmStore(g_teller, "【炼金术士】首夜已告知 " + BOTC_NameStr(s) + " 他获得的是【" + g_roleName[r] + "】的能力。");
+        BOTC_InfoSeat(s, "【信息】你得知" + BOTC_RoleNameStyled(r));
+        BOTC_PmStore(g_teller, "【炼金术士】首夜已告知 " + BOTC_NameStr(s) + " 他获得的是【" + BOTC_RoleNameStyled(r) + "】的能力。");
         return true;
     }
     return false;
@@ -124450,7 +124450,7 @@ void BOTC_BalloonMarionetteComposition () {
     BOTC_SetSeatRole(g_teller, slot, pick);
     BOTC_SetSeatRole(g_who[slot], slot, pick);
     g_scrUsed[pick] = true;
-    BOTC_PmStore(g_teller, "【气球驾驶员×提线木偶】提线木偶以为自己是气球驾驶员：镇民 " + BOTC_NameStr(slot) + " 已换成外来者「" + g_roleName[pick] + "」（外来者 +1、镇民 -1）。");
+    BOTC_PmStore(g_teller, "【气球驾驶员×提线木偶】提线木偶以为自己是气球驾驶员：镇民 " + BOTC_NameStr(slot) + " 已换成外来者「" + BOTC_RoleNameStyled(pick) + "」（外来者 +1、镇民 -1）。");
 }
 
 // 【无神论者局 · 允许角色重复】（用户 2026-11-12）：无神论者在场时随机配板不再强制每个角色只发一次。
@@ -124826,7 +124826,7 @@ void BOTC_SummonerInitialSetup () {
         if (pick >= 0) {
             BOTC_SetSeatRole(g_teller, d, pick);
             BOTC_SetSeatRole(g_who[d], d, pick);
-            BOTC_PmStore(g_teller, "【召唤师】配置调整：移除初始恶魔（" + BOTC_NameStr(d) + "），替换为镇民「" + g_roleName[pick] + "」。");
+            BOTC_PmStore(g_teller, "【召唤师】配置调整：移除初始恶魔（" + BOTC_NameStr(d) + "），替换为镇民「" + BOTC_RoleNameStyled(pick) + "」。");
         }
         else {
             BOTC_PmStore(g_teller, "【召唤师】配置调整：找不到可替换的镇民，请手动把恶魔位改成镇民。");
@@ -125505,7 +125505,7 @@ bool BOTC_HermitCogSync (int seat) {
     }
     g_tokOn[(((g_teller * 14) + seat) * 256) + 179] = true;   // 只打「是隐士」
     if (pick >= 0) {
-        BOTC_PmStore(g_teller, "【隐士】" + BOTC_NameStr(seat) + " 真身是隐士，以为自己是「" + g_roleName[pick] + "」（" + cogName + "）。");
+        BOTC_PmStore(g_teller, "【隐士】" + BOTC_NameStr(seat) + " 真身是隐士，以为自己是「" + BOTC_RoleNameStyled(pick) + "」（" + cogName + "）。");
     }
     else {
         BOTC_PmStore(g_teller, "【隐士】当前剧本没有可用的认知角色，保留真实身份；已放「是隐士」标记。");
@@ -126575,7 +126575,7 @@ void BOTC_Deal () {
                 pick = BOTC_AlcJinxForceMinion();
                 if (pick >= 0) {
                     g_scrUsed[pick] = true;
-                    BOTC_PmStore(g_teller, "【炼金术士×" + g_roleName[pick] + "】相克：炼金术士本应获得【" + g_roleName[pick] + "】的能力，改为他一定在场（配板已直接发这张牌）。");
+                    BOTC_PmStore(g_teller, "【炼金术士×" + BOTC_RoleNameStyled(pick) + "】相克：炼金术士本应获得【" + BOTC_RoleNameStyled(pick) + "】的能力，改为他一定在场（配板已直接发这张牌）。");
                 }
             }
             if (pick < 0) {
@@ -126675,7 +126675,7 @@ void BOTC_Deal () {
         //   正好等于 BOTC_LmMinionNeed()（5–9 人 2 名 / 10–12 人 3 名）；正式开始时还会按真值行复核。
         g_lmOn = (mc + 1 == BOTC_LmMinionNeed());
         mrLo = 0;                  // 【提线木偶竞选归类】恶魔那一格也变成爪牙，一起参与重排
-        BOTC_PmStore(g_teller, "【小怪宝】发牌抽到他 → 已移除：恶魔那一格改发爪牙（" + g_roleName[r] + "）。");
+        BOTC_PmStore(g_teller, "【小怪宝】发牌抽到他 → 已移除：恶魔那一格改发爪牙（" + BOTC_RoleNameStyled(r) + "）。");
     }
     // 【提线木偶的竞选归类】（用户 2026-11-26）：提线木偶（93）属于善良阵营，
     //   同时响应镇民和外来者竞选；他仍然是爪牙，只在爪牙座位之间按新基础权重换座。
@@ -128391,7 +128391,7 @@ void BOTC_Deal () {
         }
         g_mark[(g_teller * 14) + q] = pick + 1;
         g_scrUsed[pick] = true;
-        BOTC_PmStore(g_teller, "【随机配板】兜底补发：" + BOTC_NameStr(q) + " → " + g_roleName[pick] + "。");
+        BOTC_PmStore(g_teller, "【随机配板】兜底补发：" + BOTC_NameStr(q) + " → " + BOTC_RoleNameStyled(pick) + "。");
     }
     // 【革命者】新版配对在首夜角色发放后进行，通常没有赛前搭档需要处理；
     // 保留此入口仅为清理旧流程可能遗留的配对状态，不再为未配对玩家换牌。
@@ -128408,7 +128408,7 @@ void BOTC_Deal () {
         g_mark[(g_teller * 14) + q] = g_scrRole[tc + ei] + 1;
         g_tokOn[(((g_teller * 14) + q) * 256) + 8] = true;
         // 【酒鬼也来一条】（用户 2026-10-16）：认知覆盖那几个里只有酒鬼没有这行提示，写法跟提线木偶 / 悟道者一致
-        BOTC_PmStore(g_teller, "【酒鬼】" + BOTC_NameStr(q) + " 以为自己是「" + g_roleName[g_scrRole[tc + ei]] + "」。");
+        BOTC_PmStore(g_teller, "【酒鬼】" + BOTC_NameStr(q) + " 以为自己是「" + BOTC_RoleNameStyled(g_scrRole[tc + ei]) + "」。");
     }
     // 【悟道者（118）】（用户 2026-10-16 第二次修）：跟酒鬼**镜像** ----
     //   酒鬼 = 外来者 + 多抽一张镇民；悟道者 = 镇民 + 多抽一张**外来者**卡。
@@ -128460,7 +128460,7 @@ void BOTC_Deal () {
             if (pick >= 0) {
                 g_scrUsed[118] = false;
                 g_mark[(g_teller * 14) + wudSeat] = pick + 1;
-                BOTC_PmStore(g_teller, "【随机发牌】悟道者没有可用的剧本内认知外来者，已改发「" + g_roleName[pick] + "」。");
+                BOTC_PmStore(g_teller, "【随机发牌】悟道者没有可用的剧本内认知外来者，已改发「" + BOTC_RoleNameStyled(pick) + "」。");
             }
             else {
                 BOTC_PmStore(g_teller, "【随机发牌】悟道者没有可用的剧本内认知外来者，也没有可替换的镇民；未发放剧本外认知身份。");
@@ -128474,7 +128474,7 @@ void BOTC_Deal () {
         g_scrUsed[wudRole] = true;
         g_mark[(g_teller * 14) + wudSeat] = wudRole + 1;
         g_tokOn[(((g_teller * 14) + wudSeat) * 256) + 140] = true;
-        BOTC_PmStore(g_teller, "【悟道者】" + BOTC_NameStr(wudSeat) + " 以为自己是「" + g_roleName[wudRole] + "」。");
+        BOTC_PmStore(g_teller, "【悟道者】" + BOTC_NameStr(wudSeat) + " 以为自己是「" + BOTC_RoleNameStyled(wudRole) + "」。");
     }
     // 【气球驾驶员（72）】（用户 2026-09-23）：掷到 +0 那次，他真在场就说明一句（+1 那次上面改配比时已经提示过）
     // 【设置调整只认真身】（用户 2026-11-12）：以为自己是气球驾驶员的不算
@@ -128595,7 +128595,7 @@ void BOTC_Deal () {
             else {
                 g_roleTargets[38] = 1;
             }
-            BOTC_PmStore(g_teller, "【疯子】" + BOTC_NameStr(i) + " 以为自己是「" + g_roleName[r] + "」。");
+            BOTC_PmStore(g_teller, "【疯子】" + BOTC_NameStr(i) + " 以为自己是「" + BOTC_RoleNameStyled(r) + "」。");
         }
         g_tokOn[(((g_teller * 14) + i) * 256) + 49] = true;        // 是疯子
     }
@@ -129173,10 +129173,10 @@ void BOTC_SettingAdjustRollbackHint (int oldR, int newR, int seat) {
         newHas = true;
     }
     if (oldHas && !newHas) {
-        BOTC_PmStore(g_teller, "【设置调整】" + BOTC_NameStr(seat) + " 的「" + g_roleName[oldR] + "」是带设置调整的角色，现已移除；请重新检视本局外来者/镇民配比，必要时手动调整。");
+        BOTC_PmStore(g_teller, "【设置调整】" + BOTC_NameStr(seat) + " 的「" + BOTC_RoleNameStyled(oldR) + "」是带设置调整的角色，现已移除；请重新检视本局外来者/镇民配比，必要时手动调整。");
     }
     else if (oldHas && newHas) {
-        BOTC_PmStore(g_teller, "【设置调整】" + BOTC_NameStr(seat) + " 从「" + g_roleName[oldR] + "」改为「" + g_roleName[newR] + "」，两者均带设置调整；请确认当前配比是否需要按百科优先级重新结算。");
+        BOTC_PmStore(g_teller, "【设置调整】" + BOTC_NameStr(seat) + " 从「" + BOTC_RoleNameStyled(oldR) + "」改为「" + BOTC_RoleNameStyled(newR) + "」，两者均带设置调整；请确认当前配比是否需要按百科优先级重新结算。");
     }
 }
 
@@ -130570,7 +130570,7 @@ void BOTC_BluffAskRender () {
     for (i = 0; i < 3; i += 1) {
         libNtve_gf_SetDialogItemText(g_bluffAskBtn[i], StringToText(""), PlayerGroupSingle(g_teller));
         if (BOTC_BluffRoleValid(g_bluffPick[i])) {
-            s = g_roleName[g_bluffPick[i] - 1];
+            s = BOTC_RoleNameStyled(g_bluffPick[i] - 1);
             libNtve_gf_SetDialogItemImage(g_bluffAskIcon[i], BOTC_IconName(g_bluffPick[i] - 1), PlayerGroupSingle(g_teller));
         }
         else {
