@@ -5189,7 +5189,7 @@ int    BOTC_TellerExecWinSide ();
 int    BOTC_LastTwoWinSide ();
 void   BOTC_RangerOpen (int p, int target);
 void   BOTC_RangerPick (int role);
-int    BOTC_PickBoardGood ();
+int    BOTC_PickBoardGood (bool allowDup);
 bool   BOTC_DealRoleSingleton (int r);
 int    BOTC_NightOrder (int r);
 int    BOTC_NightOrderOf (int q);      // 这个座位今晚的夜间顺序（考虑「复活后首夜重算」）
@@ -84338,24 +84338,34 @@ void BOTC_SkillPickSeat (int p, int q) {
     BOTC_SkillRender(p);
 }
 
-int BOTC_PickBoardGood () {
+// 【无神论局 · 善良角色可以不唯一】（用户 2026-12-28）：替换邪恶座位时先找剧本里还没发出去的善良角色，
+//   找不到才复用已经发出去的善良角色（allowDup = true，只有无神论局传 true）；
+//   非无神论局传 false，仍然只认不在场的善良角色，唯一性与旧行为完全一致（找不到返回 -1）。
+//   无神论者本人和带全局状态的唯一角色（BOTC_DealRoleSingleton）任何情况下都不参与替换。
+int BOTC_PickBoardGood (bool allowDup) {
     int i;
     int r;
+    int reuse;
+    reuse = -1;
     for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
         r = g_boardRole[(g_board * 256) + i];
         if (!BOTC_RoleIdValid(r)) {
             continue;
         }
-        // 【无神论者局 · 允许重复】（用户 2026-11-12）：无神论者清邪恶时可以发重复的善良角色；
-        //   无神论者本人和带全局状态的唯一角色不参与兜底替换。
         if (BOTC_DealRoleSingleton(r)) {
             continue;
         }
-        if (BOTC_RoleTeam(r) == 0 && (g_athDeal || !BOTC_RoleInPlay(r))) {
+        if (BOTC_RoleTeam(r) != 0) {
+            continue;
+        }
+        if (!BOTC_RoleInPlay(r)) {
             return r;
         }
+        if (allowDup && reuse < 0) {
+            reuse = r;
+        }
     }
-    return -1;
+    return reuse;
 }
 
 void BOTC_RangerOpen (int p, int target) {
@@ -125799,7 +125809,9 @@ void BOTC_SetupAdjustRun (int ocTarget) {
     int i;
     int r;
 
-    // 无神论者：任何路径留下的邪恶座位都换成不在场的善良角色（保证 0 邪恶）。
+    // 无神论者：任何路径留下的邪恶座位都换成善良角色（保证 0 邪恶）。
+    //   【善良角色可以不唯一】（用户 2026-12-28）：先换剧本里还没发出去的角色，全部发完了再复用善良角色，
+    //   不再因为「剧本里没有未使用的善良角色」就把爪牙 / 恶魔座位留在场上。
     if (BOTC_AtheistOn()) {
         for (i = 2; i <= 13; i += 1) {
             if (!g_seatOn[i]) {
@@ -125807,10 +125819,15 @@ void BOTC_SetupAdjustRun (int ocTarget) {
             }
             r = BOTC_SeatTrueRole(i);
             if (BOTC_RoleTeam(r) == 2 || BOTC_RoleTeam(r) == 3) {
-                r = BOTC_PickBoardGood();
+                r = BOTC_PickBoardGood(true);
                 if (r >= 0) {
                     BOTC_SetSeatRole(g_teller, i, r);
                     BOTC_SetSeatRole(g_who[i], i, r);
+                }
+                else {
+                    // 剧本里一个能用的善良角色都没有（只剩邪恶角色 / 唯一角色）：如实告知说书人，
+                    //   不再静默留下邪恶座位；开局提醒仍会点名这一格。
+                    BOTC_PmStore(g_teller, "【无神论者】" + BOTC_NameStr(i) + " 是爪牙或恶魔，剧本里没有可替换的善良角色，请在魔典上手动改成善良身份。");
                 }
             }
         }
