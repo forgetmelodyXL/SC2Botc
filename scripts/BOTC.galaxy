@@ -2661,6 +2661,8 @@ bool[14]    g_foolUsed;       // 弄臣：第一次免死已经用掉（用掉�
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_moonPick;       // 月之子：他公开选的玩家（0 = 还没选）
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+int[14]     g_moonPickNight;  // 月之子：这次公开选择要到第几夜才结算（选人当天记 g_nightNum + 1，只做「必须跨过一个夜晚」门槛）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_moonPickGood;   // 月之子：选人那一刻目标是否善良（莽夫按这一刻判定，用户 2026-11-13）
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_moonDone;       // 月之子：本局能力已经结算过（不妨碍之后每天继续公开声称）
@@ -4571,6 +4573,7 @@ void   BOTC_DeathChoiceTimeout (int q);            // 死亡选择超时 → 关
 void   BOTC_DeathChoiceStOpenNext ();              // 打开下一位说书人代选面板
 void   BOTC_DeathChoiceStConfirm (int t);          // 说书人点座位确认代选
 void   BOTC_DeathChoiceEnd (int q);                // 死亡选择收尾（清状态；暴乱致死时接回 3 秒提名倒数）
+void   BOTC_DeathChoiceCancel (int q);             // 取消本次死亡选择：不记录目标、不转说书人代选（月之子取消 = 这一夜不结算）
 void   BOTC_DeathChoiceResetAll ();                // 跨天 / 新局 / 切阶段统一清空死亡选择状态
 string BOTC_DeathChoiceTag (int q, int role);      // 死亡选择提示的角色标签：认知偏差触发加「认知偏差·」前缀
 int    BOTC_CogDeathBiasRole (int q);              // 认知偏差 · 死亡触发：认知身份是呆瓜 / 月之子时返回那张卡，否则 -1
@@ -25965,6 +25968,7 @@ void BOTC_ResetGameVars () {
         g_psyRedoMust[i] = false;
         g_gossipRole = 28;             // 那块输入框默认是造谣者的
         g_moonPick[i] = 0;             // 月之子（36）
+        g_moonPickNight[i] = 0;
         g_moonPickGood[i] = false;
         g_moonDone[i] = false;
         g_moonClaimed[i] = false;      // 月之子：每天仅限声称一次（天亮另有一次重置）
@@ -46001,7 +46005,7 @@ void BOTC_PickChoose (int ob, int idx) {
                 g_declarePick[ob] = true;
                 g_moonDeclare[ob] = true;
                 BOTC_DeclareRender();
-                BOTC_NoticeSub(ob, "点一个存活玩家的头像：你公开选择他 ---- 如果他是善良的，他会在今晚死亡。再点一次【声称】可以取消。");
+                BOTC_NoticeSub(ob, "点一个存活玩家的头像：你公开选择他 ---- 如果他是善良的，他会在下一个夜晚死亡（不会当场死亡）。再点一次【声称】可以取消。");
             }
             else {
                 if (g_klutzClaimed[BOTC_PosOf(ob)]) {
@@ -53209,6 +53213,7 @@ void BOTC_ClearDeath (int q) {
     g_moonDone[q] = false;
     g_moonClaimed[q] = false;          // 月之子：复活后重新获得一次声称机会
     g_moonPick[q] = 0;
+    g_moonPickNight[q] = 0;
     g_moonDeclare[g_who[q]] = false;
     g_moonOpen[q] = false;
     g_klutzDone[q] = false;
@@ -74203,7 +74208,7 @@ void BOTC_DeathChoiceStart (int q, int role, int srcRole, bool cog) {
         else {
             BOTC_PmStore(g_teller, "【月之子】" + BOTC_NameStr(q) + " 死了 → 已打开他的技能面板（" + BOTC_DeathChoiceSecText(srcRole) + "内有效）。");
         }
-        BOTC_InfoSeat(q, "【月之子】你已经死了：点一个存活玩家的座位（魔典上），再点【确认】---- 如果他是善良的，他会在今晚死亡。" + BOTC_DeathChoiceSecText(srcRole) + "内不选，改由说书人指定。");
+        BOTC_InfoSeat(q, "【月之子】你已经死了：点一个存活玩家的座位（魔典上），再点【确认】---- 如果他是善良的，他会在下一个夜晚死亡（不会当场死亡）。" + BOTC_DeathChoiceSecText(srcRole) + "内不选，改由说书人指定。");
     }
     else {
         if (g_dcCog[q]) {
@@ -74239,6 +74244,27 @@ void BOTC_DeathChoiceEnd (int q) {
     if (wasRiot) {
         BOTC_RiotResumeAfterChoice(q);   // 暴乱致死：选择结束 → 接着开始 3 秒提名倒数
     }
+}
+
+// 【取消本次死亡选择】（用户 2026-12-29）：玩家自己点【取消】= 这一次不选。
+//   · 不记录目标、不进说书人代选，也不保留任何「等天亮结算」的月之子记录；
+//   · 只收掉这一格的死亡选择状态（含为选人摊开的魔典），其它死亡触发状态不受影响。
+void BOTC_DeathChoiceCancel (int q) {
+    int role;
+    if (q < 2 || q > 13) {
+        return;
+    }
+    role = g_dcRole[q];
+    if (role == 36) {
+        g_moonPick[q] = 0;
+        g_moonPickNight[q] = 0;
+        if (g_moonBy == q) {
+            g_moonBy = 0;
+        }
+    }
+    BOTC_DeathChoiceEnd(q);
+    BOTC_Notice(BOTC_SeatPid(q), "已取消本次死亡选择：这一次不指定任何玩家。");
+    BOTC_PmStore(g_teller, BOTC_DeathChoiceTag(q, role) + BOTC_NameStr(q) + " 取消了本次死亡选择 → 这一次没有目标、不会在夜晚造成死亡。");
 }
 
 void BOTC_DeathChoiceTimeout (int q) {
@@ -74534,8 +74560,12 @@ void BOTC_MoonChildDeclare (int p, int q) {
     // 【月之子 × 莽夫】（用户 2026-11-13，官方 FAQ）：记下「选人这一刻」的阵营。
     //   之后夜里莽夫阵营怎么变，都按这一刻判定。
     g_moonPickGood[p] = BOTC_RegIsGood(q);
+    // 【白天只记录、下一夜才结算】（用户 2026-12-29）：记下这次选择要到哪一夜结算。
+    //   g_nightNum 在白天里仍等于「刚亮过来的那一夜」，所以选人当天 +1 = 接下来那个夜晚；
+    //   BOTC_MoonChildResolve 只在 g_nightNum 到达这一夜之后才会真的打死亡标记。
+    g_moonPickNight[p] = g_nightNum + 1;
     g_moonBy = p;
-    BOTC_PmStore(g_teller, "【月之子】已记下：" + BOTC_NameStr(p) + " 选了 " + BOTC_NameStr(q) + "---- 今晚结算。");
+    BOTC_PmStore(g_teller, "【月之子】已记下：" + BOTC_NameStr(p) + " 选了 " + BOTC_NameStr(q) + "---- 不会当场死亡，到下一个夜晚按正常死亡流程（含保护 / 免死判定）结算。");
     BOTC_DeathChoiceEnd(p);
 }
 
@@ -74547,9 +74577,15 @@ void BOTC_MoonChildResolve () {
     if (q < 1 || q > 13) {                // 允许 1：说书人自己那一格（-t 试技能）
         return;
     }
+    // 【必须跨过选人之后的那个夜晚】（用户 2026-12-29）：白天选完只留记录，任何在当天的结算调用都跳过，
+    //   保留 g_moonBy / g_moonPick 等下一个天亮再结算，避免「当场就死」。
+    if (g_moonPickNight[q] > g_nightNum) {
+        return;
+    }
     v = g_moonPick[q];
     g_moonBy = 0;
     g_moonPick[q] = 0;
+    g_moonPickNight[q] = 0;
     if (v < 2 || v > 13) {
         return;
     }
@@ -93544,6 +93580,13 @@ void BOTC_SkillCancel (int p) {
     if (p < 1 || p > 13) {
         return;
     }
+    // 【月之子 · 死亡选择面板 · 取消】（用户 2026-12-29）：自己点【取消】= 这一次不选，
+    //   清掉面板与「等下一夜结算」的待结算记录，不再靠超时转成说书人代选。
+    //   只接月之子（36）；呆瓜等其它死亡选择仍保持原有的强制口径。
+    if (p >= 2 && p <= 13 && g_dcOn[p] && g_dcRole[p] == 36) {
+        BOTC_DeathChoiceCancel(p);
+        return;
+    }
     // 【亡魂（180）】玩家取消使用技能：实时推给亡魂（单阶段 / 多阶段共用这一个入口）。
     BOTC_WraithNoteCancel(p);
     // 炼金术士的说书人确认还挂着时，玩家取消面板会同时撤回这次待判定请求。
@@ -99824,6 +99867,7 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
     t = g_poisonDayBy[x]; g_poisonDayBy[x] = g_poisonDayBy[y]; g_poisonDayBy[y] = t;
     t = g_goonChosenBy[x]; g_goonChosenBy[x] = g_goonChosenBy[y]; g_goonChosenBy[y] = t;
     t = g_moonPick[x];       g_moonPick[x] = g_moonPick[y];    g_moonPick[y] = t;
+    t = g_moonPickNight[x];  g_moonPickNight[x] = g_moonPickNight[y]; g_moonPickNight[y] = t;
     t = g_dcRole[x];         g_dcRole[x] = g_dcRole[y];        g_dcRole[y] = t;
     t = g_dcSec[x];          g_dcSec[x] = g_dcSec[y];          g_dcSec[y] = t;
     t = g_klutzPick[x];      g_klutzPick[x] = g_klutzPick[y];  g_klutzPick[y] = t;
@@ -126577,6 +126621,7 @@ void BOTC_Deal () {
         g_psyRedoFrom[i] = 0;             // 精神病患者：驳回重选（用户 2026-12-25）
         g_psyRedoMust[i] = false;
         g_moonClaimed[i] = false;         // 月之子：新一局重新获得声称机会
+        g_moonPickNight[i] = 0;           // 月之子：新一局没有等天亮结算的选择
         g_klutzClaimed[i] = false;        // 呆瓜：新一局重新获得声称机会
         g_alsaOpen[i] = false;
         g_alsaDay[i] = -1;

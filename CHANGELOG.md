@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-29
+
+### 修复
+- 【月之子（36）· 白天选人不再当场致死，死亡推迟到下一个夜晚】用户报「月之子夜里死亡，次日天亮公布死讯时公开选人，被选目标当场就死，应到下一个夜晚才死」。现在 `BOTC_MoonChildDeclare()` 在白天只写记账并私聊说书人、给玩家提示「不会当场死亡，到下一个夜晚按正常死亡流程（含保护 / 免死判定）结算」，不再有任何击杀动作；新增 `g_moonPickNight` 记下这次选择约定的结算夜（选人当天 `g_nightNum + 1`），`BOTC_MoonChildResolve()` 在 `BOTC_NightGo()` 的「夜里 → 白天」分支、天亮公布死亡之前结算，`g_moonPickNight[q] > g_nightNum` 时整段跳过并保留待结算记录，保证必须跨过一个完整夜晚。结算仍走 `BOTC_DeathBlocker()`（僧侣 / 士兵 / 旅店老板 / 弄臣 `BOTC_FoolSave()` 等保护与免死）→ `BOTC_MarkDeathQuietSrc(v, 1, 0, 36)`，认知偏差目标仍走 `BOTC_JudgeAsk(12)`，目标在结算前已经死亡或离场则跳过并提示。面板新增【取消】口径：`BOTC_SkillCancel()` 对月之子死亡选择调用新增的 `BOTC_DeathChoiceCancel()`，清掉 `g_moonBy` / `g_moonPick` / `g_moonPickNight` 与选择状态，这一次不选、下一夜也不击杀（只接月之子，呆瓜等其它死亡选择仍保持原有强制口径）。`g_moonPickNight` 与 `g_moonPick` 一样按格随人走：换座对调，复活、`BOTC_ResetGameVars()`、`BOTC_Deal()` 新局清零。新增 `tools/tests/test_moonchild_night_death.py`（18 条：选人当场不击杀、选人日不结算且保留记录、下一夜按夜间死亡流程结算、善良 / 邪恶判定、保护拦截、弄臣免死消耗、认知偏差问说书人、莽夫按选人当刻阵营、目标已死或离场跳过、取消后下一夜不致死、天亮结算接线与门槛顺序、`[14]` 座位数组换座 / 重置），并同步 `tools/tests/test_graduation_claim_manual.py` 的旧「今晚结算」断言与作用域。同步 `docs/agents/game-flow.md` 与 AGENTS.md 统计行。本轮未 build、未实机。
+
 ## 2026-12-28
 
 ### 新功能

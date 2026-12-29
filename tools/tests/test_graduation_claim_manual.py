@@ -266,6 +266,7 @@ class MoonChildClaimTests(unittest.TestCase):
             "g_started": True,
             "g_isNight": False,
             "g_phase": 0,
+            "g_nightNum": 1,
             "g_who": Array(14, "g_who"),
             "g_seatOn": Array(14, "g_seatOn"),
             "g_declarePick": Array(14, "g_declarePick"),
@@ -273,6 +274,7 @@ class MoonChildClaimTests(unittest.TestCase):
             "g_moonDone": Array(14, "g_moonDone"),
             "g_moonClaimed": Array(14, "g_moonClaimed"),
             "g_moonPick": Array(14, "g_moonPick"),
+            "g_moonPickNight": Array(14, "g_moonPickNight"),
             "g_moonPickGood": Array(14, "g_moonPickGood"),
             "g_moonBy": 0,
         }
@@ -319,7 +321,8 @@ class MoonChildClaimTests(unittest.TestCase):
         self.assertTrue(scope["g_moonDone"].get(5))
         self.assertEqual(scope["g_moonPick"].get(5), 7)
         self.assertEqual(ends, [5])
-        self.assertTrue(any("今晚结算" in text for text in pms), pms)
+        self.assertEqual(scope["g_moonPickNight"].get(5), 2, "选人当天只登记，结算留到下一个夜晚")
+        self.assertTrue(any("下一个夜晚" in text for text in pms), pms)
 
 
 class KlutzClaimTests(unittest.TestCase):
