@@ -4663,6 +4663,7 @@ int    BOTC_AmnesiaMaskRole (int roleIdx);      // 全员追忆：按真实角�
 int    BOTC_PlayerRoleView (int seat, int roleIdx); // 全员追忆：玩家视角永远只返回占位身份
 void   BOTC_AmnesiaSyncSeat (int seat, int roleIdx); // 全员追忆：换身份后按新类别重算占位卡
 void   BOTC_SetSeatRole (int ob, int seat, int roleIdx);
+void   BOTC_IdentityLayerClear (int seat);     // 【配板阶段改身份】收回旧身份的真身 / 认知 / 借用 / 假能力层
 void   BOTC_ExecMode ();
 void   BOTC_ExecNightLockArm ();                // 处决后 5 秒锁定【进入夜晚】：开始计时
 void   BOTC_ExecNightLockReset ();              // 换局 / 重开 / 回选剧本页：清掉锁定
@@ -46398,6 +46399,51 @@ void BOTC_AmnesiaSyncSeat (int seat, int roleIdx) {
     g_mark[(g_who[seat] * 14) + seat] = BOTC_PlayerRoleView(seat, roleIdx) + 1;
 }
 
+// 【配板阶段改身份 · 身份层统一收回】（用户 2026-12-29）
+//   说书人在配板阶段（g_started == false）改身份时，旧身份那一批「跟着身份走」的层
+//   以前整段被 `g_started` 挡住（与审计 P0-1 同一处闸门）：只改写 g_mark，
+//   认知 token / 隐士引用 / 食人族吃到的疯子 / 疯子假能力 / 借来的能力全部留在座位上。
+//   真身与认知层看着是新身份，夜序却还挂着旧角色的记录 —— 用户报的
+//   「占卜师(5) 改成疯子(38) + 认知偏差后，首夜仍按占卜师 58 位醒来，假爪牙又照疯子发了」
+//   就是这种混合状态。这里把这几层一次性收干净；正式开局后仍由 BOTC_SetSeatRole 原有分支负责。
+void BOTC_IdentityLayerClear (int seat) {
+    int base;
+    if (seat < 2 || seat > 13) {
+        return;
+    }
+    base = (((g_teller * 14) + seat) * 256);
+    // 认知偏差 / 借能力改写真身的 token：不跟新身份走
+    g_tokOn[base + 8] = false;          // 是酒鬼
+    g_tokOn[base + 13] = false;         // 是恶魔
+    g_tokOn[base + 49] = false;         // 是疯子
+    g_tokOn[base + 70] = false;         // 是哲学家
+    g_tokOn[base + 97] = false;         // 是食人族（旧口径，只保留手动）
+    g_tokOn[base + 118] = false;        // 是提线木偶
+    g_tokOn[base + 123] = false;        // 是炼金术士
+    g_tokOn[base + 140] = false;        // 是悟道者
+    g_tokOn[base + 179] = false;        // 是隐士
+    // 隐士座位引用与「以为的角色」
+    if (g_hermitSeat == seat) {
+        g_hermitSeat = 0;
+    }
+    g_hermitBelieveRole[seat] = -1;
+    // 食人族吃到的疯子
+    g_cannLun[seat] = false;
+    g_cannLunDemon[seat] = -1;
+    // 疯子假能力：旧身份留下的这一份会按旧角色位次额外唤醒，必须跟身份一起收回
+    if (g_lunFakeAbilTo == seat) {
+        g_lunFakeAbil = 0;
+        g_lunFakeAbilTo = 0;
+        g_lunFakeNight = 0;
+        g_lunFakeActed = 0;
+        g_lunFakeKeepNight = 0;
+        g_lunFakeStop = false;
+    }
+    g_lunFakeAct[seat] = false;
+    // 借来的能力（哲学家 / 食人族 / 小精灵 / 赋予能力）
+    BOTC_GrantLostByRoleChange(seat);
+}
+
 void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
     int oldR;
     int i;
@@ -46609,6 +46655,13 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
         for (i = 2; i <= 13; i += 1) {
             g_tokOn[(((g_teller * 14) + i) * 256) + 134] = false;
         }
+    }
+    // 【配板阶段改身份 = 旧身份立即离场】（用户 2026-12-29）：正式开局前走不到下面那段
+    //   `g_started` 分支，旧身份的认知 / 借用 / 隐士 / 假能力层会留在座位上 ——
+    //   真身与认知层看着已是新身份，夜序却还按旧角色的位次额外唤醒（占卜师 58 与疯子 15 同时出现）。
+    //   这里提前收干净，保证改完身份后立刻按新角色的真身、阵营与夜序结算。
+    if (ob == g_teller && seat >= 2 && seat <= 13 && !g_started && oldR != roleIdx) {
+        BOTC_IdentityLayerClear(seat);
     }
     // 【确认下发之后改标记不算取消下发】（用户 2026-11-10）：不再把 g_dealConfirmed 清掉，
     //   已下发状态保持，下面按「已下发」直接把新身份实时同步到玩家自己那份魔典。
@@ -77327,6 +77380,12 @@ int BOTC_LunFakeNightOrder (int q) {
     int o;
     int role;
     if (q < 2 || q > 13) {
+        return 0;
+    }
+    // 【身份已变则不再按假能力唤醒】（用户 2026-12-29）：这份记录挂在「当时的疯子」身上。
+    //   座位不再是疯子（配板阶段改身份 / 理发师换角 / 说书人改角）时，旧记录不能继续
+    //   把他按假能力的夜序唤醒，否则新身份的位次和旧角色的位次会各醒一次。
+    if (!BOTC_IsLunatic(q)) {
         return 0;
     }
     if (g_lunFakeAbil <= 0 || g_lunFakeAbilTo != q) {
